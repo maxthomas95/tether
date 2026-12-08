@@ -39,3 +39,11 @@ This review expires **2026-11-04 UTC**. Replace the backport with a fixed
 published dependency as soon as one is available, then remove the exception,
 patch and integrity manifest. Do not extend the deadline without reviewing
 upstream status and exposure again.
+
+## Native build headers
+
+The build dependencies use tar 8. The pinned node-gyp downloader requires the
+older tar streaming API. On platforms without a node-pty prebuild, use Node 24
+headers from the same Node installation. Set `npm_config_nodedir` to the Node
+installation prefix containing `include/node` when running `npm ci`. Linux CI
+passes that prefix directly to node-gyp.
