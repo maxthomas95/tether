@@ -145,14 +145,16 @@ jobs:
       - run: npm i -g npm@10.9.4 --ignore-scripts
       - run: npm ci
       - run: npm run test:packaging
-      # Produce a real package and assert its ASAR/resources are complete.
-      # A bare `npm run package` success does not prove the packaged app is
-      # functional; verify:package opens the asar and checks that every
-      # bare-required module, native binding, and extra resource is present.
-      - run: npm run package
+      - run: npm run make
       - run: npm run verify:package
-      - name: Exercise the packaged Windows app
-        run: npm run smoke:windows
+      - name: Install and exercise the Windows app
+        timeout-minutes: 5
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = Get-Item -LiteralPath "out/make/squirrel.windows/x64/tether-$version Setup.exe"
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList '--silent' -WindowStyle Hidden -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Squirrel installer exited with $($installer.ExitCode)" }
+          npm run smoke:windows -- "$env:LOCALAPPDATA/tether/app-$version/Tether.exe"
       - name: Upload Windows smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
