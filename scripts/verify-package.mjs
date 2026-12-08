@@ -68,9 +68,9 @@ function addFailure(message) {
   failures.push(message);
 }
 
-const builtChunks = asarFiles.filter(file => /^\.vite\/build\/.*\.js$/.test(file));
+const builtChunks = asarFiles.filter(file => /^\.vite\/build\/.*\.cjs$/.test(file));
 if (builtChunks.length === 0) {
-  addFailure('No built main-process chunks found at .vite/build/*.js in app.asar.');
+  addFailure('No built main-process chunks found at .vite/build/*.cjs in app.asar.');
 }
 
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));

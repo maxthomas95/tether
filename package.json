@@ -3,7 +3,7 @@
   "productName": "Tether",
   "version": "0.7.1",
   "description": "A unified control plane for managing agent CLI sessions across local, remote, and containerized environments.",
-  "main": ".vite/build/index.js",
+  "main": ".vite/build/index.cjs",
   "private": true,
   "scripts": {
     "postinstall": "node node_modules/electron/install.js && patch-package",

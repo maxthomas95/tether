@@ -177,7 +177,7 @@ function createDocsWindow(target?: DocsOpenTarget): void {
       height: 36,
     },
     webPreferences: {
-      preload: path.join(__dirname, 'docs-preload.js'),
+      preload: path.join(__dirname, 'docs-preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -233,8 +233,8 @@ const createWindow = () => {
       height: 36,
     },
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      // Note: preload.js is built from src/preload/preload.ts
+      preload: path.join(__dirname, 'preload.cjs'),
+      // Note: preload.cjs is built from src/preload/preload.ts
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
