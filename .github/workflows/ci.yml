@@ -36,7 +36,10 @@ jobs:
         run: |
           node node_modules/electron/install.js
           cd node_modules/node-pty
-          node scripts/prebuild.js || ../.bin/node-gyp rebuild
+          # Use setup-node headers when this platform needs to compile node-pty.
+          # The pinned node-gyp downloader expects the older tar stream API.
+          node_dir="$(node -p "require('node:path').dirname(require('node:path').dirname(process.execPath))")"
+          node scripts/prebuild.js || ../.bin/node-gyp rebuild --nodedir="$node_dir"
           node scripts/post-install.js
       - run: npm run postinstall
       - run: npm run typecheck
