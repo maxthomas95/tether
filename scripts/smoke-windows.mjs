@@ -10,7 +10,8 @@ import { chromium } from 'playwright-core';
 // Connect to Chromium's loopback CDP endpoint, rather than Electron's Node
 // inspector: the packaged RunAsNode/Node-inspect security fuses stay disabled.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const executable = path.join(root, 'out', 'Tether-win32-x64', 'Tether.exe');
+const executable = process.argv[2] ? path.resolve(process.argv[2])
+  : path.join(root, 'out', 'Tether-win32-x64', 'Tether.exe');
 const diagnostics = path.join(root, 'out', 'smoke-windows');
 const label = 'Packaged smoke';
 const timeout = 30_000;

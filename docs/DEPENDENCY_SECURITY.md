@@ -47,3 +47,11 @@ older tar streaming API. On platforms without a node-pty prebuild, use Node 24
 headers from the same Node installation. Set `npm_config_nodedir` to the Node
 installation prefix containing `include/node` when running `npm ci`. Linux CI
 passes that prefix directly to node-gyp.
+
+## Windows installer dependencies
+
+Forge 8 removes the old Electron node-gyp fork. Squirrel still requests ASAR 3
+and uses temp 0.9 for temporary directories. The ASAR and rimraf overrides move
+those installer paths to patched glob versions. Squirrel reads ASAR metadata and
+uses temp's synchronous cleanup on exit. The Windows CI job builds the installer,
+installs it silently, and smoke-tests the installed app.

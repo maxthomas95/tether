@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import AdmZip from 'adm-zip';
 
-// Exercise Packager's actual CommonJS call site, including the scoped override
-// and its interop with Electron's ESM/native extractor.
-const require = createRequire(import.meta.url);
-const { extractElectronZip } = require('@electron/packager/dist/unzip.js');
+// Exercise the extractor through Packager's own adapter beside its entry point.
+const packagerEntry = import.meta.resolve('@electron/packager');
+const { extractElectronZip } = await import(new URL('./unzip.js', packagerEntry));
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'tether-extract-zip-'));
