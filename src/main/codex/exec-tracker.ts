@@ -1,6 +1,7 @@
 import type { ChildAgentInfo, ChildAgentList, ChildAgentTranscript } from '../../shared/child-agents';
 import { EMPTY_CHILD_AGENT_LIST } from '../../shared/child-agents';
 import type { CliToolId } from '../../shared/types';
+import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import {
   ChangeBroadcaster,
   CoalescedRunner,
@@ -17,12 +18,18 @@ import {
   toCodexExecChildInfo,
   type CodexExecHookInfo,
 } from './exec-rollouts';
+import type { RemoteCodexExecSource } from './remote-exec';
 
 const FAST_POLL_MS = 2_500;
 /** A run that is running with no file to follow: a slow tick lets a lost Stop age out. */
 const SLOW_POLL_MS = 10_000;
 const DEBOUNCE_MS = 750;
 const LOOKUP_RETRY_MS = 5_000;
+/** A remote session has no hooks to announce a run, so its runs are looked for on this tick. */
+const DISCOVERY_POLL_MS = 5_000;
+const BACKLOG_POLL_MS = 250;
+
+let viewClaims = 0;
 /**
  * A run that has not written a rollout this long after its first hook is
  * treated as ephemeral. It also bounds how long a hook-announced run with no
@@ -45,8 +52,10 @@ export const NO_ROLLOUT_NOTE = 'No rollout file was found for this run (for exam
 /** What the tracker needs to know about a session; supplied by the session layer. */
 export interface ExecTrackedSession {
   cliTool: CliToolId;
-  /** Remote sessions have no Codex hooks and no rollout on this machine. */
+  /** Local runs are announced by Codex hooks and read from this machine's rollouts. */
   local: boolean;
+  /** Where a remote session's runs are read (SSH and Coder); its runs are found through the resident reader. */
+  remote?: RemoteProbeTarget;
   alive: boolean;
 }
 
@@ -54,6 +63,8 @@ export interface CodexExecTrackerDeps {
   resolve(sessionId: string): ExecTrackedSession | null;
   isEnabled(): boolean;
   codexHome(): string;
+  /** Opens the reader for a remote session; without it remote sessions show no runs. */
+  openRemote?(target: RemoteProbeTarget, marker: string): RemoteCodexExecSource;
   now?(): number;
 }
 
@@ -73,6 +84,9 @@ interface Child {
 
 interface Entry {
   children: Map<string, Child>;
+  remote: RemoteCodexExecSource | null;
+  /** Remote runs whose viewer is open, by the claim of the latest open; a load that outlived its open stops before reading. */
+  viewing: Map<string, number>;
   list: ChildAgentList;
   expanded: boolean;
   poll: SingleTimer;
@@ -121,7 +135,9 @@ export class CodexExecTracker {
   }
 
   has(sessionId: string, threadId: string): boolean {
-    return this.entries.get(sessionId)?.children.has(threadId) ?? false;
+    const entry = this.entries.get(sessionId);
+    if (!entry) return false;
+    return entry.remote ? entry.list.agents.some(a => a.id === threadId) : entry.children.has(threadId);
   }
 
   /**
@@ -164,6 +180,8 @@ export class CodexExecTracker {
   resetExpanded(): void {
     this.transcripts.clear();
     for (const entry of this.entries.values()) {
+      entry.remote?.releaseAllTranscripts();
+      entry.viewing.clear();
       if (!entry.expanded) continue;
       entry.expanded = false;
       void entry.refresh.request();
@@ -172,6 +190,9 @@ export class CodexExecTracker {
 
   releaseTranscript(sessionId: string, threadId: string): void {
     this.transcripts.release(`${sessionId}:${threadId}`);
+    const entry = this.entries.get(sessionId);
+    entry?.viewing.delete(threadId);
+    entry?.remote?.releaseTranscript(threadId);
   }
 
   /** A state event touched this session; refresh soon. */
@@ -194,6 +215,7 @@ export class CodexExecTracker {
     this.transcripts.releasePrefix(`${sessionId}:`);
     const entry = this.entries.get(sessionId);
     if (!entry) return;
+    this.closeRemote(entry);
     entry.poll.clear();
     entry.debounce.cancel();
     this.updates.forget(sessionId);
@@ -206,6 +228,7 @@ export class CodexExecTracker {
     const ref = deps.resolve(sessionId);
     if (!ref || !this.isEligible(ref)) return null;
     const entry = this.entryFor(sessionId);
+    if (!ref.local) return this.getRemoteTranscript(entry, threadId);
     // Claimed before awaiting so a release that arrives meanwhile is not undone.
     const reader = this.transcripts.claim(`${sessionId}:${threadId}`);
     await entry.refresh.request();
@@ -224,6 +247,28 @@ export class CodexExecTracker {
     return parsed ? buildCodexExecTranscript(agent, parsed) : buildCodexExecTranscript(agent, EMPTY_TRANSCRIPT, NO_ROLLOUT_NOTE);
   }
 
+  private async getRemoteTranscript(entry: Entry, threadId: string): Promise<ChildAgentTranscript | null> {
+    // Claimed before awaiting: a release, or a reopen, that arrives meanwhile wins.
+    const claim = ++viewClaims;
+    entry.viewing.set(threadId, claim);
+    await entry.refresh.request();
+    const agent = entry.list.agents.find(a => a.id === threadId);
+    if (!agent || !entry.remote || entry.viewing.get(threadId) !== claim) return null;
+    const parsed = await entry.remote.transcript(threadId, { toEnd: agent.state === 'done' });
+    return parsed ? buildCodexExecTranscript(agent, parsed) : buildCodexExecTranscript(agent, EMPTY_TRANSCRIPT, NO_ROLLOUT_NOTE);
+  }
+
+  /** Hidden rows keep the runs already found: a finished run cannot be found again once its writer is gone. */
+  private suspendRemote(entry: Entry): void {
+    entry.viewing.clear();
+    try { entry.remote?.suspend(); } catch { /* releasing a reader must not break tracking */ }
+  }
+
+  private closeRemote(entry: Entry): void {
+    try { entry.remote?.close(); } catch { /* releasing a reader must not break tracking */ }
+    entry.remote = null;
+  }
+
   dispose(): void {
     this.transcripts.clear();
     for (const id of [...this.entries.keys()]) this.untrack(id);
@@ -231,7 +276,7 @@ export class CodexExecTracker {
   }
 
   private isEligible(ref: ExecTrackedSession): boolean {
-    return !!this.deps?.isEnabled() && ref.cliTool === 'claude' && ref.local;
+    return !!this.deps?.isEnabled() && ref.cliTool === 'claude' && (ref.local || (!!ref.remote && !!this.deps.openRemote));
   }
 
   private entryFor(sessionId: string): Entry {
@@ -239,6 +284,8 @@ export class CodexExecTracker {
     if (!entry) {
       const created: Entry = {
         children: new Map(),
+        remote: null,
+        viewing: new Map(),
         list: EMPTY_CHILD_AGENT_LIST,
         expanded: false,
         poll: new SingleTimer(),
@@ -283,16 +330,50 @@ export class CodexExecTracker {
 
     try {
       if (!this.isEligible(ref)) {
+        this.suspendRemote(entry);
         this.publish(sessionId, entry, EMPTY_CHILD_AGENT_LIST);
         return;
       }
-      const now = (deps.now ?? Date.now)();
-      for (const child of entry.children.values()) await this.readChild(child, deps);
-      this.publish(sessionId, entry, this.buildList(entry, ref, now));
+      if (!ref.local && ref.remote) {
+        await this.refreshRemote(sessionId, entry, ref, ref.remote, deps);
+      } else {
+        const now = (deps.now ?? Date.now)();
+        for (const child of entry.children.values()) await this.readChild(child, deps);
+        this.publish(sessionId, entry, this.buildList(entry, ref, now));
+      }
     } catch {
       // The files are Codex's and can change under us; the next tick retries.
+      // A pane that has ended gets no next tick, so its rows stop running now.
+      if (!ref.local && !ref.alive && entry.list.agents.some(a => a.state === 'running')) {
+        this.publish(sessionId, entry, { ...entry.list, agents: entry.list.agents.map(a => ({ ...a, state: 'done' as const })) });
+      }
+    }
+    // Turned off while a read was out, whether it worked or not: nothing will poll again to let go.
+    if (entry.remote && !this.isEligible(deps.resolve(sessionId) ?? ref)) {
+      this.suspendRemote(entry);
+      this.publish(sessionId, entry, EMPTY_CHILD_AGENT_LIST);
+      return;
     }
     this.schedule(sessionId, entry, ref);
+  }
+
+  private async refreshRemote(
+    sessionId: string,
+    entry: Entry,
+    ref: ExecTrackedSession,
+    target: RemoteProbeTarget,
+    deps: CodexExecTrackerDeps,
+  ): Promise<void> {
+    entry.remote ??= deps.openRemote?.(target, sessionId) ?? null;
+    if (!entry.remote) return;
+    entry.remote.setAlive(ref.alive);
+    const runs = await entry.remote.refresh();
+    const now = (deps.now ?? Date.now)();
+    const infos = runs.map(run => toCodexExecChildInfo({
+      threadId: run.threadId, scan: run.scan, rolloutMtimeMs: run.mtimeMs, hook: null, live: run.live, nowMs: now, alive: ref.alive,
+    }));
+    infos.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.id.localeCompare(b.id));
+    this.publish(sessionId, entry, { agents: infos, total: infos.length });
   }
 
   private async locateRollout(child: Child, deps: CodexExecTrackerDeps): Promise<void> {
@@ -323,7 +404,16 @@ export class CodexExecTracker {
   }
 
   private schedule(sessionId: string, entry: Entry, ref: ExecTrackedSession): void {
+    // An ended pane looks for no new runs, but finishes reading the ones it has.
+    if (!ref.local && !ref.alive && entry.remote?.backlog && this.deps?.isEnabled() && this.entries.get(sessionId) === entry) {
+      entry.poll.arm(BACKLOG_POLL_MS, () => { void entry.refresh.request(); });
+      return;
+    }
     if (!ref.alive || !this.deps?.isEnabled() || this.entries.get(sessionId) !== entry) return;
+    if (!ref.local) {
+      this.scheduleRemote(entry);
+      return;
+    }
     let fast = entry.expanded;
     let slow = false;
     for (const agent of entry.list.agents) {
@@ -336,6 +426,15 @@ export class CodexExecTracker {
     }
     const delay = fast ? FAST_POLL_MS : slow ? SLOW_POLL_MS : null;
     if (delay === null) return;
+    entry.poll.arm(delay, () => { void entry.refresh.request(); });
+  }
+
+  /** A remote session is polled for as long as it lives: nothing else would announce its next run. */
+  private scheduleRemote(entry: Entry): void {
+    if (!entry.remote) return;
+    const busy = entry.expanded || entry.list.agents.some(a => a.state === 'running');
+    let delay = busy ? FAST_POLL_MS : DISCOVERY_POLL_MS;
+    if (entry.remote.backlog) delay = BACKLOG_POLL_MS;
     entry.poll.arm(delay, () => { void entry.refresh.request(); });
   }
 

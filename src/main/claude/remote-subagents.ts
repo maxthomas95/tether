@@ -4,12 +4,9 @@ import {
   type RemoteSubagentListReply,
   type RemoteSubagentReply,
   type RemoteSubagentRequest,
-  type RemoteSubagentTranscriptReply,
 } from '../usage/remote-protocol';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import {
-  TRANSCRIPT_HEAD_BYTES,
-  TRANSCRIPT_TAIL_BYTES,
   createSubagentScan,
   createTranscriptState,
   finishTranscript,
@@ -24,6 +21,7 @@ import {
   type TranscriptState,
 } from './subagents';
 import type { RemoteSubagentSource } from './subagent-tracker';
+import { HeldChannel, capViewers, createRemoteViewer, takeRemoteViewerChunk, type RemoteViewerState } from '../transcripts/remote-viewer';
 
 /** Same miss backoff as the local project-folder scan: a session with no subagents stops paying for it. */
 const LOOKUP_BACKOFF_MIN_MS = 2_500;
@@ -53,15 +51,6 @@ interface FileState {
   birthMs: number;
 }
 
-/** What the viewer has digested of one remote transcript, and where to continue. */
-interface ViewerState {
-  state: TranscriptState;
-  offset: number;
-  started: boolean;
-  /** The next chunk starts mid-line (after a jump to the tail); drop its first fragment. */
-  dropFragment: boolean;
-}
-
 /**
  * Subagents of one remote Claude session, read through the resident reader.
  * The reader keeps no state: this side holds a byte offset per file, asks for
@@ -72,12 +61,9 @@ interface ViewerState {
  */
 export class RemoteSubagentReader implements RemoteSubagentSource {
   private readonly files = new Map<string, FileState>();
-  private readonly viewers = new Map<string, ViewerState>();
+  private readonly viewers = new Map<string, RemoteViewerState<TranscriptState>>();
+  private readonly held: HeldChannel<RemoteSubagentCaller>;
   private project: string | undefined;
-  private closed = false;
-  private alive = true;
-  private channel: RemoteSubagentCaller | null = null;
-  private inFlight = 0;
   private nextLookupAt = 0;
   private lookupBackoffMs = LOOKUP_BACKOFF_MIN_MS;
   /** The last reply left bytes unread; the tracker should ask again soon. */
@@ -85,19 +71,15 @@ export class RemoteSubagentReader implements RemoteSubagentSource {
 
   constructor(
     private readonly session: RemoteSubagentSession,
-    private readonly openChannel: () => RemoteSubagentCaller,
+    openChannel: () => RemoteSubagentCaller,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.held = new HeldChannel(openChannel);
+  }
 
-  /**
-   * The reader on this host stays open while any live session holds it, however
-   * long the session sits idle: closing it between subagent bursts would log in
-   * again (a sudo, on an elevated host) for every burst. A finished session lets
-   * go; reading its files again (the viewer) takes the hold only for that call.
-   */
+  /** See HeldChannel: a live session keeps its host's reader open, a finished one lets go. */
   setAlive(alive: boolean): void {
-    this.alive = alive;
-    if (!alive) this.letGo();
+    this.held.setAlive(alive);
   }
 
   /** A subagent hook event arrived, so a missing folder is worth looking for again now. */
@@ -106,23 +88,8 @@ export class RemoteSubagentReader implements RemoteSubagentSource {
     this.lookupBackoffMs = LOOKUP_BACKOFF_MIN_MS;
   }
 
-  private letGo(): void {
-    if (this.inFlight > 0 || !this.channel) return;
-    const channel = this.channel;
-    this.channel = null;
-    channel.release();
-  }
-
-  private async call(request: RemoteSubagentRequest): Promise<RemoteSubagentReply> {
-    if (this.closed) throw new Error('Remote usage reader unavailable');
-    this.channel ??= this.openChannel();
-    this.inFlight++;
-    try {
-      return await this.channel.call(request);
-    } finally {
-      this.inFlight--;
-      if (!this.alive || this.closed) this.letGo();
-    }
+  private call(request: RemoteSubagentRequest): Promise<RemoteSubagentReply> {
+    return this.held.use(channel => channel.call(request));
   }
 
   private base(op: RemoteSubagentRequest['op']): RemoteSubagentRequest {
@@ -150,7 +117,7 @@ export class RemoteSubagentReader implements RemoteSubagentSource {
       this.backlog = false;
       throw error;
     }
-    if (this.closed) return { snapshots: [], total: 0 };
+    if (this.held.isClosed) return { snapshots: [], total: 0 };
     if (reply.op !== 'subagents') throw new Error('Unexpected remote subagent reply');
     if (reply.found) this.resetLookup();
     else if (scan) {
@@ -213,52 +180,19 @@ export class RemoteSubagentReader implements RemoteSubagentSource {
     if (!isValidAgentId(agentId)) return null;
     let viewer = this.viewers.get(agentId);
     if (!viewer) {
-      viewer = { state: createTranscriptState(), offset: 0, started: false, dropFragment: false };
+      viewer = createRemoteViewer(createTranscriptState);
       this.viewers.set(agentId, viewer);
-      while (this.viewers.size > MAX_VIEWER_READERS) {
-        const oldest = this.viewers.keys().next().value;
-        if (oldest === undefined) break;
-        this.viewers.delete(oldest);
-      }
+      capViewers(this.viewers, MAX_VIEWER_READERS);
     }
-    for (let round = 0; round < MAX_TRANSCRIPT_ROUNDS && !this.closed; round++) {
+    for (let round = 0; round < MAX_TRANSCRIPT_ROUNDS && !this.held.isClosed; round++) {
       const reply: RemoteSubagentReply = await this.call({ ...this.base('subagent-transcript'), agentId, offset: viewer.offset });
-      if (this.closed || this.viewers.get(agentId) !== viewer) break;
+      if (this.held.isClosed || this.viewers.get(agentId) !== viewer) break;
       if (reply.op !== 'subagent-transcript') throw new Error('Unexpected remote subagent reply');
       if (!reply.found) { this.viewers.delete(agentId); return null; }
-      this.take(viewer, reply);
+      takeRemoteViewerChunk(viewer, reply, createTranscriptState, foldTranscriptLines);
       if (!reply.more) break;
     }
     return finishTranscript(viewer.state);
-  }
-
-  private take(viewer: ViewerState, reply: RemoteSubagentTranscriptReply): void {
-    if (reply.reset) {
-      viewer.state = createTranscriptState();
-      viewer.started = false;
-      viewer.dropFragment = false;
-    }
-    let text = reply.text;
-    if (viewer.dropFragment) {
-      text = text.slice(text.indexOf('\n') + 1);
-      viewer.dropFragment = false;
-    }
-    if (!viewer.started) {
-      viewer.started = true;
-      const tailStart = reply.size - TRANSCRIPT_TAIL_BYTES;
-      if (reply.size > TRANSCRIPT_HEAD_BYTES + TRANSCRIPT_TAIL_BYTES && reply.offset < tailStart) {
-        // Too long to read whole: keep the task from the start, skip the middle.
-        const head = createTranscriptState();
-        foldTranscriptLines(head, text);
-        viewer.state.prompt = head.prompt;
-        viewer.state.skippedMiddle = true;
-        viewer.offset = tailStart;
-        viewer.dropFragment = true;
-        return;
-      }
-    }
-    foldTranscriptLines(viewer.state, text);
-    viewer.offset = reply.offset;
   }
 
   releaseTranscript(agentId: string): void {
@@ -270,11 +204,10 @@ export class RemoteSubagentReader implements RemoteSubagentSource {
   }
 
   close(): void {
-    if (this.closed) return;
-    this.closed = true;
+    if (this.held.isClosed) return;
     this.files.clear();
     this.viewers.clear();
-    this.letGo();
+    this.held.close();
   }
 }
 

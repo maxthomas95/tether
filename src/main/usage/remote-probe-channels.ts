@@ -1,6 +1,14 @@
 import { RemoteProbeRequestError, connectRemoteUsage, type RemoteUsageConnection } from './remote-command';
 import { RemoteAuthError, isRemoteAuthFailed } from './remote-auth-state';
-import type { RemoteProbeTarget, RemoteSubagentReply, RemoteSubagentRequest } from './remote-protocol';
+import type {
+  RemoteChildReply,
+  RemoteChildRequest,
+  RemoteCodexExecReply,
+  RemoteCodexExecRequest,
+  RemoteProbeTarget,
+  RemoteSubagentReply,
+  RemoteSubagentRequest,
+} from './remote-protocol';
 import { createLogger } from '../logger';
 
 const log = createLogger('remote-probe-channels');
@@ -46,6 +54,7 @@ interface Host {
 
 export interface RemoteProbeLease {
   call(request: RemoteSubagentRequest): Promise<RemoteSubagentReply>;
+  call(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
   release(): void;
 }
 
@@ -79,7 +88,7 @@ export class RemoteProbeChannels {
     const held = host;
     let released = false;
     return {
-      call: request => this.call(held, request),
+      call: ((request: RemoteChildRequest) => this.call(held, request)) as RemoteProbeLease['call'],
       release: () => {
         if (released) return;
         released = true;
@@ -97,7 +106,7 @@ export class RemoteProbeChannels {
     for (const host of [...this.hosts.values()]) this.drop(host);
   }
 
-  private async call(host: Host, request: RemoteSubagentRequest): Promise<RemoteSubagentReply> {
+  private async call(host: Host, request: RemoteChildRequest): Promise<RemoteChildReply> {
     if (this.hosts.get(host.key) !== host) throw new Error('Remote usage reader unavailable');
     if (isRemoteAuthFailed(host.target.environmentId)) throw new RemoteAuthError();
     const connection = await this.open(host);

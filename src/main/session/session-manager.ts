@@ -1196,6 +1196,7 @@ export class SessionManager {
         workingDir: coder ? (separator < 0 ? '.' : opts.workingDir.slice(separator + 2) || '.') : opts.workingDir,
         home: resolvedEnv.HOME,
         claudeHome: resolvedEnv.CLAUDE_CONFIG_DIR,
+        codexHome: resolvedEnv.CODEX_HOME,
       };
       session.remoteProbe = target;
       // Each (re)start gets its own generation so a reply still in flight for
@@ -1207,7 +1208,6 @@ export class SessionManager {
         remoteUsageService.start({
           sessionId: id, cli: cliTool as 'claude' | 'codex', ...target,
           nativeSessionId,
-          codexHome: resolvedEnv.CODEX_HOME,
           onSource: (key, nativeId) => {
             if (!isCurrentReader()) return;
             session.usageSessionId = key;

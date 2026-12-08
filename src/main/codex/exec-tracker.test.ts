@@ -10,6 +10,8 @@ vi.mock('electron', () => ({
 import { CoalescedRunner } from '../transcripts/child-tracker-support';
 import { CodexExecTracker, NO_ROLLOUT_NOTE, type ExecTrackedSession } from './exec-tracker';
 import type { ChildAgentList } from '../../shared/child-agents';
+import type { RemoteCodexExecRun, RemoteCodexExecSource } from './remote-exec';
+import { createCodexExecScan } from './exec-rollouts';
 import { THREAD, THREAD_2, at, jsonl, sampleRollout } from './exec-fixtures.test-helper';
 
 const BASE = Date.UTC(2026, 0, 1, 12, 0, 0);
@@ -361,5 +363,186 @@ describe('scheduling', () => {
     await tracker.list('s1');
     tracker.untrack('s1');
     expect(tracker.has('s1', THREAD)).toBe(false);
+  });
+});
+
+describe('remote sessions', () => {
+  const target = { environmentId: 'env', workspace: '', workingDir: '/work' };
+  let runs: RemoteCodexExecRun[];
+  let source: RemoteCodexExecSource & {
+    refresh: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; suspend: ReturnType<typeof vi.fn>; setAlive: ReturnType<typeof vi.fn>;
+  };
+  let openRemote: ReturnType<typeof vi.fn>;
+
+  const run = (over: Partial<RemoteCodexExecRun> = {}): RemoteCodexExecRun => {
+    const scan = { ...createCodexExecScan(), startedAt: at(90), lastActivityAt: at(95), firstPrompt: 'Review the change', model: 'review-model' };
+    return { threadId: THREAD, scan, mtimeMs: sec(95), live: true, ...over };
+  };
+
+  beforeEach(() => {
+    runs = [run()];
+    source = {
+      backlog: false,
+      setAlive: vi.fn(),
+      refresh: vi.fn(async () => runs),
+      transcript: vi.fn(async () => ({ prompt: 'Review the change', entries: [], result: 'No findings.', truncated: false })),
+      releaseTranscript: vi.fn(),
+      releaseAllTranscripts: vi.fn(),
+      suspend: vi.fn(),
+      close: vi.fn(),
+    };
+    openRemote = vi.fn(() => source);
+    sessions.set('s1', claudeSession({ local: false, remote: target }));
+    tracker.configure({
+      resolve: id => sessions.get(id) ?? null,
+      isEnabled: () => enabled,
+      codexHome: () => codexHome,
+      openRemote,
+      now: () => now,
+    });
+  });
+
+  it('lists the runs the remote reader found, running while their process is live, keyed by the session marker', async () => {
+    const list = await tracker.list('s1');
+    expect(openRemote).toHaveBeenCalledWith(target, 's1');
+    expect(list.agents).toEqual([expect.objectContaining({ id: THREAD, state: 'running', model: 'review-model', description: 'Review the change' })]);
+    expect(tracker.has('s1', THREAD)).toBe(true);
+
+    runs = [run({ live: false })];
+    expect((await tracker.list('s1')).agents[0].state).toBe('done');
+    expect(openRemote).toHaveBeenCalledOnce();
+  });
+
+  it('serves the viewer from the remote reader', async () => {
+    runs = [run({ live: false })];
+    await tracker.list('s1');
+    const transcript = await tracker.getTranscript('s1', THREAD);
+    expect(source.transcript).toHaveBeenCalledWith(THREAD, { toEnd: true });
+    expect(transcript).toMatchObject({ agent: { id: THREAD }, result: 'No findings.' });
+    tracker.releaseTranscript('s1', THREAD);
+    expect(source.releaseTranscript).toHaveBeenCalledWith(THREAD);
+  });
+
+  it('reads a finished run to its end, and drops a load whose viewer closed while it waited', async () => {
+    runs = [run({ live: false })];
+    await tracker.list('s1');
+    await tracker.getTranscript('s1', THREAD);
+    expect(source.transcript).toHaveBeenLastCalledWith(THREAD, { toEnd: true });
+
+    source.transcript.mockClear();
+    let finish!: (value: RemoteCodexExecRun[]) => void;
+    source.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = tracker.getTranscript('s1', THREAD);
+    tracker.releaseTranscript('s1', THREAD);
+    finish(runs);
+    expect(await pending).toBeNull();
+    expect(source.transcript).not.toHaveBeenCalled();
+  });
+
+  it('lets a reopened viewer\'s load win over the one it replaced', async () => {
+    runs = [run({ live: false })];
+    await tracker.list('s1');
+    source.transcript.mockClear();
+    let finish!: (value: RemoteCodexExecRun[]) => void;
+    source.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const first = tracker.getTranscript('s1', THREAD);
+    tracker.releaseTranscript('s1', THREAD);
+    const reopened = tracker.getTranscript('s1', THREAD);
+    finish(runs);
+    expect(await first).toBeNull();
+    expect(await reopened).toMatchObject({ agent: { id: THREAD } });
+    expect(source.transcript).toHaveBeenCalledOnce();
+  });
+
+  it('stops a running row when its pane ends even if the last read fails', async () => {
+    await tracker.list('s1');
+    sessions.set('s1', claudeSession({ local: false, remote: target, alive: false }));
+    source.refresh.mockRejectedValueOnce(new Error('Remote usage reader unavailable'));
+    tracker.notify('s1');
+    await vi.waitFor(() => expect(updates.at(-1)?.[1].agents[0]?.state).toBe('done'));
+  });
+
+  it('finishes reading what an ended pane\'s runs left unread, then stops', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await tracker.list('s1');
+    sessions.set('s1', claudeSession({ local: false, remote: target, alive: false }));
+    source.backlog = true;
+    source.refresh.mockImplementationOnce(async () => { source.backlog = true; return runs; })
+      .mockImplementationOnce(async () => { source.backlog = false; return runs; });
+    tracker.notify('s1');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+    expect(source.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets go of the remote reader when the setting is turned off while a read that fails is out', async () => {
+    await tracker.list('s1');
+    let fail!: (error: Error) => void;
+    source.refresh.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const pending = tracker.list('s1');
+    enabled = false;
+    fail(new Error('Remote usage reader unavailable'));
+    await pending;
+    expect(source.suspend).toHaveBeenCalledOnce();
+    expect(source.close).not.toHaveBeenCalled();
+  });
+
+  it('lets go of the remote reader when the setting is turned off while a read is out', async () => {
+    await tracker.list('s1');
+    let finish!: (value: RemoteCodexExecRun[]) => void;
+    source.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = tracker.list('s1');
+    enabled = false;
+    finish(runs);
+    await pending;
+    expect(source.suspend).toHaveBeenCalledOnce();
+    expect(updates.at(-1)?.[1]).toEqual({ agents: [], total: 0 });
+
+    // Shown again: the same reader, with the runs it had found, carries on.
+    enabled = true;
+    expect((await tracker.list('s1')).agents).toHaveLength(1);
+    expect(openRemote).toHaveBeenCalledOnce();
+    expect(source.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last list when a refresh fails', async () => {
+    await tracker.list('s1');
+    source.refresh.mockRejectedValueOnce(new Error('Remote usage reader unavailable'));
+    expect((await tracker.list('s1')).agents).toHaveLength(1);
+  });
+
+  it('looks for new runs on a slow tick while idle, faster while one runs, and not at all once the session ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    runs = [];
+    await tracker.list('s1');
+    source.refresh.mockClear();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(source.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(source.refresh).toHaveBeenCalledOnce();
+
+    runs = [run()];
+    await vi.advanceTimersByTimeAsync(5_000);
+    source.refresh.mockClear();
+    await vi.advanceTimersByTimeAsync(2_600);
+    expect(source.refresh).toHaveBeenCalled();
+
+    sessions.set('s1', claudeSession({ local: false, remote: target, alive: false }));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(source.setAlive).toHaveBeenLastCalledWith(false);
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+  });
+
+  it('closes the remote reader on untrack and ignores hooks for remote sessions', async () => {
+    await tracker.list('s1');
+    tracker.ingest('s1', hook('turn_start', 99, { toolSessionId: THREAD_2 }));
+    expect(tracker.has('s1', THREAD_2)).toBe(false);
+    tracker.untrack('s1');
+    expect(source.close).toHaveBeenCalledOnce();
+  });
+
+  it('shows nothing for a remote session without a reader to read it', async () => {
+    tracker.configure({ resolve: id => sessions.get(id) ?? null, isEnabled: () => enabled, codexHome: () => codexHome, now: () => now });
+    expect(await tracker.list('s1')).toEqual({ agents: [], total: 0 });
   });
 });

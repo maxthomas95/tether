@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const maxChunk = 1024 * 1024;
 const maxLine = 16 * maxChunk;
 // Derived per request so one resident probe can serve several sessions.
-let request, userHome, cwd, home, root, scope;
+let request, userHome, cwd, home, root, realRoot, scope;
 const homePath = (value, fallback, base = process.cwd()) => {
   const p = value || fallback;
   return path.resolve(base, p === '~' ? userHome : p.startsWith('~/') ? path.join(userHome, p.slice(2)) : p);
@@ -28,6 +28,8 @@ function setRequest(next) {
   home = homePath(request.cli === 'claude' ? request.claudeHome || process.env.CLAUDE_CONFIG_DIR : request.codexHome || process.env.CODEX_HOME,
     path.join(userHome, request.cli === 'claude' ? '.claude' : '.codex'), cwd);
   root = path.join(home, request.cli === 'claude' ? 'projects' : 'sessions');
+  // /proc names open files by their resolved path, so a symlinked home must match too.
+  try { realRoot = fs.realpathSync(root); } catch { realRoot = root; }
   scope = JSON.stringify([typeof process.getuid === 'function' ? process.getuid() : os.userInfo().username, home]);
 }
 function firstLine(file) {
@@ -52,9 +54,12 @@ function codexMeta(file) {
     return entry.type === 'session_meta' && typeof entry.payload?.id === 'string' ? entry.payload : null;
   } catch { return null; }
 }
+function within(base, file) {
+  const rel = path.relative(base, file);
+  return rel !== '' && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
+}
 function inside(file) {
-  const rel = path.relative(root, file);
-  return rel !== '' && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel) && file.endsWith('.jsonl');
+  return file.endsWith('.jsonl') && (within(root, file) || within(realRoot, file));
 }
 // Claude appends a hash we cannot recompute to project names over 200
 // characters, so fall back to the one transcript carrying this session id.
@@ -417,9 +422,336 @@ function handleSubagents(next) {
   setRequest(next);
   return next.op === 'subagents' ? listSubagents() : readTranscript();
 }
+// Codex exec runs a Claude session started. There are no hooks on this side, so
+// a run is found only through a live process that carries the session's marker
+// and holds its rollout open: an exact link, never a guess by cwd or time. Once
+// found, the caller names the run by path and it is read like any other file,
+// re-checked by location and header id every time, so it can still be followed
+// after the process has exited. The listing sends slimmed lines (slimCodexLine);
+// full lines leave only for the viewer.
+const EXEC_RUNS = 50;
+const EXEC_THREADS = 200;
+const EXEC_KNOWN = 200;
+const EXEC_DEPTH = 8;
+const EXEC_ID = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
+const EXEC_MARKER = /^[A-Za-z0-9-]{8,128}$/;
+const EXEC_TURN = new Set(['task_started', 'turn_started', 'task_complete', 'turn_complete', 'turn_aborted', 'shutdown_complete']);
+// Non-blocking, and only a regular file: a FIFO or device swapped in for a
+// rollout must not stall the one reader every session on this host shares.
+// The opened file itself must also sit under the sessions folder: a rollout
+// swapped for a symlink to elsewhere is not read, even by an elevated reader.
+function openRegular(file) {
+  let fd;
+  try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0)); } catch { return undefined; }
+  try {
+    const opened = process.platform === 'linux' ? fs.readlinkSync('/proc/self/fd/' + fd) : fs.realpathSync(file);
+    if (fs.fstatSync(fd).isFile() && within(realRoot, opened)) return fd;
+  } catch {}
+  fs.closeSync(fd);
+  return undefined;
+}
+// A top-level thread is a run whatever started it first (a resumed thread keeps
+// its first source); discovery decides by the process writing it now. A Codex
+// subagent names its parent at the top level or, spawned as a thread, in its source.
+function execThread(file, meta) {
+  if (!meta || !EXEC_ID.test(meta.id)) return null;
+  const sub = isObj(meta.source) ? meta.source.subagent : undefined;
+  if (sub === undefined) return { id: meta.id, kind: 'exec', path: file };
+  const spawn = isObj(sub) && isObj(sub.thread_spawn) ? sub.thread_spawn : null;
+  const parentId = meta.parent_thread_id || (spawn && spawn.parent_thread_id);
+  if (typeof parentId !== 'string' || !EXEC_ID.test(parentId)) return null;
+  return { id: meta.id, kind: 'subagent', path: file, parentId, ...(sub === 'review' ? { review: true } : {}) };
+}
+// A path the caller holds from an earlier reply: only ever the rollout it was.
+function heldPath(file) {
+  return typeof file === 'string' && file.length <= 4096 && path.isAbsolute(file) && inside(file);
+}
+function withRollout(file, id, use) {
+  if (!heldPath(file)) return null;
+  const fd = openRegular(file);
+  if (fd === undefined) return null;
+  try {
+    const thread = execThread(file, codexMeta(fd));
+    return thread && (id === undefined || thread.id === id) ? use(thread, fd) : null;
+  } finally { fs.closeSync(fd); }
+}
+// Only Codex's own writer makes a run this session's: a pane command that just
+// reads (tails) someone else's rollout inherits the marker too.
+function writing(pid, fd) {
+  const flags = /^flags:\s*([0-7]+)/m.exec(fs.readFileSync('/proc/' + pid + '/fdinfo/' + fd, 'utf8'));
+  return !!flags && (parseInt(flags[1], 8) & 3) !== 0;
+}
+// The writer was launched as codex exec (or its alias e): the first argument
+// that is neither an option nor an option's value.
+const EXEC_VALUE_FLAGS = new Set(['-c', '--config', '-m', '--model', '-p', '--profile', '-C', '--cd', '-s', '--sandbox',
+  '-a', '--ask-for-approval', '-i', '--image', '--enable', '--disable', '--local-provider', '--add-dir']);
+function execMode(pid) {
+  const args = fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0').slice(1);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (EXEC_VALUE_FLAGS.has(arg)) { i++; continue; }
+    if (arg.startsWith('-')) continue;
+    return arg === 'exec' || arg === 'e';
+  }
+  return false;
+}
+// Rollouts this session's non-exec processes are writing (an interactive resume):
+// never part of an exec run, live or swept.
+function liveExecThreads(marker, known, foreign) {
+  const live = new Map();
+  if (process.platform !== 'linux') return live;
+  let pids;
+  try { pids = fs.readdirSync('/proc'); } catch { return live; }
+  for (const pid of pids) {
+    if (!/^\d+$/.test(pid)) continue;
+    try {
+      const env = fs.readFileSync('/proc/' + pid + '/environ', 'utf8').split('\0');
+      if (!env.includes('TETHER_USAGE_SESSION_ID=' + marker)) continue;
+      for (const fd of fs.readdirSync('/proc/' + pid + '/fd')) {
+        try {
+          const file = fs.readlinkSync('/proc/' + pid + '/fd/' + fd);
+          if (!inside(file) || !writing(pid, fd)) continue;
+          const thread = known.get(file) || withRollout(file, undefined, t => t);
+          // Subagents run in their run's process, so they pass the same test: an
+          // interactive resume's subagent is not part of an exec run.
+          if (!thread) continue;
+          if (execMode(pid)) live.set(thread.id, thread);
+          else foreign.add(file);
+        } catch {}
+      }
+    } catch {}
+  }
+  return live;
+}
+const isInjected = text => { const head = text.trimStart(); return head.startsWith('<') || head.startsWith('# AGENTS.md'); };
+// What foldCodexExecText reads, and nothing else: every line's timestamp, the
+// session_meta id, the run's prompt (first 400 chars, once), turn start and end
+// events, and the usage records the shared Codex usage parser reads (sanitize).
+// The timestamp goes first because the fold reads it by prefix. No messages,
+// instructions, tool calls or tool output. Its test folds both and compares.
+function slimCodexLine(line, threadId, prompt) {
+  if (!line.startsWith('{')) return null;
+  let e;
+  try { e = JSON.parse(line); } catch { return null; }
+  if (!isObj(e)) return null;
+  const timestamp = typeof e.timestamp === 'string' && e.timestamp.length <= 64 ? e.timestamp : undefined;
+  const p = isObj(e.payload) ? e.payload : {};
+  if (e.type === 'session_meta') {
+    const id = clip(p.id, 256);
+    const at = clip(p.timestamp, 64);
+    return JSON.stringify({ timestamp, type: 'session_meta', payload: { ...(id ? { id } : {}), ...(at ? { timestamp: at } : {}) } });
+  }
+  if (!prompt.taken && e.type === 'event_msg' && p.type === 'user_message' && typeof p.message === 'string' && p.message.trim()) {
+    prompt.taken = true;
+    return JSON.stringify({ timestamp, type: 'event_msg', payload: { type: 'user_message', message: p.message.trim().slice(0, 400) } });
+  }
+  if (!prompt.taken && e.type === 'response_item' && p.type === 'message' && p.role === 'user') {
+    const text = typeof p.content === 'string' ? p.content : Array.isArray(p.content)
+      ? p.content.filter(b => isObj(b) && b.type === 'input_text' && typeof b.text === 'string').map(b => b.text).join('\n') : '';
+    if (text.trim() && !isInjected(text.trim())) {
+      prompt.taken = true;
+      return JSON.stringify({ timestamp, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.trim().slice(0, 400) }] } });
+    }
+  }
+  const safe = sanitize(e, threadId);
+  if (safe) return JSON.stringify({ timestamp, ...safe });
+  if (e.type === 'event_msg' && EXEC_TURN.has(p.type)) return JSON.stringify({ timestamp, type: 'event_msg', payload: { type: p.type } });
+  return timestamp ? JSON.stringify({ timestamp }) : null;
+}
+function slimCodexLines(buf, cap, threadId, prompt) {
+  let out = '';
+  let pos = 0;
+  while (pos < buf.length) {
+    const nl = buf.indexOf(10, pos);
+    const taken = prompt.taken;
+    const slim = slimCodexLine(buf.toString('utf8', pos, nl).trim(), threadId, prompt);
+    if (slim && out && out.length + slim.length + 1 > cap) { prompt.taken = taken; break; }
+    if (slim) out += slim + '\n';
+    pos = nl + 1;
+  }
+  return { text: out, consumed: pos };
+}
+// A subagent that came and went between two looks was never seen writing. The
+// first look after its run stopped finds it by parent ids, once, in the day
+// folders the run could have written to.
+const EXEC_SWEEP = 300;
+// rollout-<local start time>-<id>.jsonl: a subagent of this run started after it did.
+const ROLLOUT_NAME = /^rollout-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})-/;
+function localStamp(ms) {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + '-' + pad(d.getMinutes()) + '-' + pad(d.getSeconds());
+}
+// Rollouts any process is writing right now: a live subagent of this run was
+// already seen live, so one still being written belongs to someone else.
+function writtenNow() {
+  const files = new Set();
+  let pids;
+  try { pids = fs.readdirSync('/proc'); } catch { return files; }
+  for (const pid of pids) {
+    if (!/^\d+$/.test(pid)) continue;
+    try {
+      for (const fd of fs.readdirSync('/proc/' + pid + '/fd')) {
+        try {
+          const file = fs.readlinkSync('/proc/' + pid + '/fd/' + fd);
+          if (inside(file) && writing(pid, fd)) files.add(file);
+        } catch {}
+      }
+    } catch {}
+  }
+  return files;
+}
+function dayDirs(fromMs) {
+  const pad = n => String(n).padStart(2, '0');
+  const dirs = new Set();
+  for (let t = fromMs - 86400000; t <= Date.now() && dirs.size < 5; t += 86400000) {
+    const d = new Date(t);
+    dirs.add(path.join(root, String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())));
+  }
+  const today = new Date();
+  dirs.add(path.join(root, String(today.getFullYear()), pad(today.getMonth() + 1), pad(today.getDate())));
+  return [...dirs];
+}
+function sweepStoppedRun(run, threads, foreign) {
+  const meta = withRollout(run.path, run.id, (_, fd) => codexMeta(fd));
+  const started = meta ? Date.parse(meta.timestamp) : NaN;
+  if (!Number.isFinite(started)) return;
+  const paths = new Set([...threads.values()].map(t => t.path));
+  // A second early, for clock rounding between the header and the file name.
+  const after = localStamp(started - 1000);
+  const busy = process.platform === 'linux' ? writtenNow() : new Set();
+  const found = [];
+  let examined = 0;
+  for (const dir of dayDirs(started)) {
+    let names;
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      if (examined >= EXEC_SWEEP) break;
+      const stamp = ROLLOUT_NAME.exec(name);
+      if (!stamp || stamp[1] < after) continue;
+      const file = path.join(dir, name);
+      if (paths.has(file)) continue;
+      let real = file;
+      try { real = fs.realpathSync(file); } catch { continue; }
+      if (paths.has(real) || foreign.has(real) || busy.has(real)) continue;
+      examined++;
+      const thread = withRollout(file, undefined, t => t);
+      if (thread && thread.kind === 'subagent' && !threads.has(thread.id)) found.push(thread);
+    }
+  }
+  for (let depth = 0; depth < EXEC_DEPTH; depth++) {
+    const linked = found.filter(t => !threads.has(t.id) && threads.has(t.parentId));
+    if (!linked.length) break;
+    for (const t of linked) threads.set(t.id, { ...t, live: false });
+  }
+}
+// The exec run a thread belongs to, through nested spawns; null when its chain
+// does not reach an exec thread this listing holds.
+function runOf(thread, threads) {
+  let t = thread;
+  for (let depth = 0; t && depth <= EXEC_DEPTH; depth++) {
+    if (t.kind === 'exec') return t.id;
+    t = threads.get(t.parentId);
+  }
+  return null;
+}
+function readExecThread(t, fd, mine, budget) {
+  const st = fs.fstatSync(fd);
+  // Where the file ended when the caller first saw its writer gone: bytes after
+  // that belong to a resume from somewhere else, unless this session writes again.
+  const size = !t.live && mine.end !== undefined ? Math.min(st.size, count(mine.end)) : st.size;
+  let offset = count(mine.offset);
+  const reset = offset > size;
+  if (reset) offset = 0;
+  let text = '';
+  let more = false;
+  if (offset < size && budget.raw >= 4096 && budget.out >= 8192) {
+    const read = readLines(fd, size, offset, Math.min(SUB_WINDOW, budget.raw));
+    const slim = read.buf.length ? slimCodexLines(read.buf, budget.out, t.id, { taken: !reset && mine.prompt === true }) : { text: '', consumed: 0 };
+    const next = read.buf.length ? offset + slim.consumed : read.next;
+    text = slim.text;
+    budget.raw -= next - offset;
+    budget.out -= text.length;
+    if (next !== offset && (slim.consumed < read.buf.length || !read.eof)) more = true;
+    offset = next;
+  } else if (offset < size) more = true;
+  return { entry: { ...t, size, mtimeMs: st.mtimeMs, offset, ...(reset ? { reset: true } : {}), text }, more };
+}
+function listCodexExecs() {
+  const base = { op: 'codex-execs', status: 'ready', threads: [], more: false, now: Date.now() };
+  if (typeof request.marker !== 'string' || !EXEC_MARKER.test(request.marker)) throw new Error('bad-marker');
+  const held = isObj(request.known) ? Object.entries(request.known).slice(0, EXEC_KNOWN) : [];
+  const mineOf = new Map();
+  const known = new Map();
+  const threads = new Map();
+  for (const [id, mine] of held) {
+    if (!isObj(mine)) continue;
+    const thread = withRollout(mine.path, id, t => t);
+    if (!thread) continue;
+    mineOf.set(id, mine);
+    known.set(thread.path, thread);
+    threads.set(id, { ...thread, live: false });
+  }
+  const foreign = new Set();
+  for (const [id, thread] of liveExecThreads(request.marker, known, foreign)) threads.set(id, { ...thread, live: true });
+  for (const t of [...threads.values()]) {
+    if (t.kind === 'exec' && !t.live && (mineOf.get(t.id) || {}).end === undefined) sweepStoppedRun(t, threads, foreign);
+  }
+  // Rows are runs: a subagent is listed only with its run, and the limit counts runs.
+  const runs = new Map();
+  for (const t of threads.values()) {
+    const runId = runOf(t, threads);
+    if (!runId) continue;
+    let mtimeMs = 0;
+    try { mtimeMs = fs.statSync(t.path).mtimeMs; } catch { continue; }
+    const run = runs.get(runId) || { id: runId, mtimeMs: 0, threads: [] };
+    run.mtimeMs = Math.max(run.mtimeMs, mtimeMs);
+    run.threads.push({ ...t, ...(t.kind === 'subagent' ? { runId } : {}) });
+    runs.set(runId, run);
+  }
+  const ordered = [...runs.values()].sort((a, b) => b.mtimeMs - a.mtimeMs || (a.id < b.id ? -1 : 1)).slice(0, EXEC_RUNS);
+  const budget = { raw: SUB_READ, out: SUB_OUT };
+  let more = false;
+  const out = [];
+  // Every run keeps its row: past the thread cap only its subagents are left out,
+  // with a slot held back for each run still to come.
+  for (const [i, run] of ordered.entries()) {
+    run.threads.sort((a, b) => (a.kind === 'exec' ? -1 : 0) - (b.kind === 'exec' ? -1 : 0));
+    for (const t of run.threads) {
+      if (t.kind !== 'exec' && out.length >= EXEC_THREADS - (ordered.length - i)) continue;
+      // Header and bytes come from one descriptor, re-checked at read time.
+      const read = withRollout(t.path, t.id, (_, fd) => readExecThread(t, fd, mineOf.get(t.id) || {}, budget));
+      if (!read) continue;
+      if (read.more) more = true;
+      out.push(read.entry);
+    }
+  }
+  return { ...base, threads: out, more };
+}
+function readCodexExecTranscript() {
+  const base = { op: 'codex-exec-transcript', status: 'ready', text: '', offset: 0, size: 0, more: false };
+  if (typeof request.threadId !== 'string') return { ...base, found: false };
+  const reply = withRollout(request.path, request.threadId, (_, fd) => {
+    // end stops a finished run's viewer where that run stopped.
+    const size = Math.min(fs.fstatSync(fd).size, request.end === undefined ? Infinity : count(request.end));
+    let offset = count(request.offset);
+    const reset = offset > size;
+    if (reset) offset = 0;
+    const read = readLines(fd, size, offset, SUB_VIEW);
+    return { ...base, found: true, text: read.buf.toString('utf8'), offset: read.next, size,
+      ...(reset ? { reset: true } : {}), more: !read.eof && read.next > offset };
+  });
+  return reply || { ...base, found: false };
+}
+function handleCodexExecs(next) {
+  if (next.cli !== 'codex') throw new Error('bad-cli');
+  setRequest(next);
+  return next.op === 'codex-execs' ? listCodexExecs() : readCodexExecTranscript();
+}
 function handle(next) {
   try {
     if (next.op === 'subagents' || next.op === 'subagent-transcript') return handleSubagents(next);
+    if (next.op === 'codex-execs' || next.op === 'codex-exec-transcript') return handleCodexExecs(next);
     setRequest(next);
     const source = request.source || resolveSource();
     return !source ? { status: 'pending' } : request.cursor ? read(source) : { status: 'ready', source };
