@@ -55,6 +55,8 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     environmentId: 'env-1',
     environmentType: 'local',
     sessions: [session('a', { state: 'running' }), session('b', { state: 'waiting' }), session('c')],
+    collapsed: false,
+    onToggleCollapsed: vi.fn(),
     activeSessionId: 'a',
     pinned: false,
     onTogglePin: vi.fn(),
@@ -131,16 +133,19 @@ describe('header', () => {
     expect(view.container.querySelector('.repo-group-dirty')).toBeNull();
   });
 
-  it('collapses and expands by click and keyboard', async () => {
-    await render();
+  it('asks to toggle collapse by click and keyboard', async () => {
+    const props = await render();
     expect(view.container.querySelectorAll('.mock-session')).toHaveLength(3);
     await click(header());
+    await key(header(), 'Enter');
+    await key(header(), 'Escape');
+    expect(props.onToggleCollapsed).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides sessions while collapsed', async () => {
+    await render({ collapsed: true });
     expect(view.container.querySelectorAll('.mock-session')).toHaveLength(0);
     expect(view.container.querySelector('.repo-group-chevron')!.textContent).toBe('\u25b8');
-    await key(header(), 'Enter');
-    expect(view.container.querySelectorAll('.mock-session')).toHaveLength(3);
-    await key(header(), 'Escape');
-    expect(view.container.querySelectorAll('.mock-session')).toHaveLength(3);
   });
 
   it('toggles the pin from the pin button without collapsing', async () => {

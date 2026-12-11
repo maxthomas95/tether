@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../db/database', () => ({
   getDb: () => mocks.db,
   saveDb: mocks.saveDb,
+  scheduleSaveDb: mocks.saveDb,
 }));
 
 vi.mock('../claude/transcripts', () => ({

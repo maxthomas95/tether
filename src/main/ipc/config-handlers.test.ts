@@ -7,6 +7,7 @@ const safeStorageMock = vi.hoisted(() => ({
   encryptString: vi.fn((value: string) => Buffer.from(`enc:${value}`)),
   decryptString: vi.fn((value: Buffer) => value.toString('utf8').replace(/^enc:/, '')),
 }));
+const docsWindowMock = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('electron', () => ({
   ...makeElectronMockBase(registry),
   safeStorage: safeStorageMock,
@@ -28,7 +29,7 @@ vi.mock('../db/database', () => ({
 }));
 
 // CONFIG_SET on key='theme' tries to import ../index for the docs window.
-vi.mock('../index', () => ({ getDocsWindow: () => null }));
+vi.mock('../index', () => ({ getDocsWindow: docsWindowMock.get }));
 
 import { IPC } from '../../shared/constants';
 import { registerConfigHandlers } from './config-handlers';
@@ -49,6 +50,8 @@ describe('config-handlers', () => {
   beforeEach(() => {
     harness.reset();
     resetDb();
+    docsWindowMock.get.mockReset();
+    docsWindowMock.get.mockReturnValue(null);
     registerConfigHandlers(harness.ctx);
   });
 
@@ -63,6 +66,41 @@ describe('config-handlers', () => {
       await harness.invoke(IPC.CONFIG_SET, 'theme', 'latte');
       expect(dbState.config.theme).toBe('latte');
       expect(dbState.saveCount).toBe(1);
+    });
+
+    it('CONFIG_SET_MANY writes every entry with one save', async () => {
+      await harness.invoke(IPC.CONFIG_SET_MANY, { theme: 'latte', uiDensity: 'compact' });
+      expect(dbState.config).toMatchObject({ theme: 'latte', uiDensity: 'compact' });
+      expect(dbState.saveCount).toBe(1);
+    });
+
+    it('CONFIG_SET_MANY rejects invalid entries without writing anything', async () => {
+      dbState.config = { existing: 'value' };
+      await expect(harness.invoke(IPC.CONFIG_SET_MANY, { valid: 'value', invalid: 1 } as unknown as Record<string, string>))
+        .rejects.toThrow('Config keys must be non-empty strings and values must be strings');
+      expect(dbState.config).toEqual({ existing: 'value' });
+      expect(dbState.saveCount).toBe(0);
+    });
+
+    it('CONFIG_SET_MANY rejects Vault configuration keys', async () => {
+      await expect(harness.invoke(IPC.CONFIG_SET_MANY, { theme: 'latte', vaultAddr: 'https://other.example.test' }))
+        .rejects.toThrow('Vault settings');
+      expect(dbState.config).toEqual({});
+      expect(dbState.saveCount).toBe(0);
+    });
+
+    it('CONFIG_SET_MANY forwards a theme change to the docs window', async () => {
+      const docsWindow = {
+        isDestroyed: vi.fn(() => false),
+        setTitleBarOverlay: vi.fn(),
+        webContents: { send: vi.fn() },
+      };
+      docsWindowMock.get.mockReturnValue(docsWindow);
+
+      await harness.invoke(IPC.CONFIG_SET_MANY, { theme: 'latte' });
+
+      expect(docsWindow.setTitleBarOverlay).toHaveBeenCalledOnce();
+      expect(docsWindow.webContents.send).toHaveBeenCalledWith(IPC.DOCS_THEME_CHANGED, 'latte', expect.any(Array));
     });
   });
 
