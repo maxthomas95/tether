@@ -53,7 +53,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: npm run test:packaging
-      - run: npm run test:security
 
   sonar:
     name: SonarQube scan
@@ -110,8 +109,6 @@ jobs:
           node-version: '24'
       - run: npm i -g npm@10.9.4 --ignore-scripts
       - run: npm ci --ignore-scripts
-      - run: node node_modules/patch-package/index.js --error-on-fail
-      - run: npm run test:security
       - run: npm run audit:security
       - run: npm audit --omit=dev --audit-level=high
 

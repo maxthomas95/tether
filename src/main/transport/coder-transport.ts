@@ -2,6 +2,7 @@
 // of LocalTransport (node-pty spawn) and SSHTransport (command injection via
 // stdin). The workspace name is passed through `options.workingDir`.
 import type { SessionTransport, TransportStartOptions, TransportExitInfo } from './types';
+import { ExitWaiter } from './exit-waiter';
 import { createLogger } from '../logger';
 import { buildRemoteBootstrap } from './remote-bootstrap';
 import { loadPty } from './pty-loader';
@@ -27,6 +28,7 @@ export interface CoderTransportOptions {
 
 export class CoderTransport implements SessionTransport {
   private ptyProcess: IPty | null = null;
+  private readonly exitWaiter = new ExitWaiter();
   private dataCallbacks: Array<(data: string) => void> = [];
   private exitCallbacks: Array<(info: TransportExitInfo) => void> = [];
   private _connected = false;
@@ -95,6 +97,7 @@ export class CoderTransport implements SessionTransport {
         COLORTERM: 'truecolor',
       } as Record<string, string>,
     });
+    this.exitWaiter.track(this.ptyProcess);
 
     this._connected = true;
 
@@ -154,6 +157,11 @@ export class CoderTransport implements SessionTransport {
     } catch {
       // PTY may have exited between check and resize
     }
+  }
+
+  /** Resolves once the native PTY process has exited, or false after timeoutMs. */
+  waitForExit(timeoutMs: number): Promise<boolean> {
+    return this.exitWaiter.wait(timeoutMs);
   }
 
   async stop(): Promise<void> {
