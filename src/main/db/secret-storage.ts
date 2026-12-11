@@ -52,7 +52,7 @@ export function encryptEnvVarsJson(rawJson: string): string {
   return JSON.stringify(encryptEnvVarsRecord(parsed));
 }
 
-export const SECRET_CONFIG_KEYS: ReadonlySet<string> = new Set(['jobsToken', 'notifications.webhook.token']);
+export const SECRET_CONFIG_KEYS: ReadonlySet<string> = new Set(['notifications.webhook.token']);
 
 export function isSecretConfigValue(key: string, value: string): boolean {
   return value !== 'true' && value !== 'false' &&

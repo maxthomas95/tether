@@ -123,7 +123,7 @@ Vault login uses browser OIDC. The token is cached encrypted in `data.json` alon
 
 Settings has nine searchable sections: General, Appearance, Terminal, Sessions, Notifications, Shortcuts, Integrations, CLI tools, and Usage.
 
-Most settings apply on **Save**. Theme changes preview and revert on Cancel. Actions with their own persistence paths (shortcuts, profiles/providers, known-host revocation, Vault auth/migration, J.O.B.S. Test now, and font resets) apply immediately. CLI status-hook changes require a Tether restart.
+Most settings apply on **Save**. Theme changes preview and revert on Cancel. Actions with their own persistence paths (shortcuts, profiles/providers, known-host revocation, Vault auth/migration, and font resets) apply immediately. CLI status-hook changes require a Tether restart.
 
 Eleven themes and independent UI/terminal font settings are defined in the renderer, with bundled fonts, a live specimen preview, and comfortable/compact density. The default theme key is `mocha`; the theme labeled **Tether (Default Dark)** is another choice, not the startup default.
 
@@ -149,7 +149,7 @@ Usage UI includes session strips, a global footer, history rollups, CSV/JSON exp
 
 `src/main/notifications/notification-service.ts` handles waiting, idle, unexpected exit, and terminal-bell desktop notifications, with focus suppression and per-session muting. Clicking a desktop notification focuses its session.
 
-Generic outbound webhooks have separate trigger preferences and an optional encrypted bearer token. Payloads contain session metadata, not terminal output or env vars. Session muting suppresses both desktop notifications and generic webhooks. J.O.B.S. narration is a separate integration.
+Generic outbound webhooks have separate trigger preferences and an optional encrypted bearer token. Payloads contain session metadata, not terminal output or env vars. Session muting suppresses both desktop notifications and generic webhooks.
 
 Update checking runs once roughly 15 seconds after launch when enabled. Stable/beta selection controls which GitHub releases are considered. Notifications link to the release page; users download and install releases themselves.
 
@@ -158,12 +158,6 @@ Update checking runs once roughly 15 seconds after launch when enabled. Stable/b
 ### Vault and Git Providers
 
 Vault KV v2 resolution, the secret picker, OIDC login, and migration live in `src/main/vault/`. Git provider clients live in `src/main/git/providers/` and support browsing, cloning, and remote creation for GitHub, Azure DevOps, and Gitea.
-
-### J.O.B.S. Office
-
-`src/main/jobs/` probes an enabled server's `/healthz` once a minute. New setups are off by default; explicitly saved integrations keep their previous behavior. Connection, remote-session sharing, and automatic launch have separate controls. If enabled with a built local checkout and no answering server, Tether can launch it with Node and stop only that owned process on quit.
-
-When sharing is enabled, remote SSH/Coder session metadata is narrated through JOBS webhooks; local sessions are left to JOBS's own watcher. An Office pill and webview appear when connected. The guest is sandboxed, restricted to the configured origin, and has no preload or Node access.
 
 ### GIF Panel and Pip
 

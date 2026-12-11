@@ -21,7 +21,6 @@ beforeEach(() => {
     vault: { getConfig: async () => ({ enabled: false }), status: async () => ({ enabled: false }), setConfig: vi.fn().mockResolvedValue(undefined), onStatusChange: () => () => {} },
     notifications: { getPrefs: async () => null, setPrefs: vi.fn().mockResolvedValue(undefined) },
     quota: { setEnabled: vi.fn().mockResolvedValue(undefined) },
-    jobs: { getSettings: async () => ({ enabled: false }), getStatus: async () => null, onStatusChange: () => () => {} },
     codex: { account: vi.fn(), configuration: vi.fn() },
   } as unknown as typeof window.electronAPI;
 });

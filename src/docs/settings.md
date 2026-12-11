@@ -9,11 +9,11 @@ Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **Fil
 - [CLI tools](#cli-tools) — Claude, Codex, OpenCode and Copilot launch defaults, updates and native controls
 - [Notifications](#notifications) — desktop notification triggers and suppression
 - [Shortcuts](#shortcuts) — keyboard shortcut customization
-- [Integrations](#integrations) — Vault, Git providers, SSH known hosts, J.O.B.S. office
+- [Integrations](#integrations) — Vault, Git providers, SSH known hosts
 - [Usage](#usage) — cost tracking, history dialog, exports, subscription quota
 - [Pip](#pip-sidebar-pet) — the optional sidebar pet: personality, nudges, AI quips and their limits
 
-Use **Save** to apply settings changes. Theme selection previews immediately and reverts on **Cancel**. Actions with their own buttons apply immediately: shortcut edits, every control in **Pip**, profile and provider changes, known-host revocation, Vault login/logout and migration, **Test now** for J.O.B.S., exports, and resetting session font sizes. The dialog's **Cancel** button does not undo those actions.
+Use **Save** to apply settings changes. Theme selection previews immediately and reverts on **Cancel**. Actions with their own buttons apply immediately: shortcut edits, every control in **Pip**, profile and provider changes, known-host revocation, Vault login/logout and migration, exports, and resetting session font sizes. The dialog's **Cancel** button does not undo those actions.
 
 ## General
 
@@ -322,35 +322,6 @@ Register GitHub, Azure DevOps, and Gitea credentials so the **Clone** and **New 
 ### SSH known hosts
 
 Manage host keys captured during SSH first-connect (TOFU). Remove an entry to force re-verification on the next connect.
-
-### J.O.B.S. Office
-
-[J.O.B.S.](https://github.com/maxthomas95/JOBS) is a separate self-hosted pixel-art office for agent activity. In **Settings → Integrations → J.O.B.S. Office**, choose how Tether connects to it. New setups are **off by default**; explicitly saved integrations keep their previous connection, sharing, and launch behavior.
-
-To add an office:
-
-1. Use **Get JOBS / setup instructions** to set up the separate server, or use one you already run (including Docker).
-2. Check **Enable JOBS connection** and enter its **Server URL** (default `http://localhost:8780`). Use HTTP or HTTPS without embedded credentials, query parameters, or fragments.
-3. Optionally enable **Share SSH and Coder sessions with JOBS** and enter the server's **Webhook token**. Leave sharing off to view the office without sending Tether session metadata.
-4. Choose **Save and connect** to save these settings and check the connection immediately, or use the dialog's **Save** button. Cancel discards unapplied edits; it does not undo an action already applied with a JOBS button.
-
-When connected, an **Office** pill appears in the sidebar footer and **J.O.B.S. Office** appears in the View menu. Both open the office over the terminal area, where **JOBS settings** takes you back to the integration controls. If an enabled office becomes unavailable, its sidebar pill opens settings to help you reconnect or remove it. **Open office** in settings opens the saved connection in your browser. Tether checks availability once a minute; settings show connection, launch, and session-sharing errors separately. A successful connection check identifies JOBS; the webhook token is checked when a remote session is sent.
-
-The embedded office is sandboxed and limited to the saved JOBS origin. It receives no Tether preload or Node access; browser permission requests and cross-origin guest navigation are blocked. Browser links within the configured origin open externally instead of creating guest windows.
-
-**Sharing:** Tether sends active SSH and Coder session labels, project folder names (not full paths), environment names, CLI names, and activity status. It never sends prompts or terminal contents. Stopped, failed, and removed sessions are removed from the office. Tether does not bridge local sessions: JOBS may watch local transcripts independently. Disable that watcher in JOBS if you also want to stop its local monitoring.
-
-**Automatic launch:** Enable **Let Tether start JOBS automatically**, then select a local JOBS checkout. Build it first with `npm install` and `npm run build`; Node.js must be on PATH. Automatic launch requires a local HTTP URL without a path. Tether launches the built server only if no office answers, and stops only the server it started when disabled or on quit. Changes to the launch folder, URL, or token restart a Tether-managed server. Turning off automatic launch stops a Tether-managed server and leaves the connection enabled for an independently run server.
-
-The webhook token is stored encrypted using the OS keychain. Tether refuses to save a token when encryption is unavailable. When Tether launches JOBS, it also provides that token as `JOBS_TOKEN` and `WEBHOOK_TOKEN`.
-
-To opt out:
-
-- **Turn off now** immediately stops connection checks, new session sharing, and any server Tether launched. Saved settings are kept for later. Alternatively, uncheck **Enable JOBS connection** and save.
-- Uncheck **Share SSH and Coder sessions with JOBS** and save to keep viewing the office while stopping Tether's session sharing.
-- **Remove integration… → Remove and forget** turns the integration off and clears its saved URL, encrypted token, folder, and sharing preferences. It leaves JOBS files and independently running servers alone. Enable the connection again to add a new setup.
-
-When sharing ends or the server changes, Tether makes a best-effort request to remove its agents from the previous office. If that server cannot be reached, its stale-agent timeout clears them later. Closing the office view only closes the view; use the settings above to opt out of sharing.
 
 ### Diagnostics export
 

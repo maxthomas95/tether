@@ -27,8 +27,6 @@ import type {
   OpenFolderResult,
   WaitingReason,
   NotificationPrefs,
-  JobsStatus,
-  JobsSettings,
 } from '../shared/types';
 
 const api: TetherAPI = {
@@ -327,19 +325,6 @@ const api: TetherAPI = {
     readImage: id => ipcRenderer.invoke(IPC.GIF_PANEL_READ_IMAGE, id),
   },
 
-  jobs: {
-    getSettings: (): Promise<JobsSettings> => ipcRenderer.invoke(IPC.JOBS_GET_SETTINGS),
-    saveSettings: (settings: JobsSettings): Promise<JobsStatus> => ipcRenderer.invoke(IPC.JOBS_SAVE_SETTINGS, settings),
-    disable: (): Promise<JobsStatus> => ipcRenderer.invoke(IPC.JOBS_DISABLE),
-    remove: (): Promise<JobsStatus> => ipcRenderer.invoke(IPC.JOBS_REMOVE),
-    getStatus: (): Promise<JobsStatus> => ipcRenderer.invoke(IPC.JOBS_GET_STATUS),
-    refresh: (): Promise<JobsStatus> => ipcRenderer.invoke(IPC.JOBS_REFRESH),
-    onStatusChange(cb: (status: JobsStatus) => void): () => void {
-      const h = (_e: Electron.IpcRendererEvent, status: JobsStatus) => cb(status);
-      ipcRenderer.on(IPC.JOBS_STATUS_UPDATED, h);
-      return () => ipcRenderer.removeListener(IPC.JOBS_STATUS_UPDATED, h);
-    },
-  },
   notifications: {
     getPrefs: (): Promise<NotificationPrefs> => ipcRenderer.invoke(IPC.NOTIFICATIONS_GET_PREFS),
     setPrefs: (prefs: NotificationPrefs): Promise<void> => ipcRenderer.invoke(IPC.NOTIFICATIONS_SET_PREFS, prefs),

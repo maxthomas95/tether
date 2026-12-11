@@ -11,7 +11,7 @@ import { TerminalAppearancePreview } from './TerminalAppearancePreview';
 import { suggestVaultPath, VAULT_REF_PREFIX } from '../utils/vault-path';
 
 const isVaultRef = (v: string): boolean => v.startsWith(VAULT_REF_PREFIX);
-import type { GitProviderInfo, GitProviderType, LaunchProfileInfo, VaultConfig, VaultStatus, CliToolId, KnownHostInfo, UsageExportFormat, NotificationPrefs, JobsStatus, JobsSettings, SessionInfo } from '../../shared/types';
+import type { GitProviderInfo, GitProviderType, LaunchProfileInfo, VaultConfig, VaultStatus, CliToolId, KnownHostInfo, UsageExportFormat, NotificationPrefs, SessionInfo } from '../../shared/types';
 import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
 import { CLI_TOOL_REGISTRY, readCliLaunchOption } from '../../shared/cli-tools';
 import { KeybindingsEditor } from './KeybindingsEditor';
@@ -19,8 +19,6 @@ import { PipSettingsSection, type PipSettingsControl } from './PipSettingsSectio
 import { HelpAnchor } from './HelpAnchor';
 import { CodexLaunchControls, CodexSettingsSection } from './CodexSettingsSection';
 import { CliLaunchControls } from './CliLaunchControls';
-import { JobsSettingsSection } from './JobsSettingsSection';
-import { DEFAULT_JOBS_SETTINGS } from '../../shared/jobs';
 import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { TerminalCursorStyle } from '../hooks/useTerminalManager';
 import { VaultLoginControls } from './VaultLoginControls';
@@ -182,13 +180,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
   const [cliToolBreakdownEnabled, setCliToolBreakdownEnabled] = useState(false);
   const [dailyBudgetUsd, setDailyBudgetUsd] = useState('');
   const [weeklyBudgetUsd, setWeeklyBudgetUsd] = useState('');
-  // J.O.B.S. office integration
-  const [jobsSettings, setJobsSettings] = useState<JobsSettings | null>(null);
-  const [jobsStatus, setJobsStatus] = useState<JobsStatus | null>(null);
-  const [jobsTesting, setJobsTesting] = useState(false);
-  const [jobsDirty, setJobsDirty] = useState(false);
-  const [jobsError, setJobsError] = useState('');
-  const jobsRequest = useRef(0);
   const [exportBusy, setExportBusy] = useState<UsageExportFormat | null>(null);
   const [exportStatus, setExportStatus] = useState<{ kind: 'ok' | 'error'; message: string } | null>(null);
   const [hideTerminalCursor, setHideTerminalCursor] = useState(true);
@@ -349,40 +340,17 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     onClose();
   }, [onClose, onThemeChange, saving]);
 
-  useEffect(() => {
-    const request = ++jobsRequest.current;
-    if (!isOpen) return;
-    setJobsSettings(null);
-    setJobsDirty(false);
-    setJobsError('');
-    setJobsTesting(false);
-    void window.electronAPI.jobs.getSettings().then(settings => {
-      if (jobsRequest.current === request) setJobsSettings(settings);
-    }).catch(() => {
-      if (jobsRequest.current === request) setJobsError('Could not load JOBS settings. You can turn off or remove the integration below.');
-    });
-    void window.electronAPI.jobs.getStatus().then(status => {
-      if (jobsRequest.current === request) setJobsStatus(status);
-    }).catch(() => {});
-    return () => { jobsRequest.current++; };
-  }, [isOpen]);
-
   // Live status updates from main
   useEffect(() => {
     const unsubVault = window.electronAPI.vault.onStatusChange(setVaultStatus);
-    const unsubJobs = window.electronAPI.jobs.onStatusChange(setJobsStatus);
-    return () => { unsubVault(); unsubJobs(); };
+    return () => { unsubVault(); };
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (saving || jobsTesting || !loaded) return;
+    if (saving || !loaded) return;
     setSaving(true);
     setSaveError('');
     try {
-      if (jobsDirty && jobsSettings) {
-        setJobsStatus(await window.electronAPI.jobs.saveSettings(jobsSettings));
-        setJobsDirty(false);
-      }
       await window.electronAPI.config.setDefaultEnvVars?.(envVars);
       await window.electronAPI.config.set?.('restoreOnLaunch', restoreOnLaunch ? 'true' : 'false');
       await window.electronAPI.config.set?.('resumePreviousChats', resumePreviousChats ? 'true' : 'false');
@@ -429,35 +397,8 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     } finally {
       setSaving(false);
     }
-  }, [saving, loaded, currentTheme, uiDensity, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, jobsSettings, jobsDirty, jobsTesting, onClose]);
+  }, [saving, loaded, currentTheme, uiDensity, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, onClose]);
 
-  const handleJobsAction = async (action: 'save' | 'disable' | 'remove') => {
-    if (jobsTesting || saving || (action === 'save' && !jobsSettings)) return;
-    const request = ++jobsRequest.current;
-    setJobsTesting(true);
-    setJobsError('');
-    try {
-      let status: JobsStatus;
-      if (action === 'save') status = await window.electronAPI.jobs.saveSettings(jobsSettings!);
-      else if (action === 'disable') status = await window.electronAPI.jobs.disable();
-      else status = await window.electronAPI.jobs.remove();
-      if (jobsRequest.current !== request) return;
-      setJobsStatus(status);
-      // Reset the draft too, so a later global Save cannot resurrect a removed setup.
-      if (action === 'remove') setJobsSettings({ ...DEFAULT_JOBS_SETTINGS });
-      else if (action === 'disable') {
-        const saved = await window.electronAPI.jobs.getSettings().catch(() => null);
-        if (jobsRequest.current !== request) return;
-        setJobsSettings(saved);
-        if (!saved) setJobsError('JOBS is off, but its saved settings could not be read. Remove the integration to set it up again.');
-      }
-      setJobsDirty(false);
-    } catch (error) {
-      if (jobsRequest.current === request) setJobsError(error instanceof Error ? error.message : 'Could not update JOBS. Please try again.');
-    } finally {
-      if (jobsRequest.current === request) setJobsTesting(false);
-    }
-  };
 
   const handleExportUsage = async (format: UsageExportFormat) => {
     setExportBusy(format);
@@ -612,7 +553,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     'cli-tools': 'claude codex opencode copilot cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
     notifications: 'notifications alerts sound waiting idle webhook',
     shortcuts: 'shortcuts keyboard keybindings remap',
-    integrations: 'integrations git github ado gitea vault ssh known hosts jobs office',
+    integrations: 'integrations git github ado gitea vault ssh known hosts',
     usage: 'usage quota tokens cost budget export',
     pip: 'pip sidebar pet companion quips ai personality quiet nudges limit hourly',
   };
@@ -1947,15 +1888,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               </>
             )}
           </div>
-
-          <JobsSettingsSection
-            settings={jobsSettings} status={jobsStatus} busy={jobsTesting || saving}
-            dirty={jobsDirty} error={jobsError}
-            onChange={settings => { setJobsSettings(settings); setJobsDirty(true); setJobsError(''); }}
-            onApply={() => void handleJobsAction('save')}
-            onDisable={() => void handleJobsAction('disable')}
-            onRemove={() => void handleJobsAction('remove')}
-          />
             </>
           )}
 
@@ -2092,7 +2024,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
         {saveError && <p className="settings-save-error" role="alert">{saveError}</p>}
         <div className="dialog-footer">
           <button className="form-btn" onClick={handleCancel} disabled={saving}>Cancel</button>
-          <button className="form-btn form-btn--primary" onClick={handleSave} disabled={saving || jobsTesting || !loaded}>{saving ? 'Saving…' : 'Save'}</button>
+          <button className="form-btn form-btn--primary" onClick={handleSave} disabled={saving || !loaded}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
       <MigrateToVaultDialog isOpen={showMigrateDialog} onClose={() => setShowMigrateDialog(false)} />

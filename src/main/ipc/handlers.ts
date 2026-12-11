@@ -13,7 +13,6 @@ import { registerUsageHandlers } from './usage-handlers';
 import { registerSshHandlers } from './ssh-handlers';
 import { registerKeybindingsHandlers } from './keybindings-handlers';
 import { registerNotificationsHandlers } from './notifications-handlers';
-import { registerJobsHandlers } from './jobs-handlers';
 import { registerCodexHandlers } from './codex-handlers';
 import { registerPipHandlers } from './pip-handlers';
 import { registerGifPanelHandlers } from './gif-panel-handlers';
@@ -50,7 +49,6 @@ export function registerIpcHandlers(mainWindow: BrowserWindow, getDocsWindow: ()
   registerUsageHandlers(ctx);
   registerKeybindingsHandlers(ctx);
   registerNotificationsHandlers(ctx);
-  registerJobsHandlers(ctx);
   registerCodexHandlers(ctx);
   registerPipHandlers(ctx);
   registerGifPanelHandlers(ctx);
