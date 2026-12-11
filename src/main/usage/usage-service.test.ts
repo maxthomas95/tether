@@ -609,3 +609,105 @@ describe('usage-service helpers', () => {
     expect(mocks.saveDb).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('startup backfill of Codex and legacy Crush usage', () => {
+  const backfill = (service: UsageService) => (service as unknown as { backfillFromDisk: () => void }).backfillFromDisk();
+  const tokenCount = (input: number, timestamp: string) => JSON.stringify({
+    timestamp, type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: input, output_tokens: input / 10 } } },
+  }) + '\n';
+
+  function rollout(id: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-usage-backfill-'));
+    const filePath = path.join(dir, 'rollout.jsonl');
+    fs.writeFileSync(filePath, JSON.stringify({ type: 'session_meta', payload: { id, cwd: dir } }) + '\n'
+      + JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5-codex' } }) + '\n'
+      + tokenCount(100, '2026-11-01T10:00:00Z'));
+    const scan = () => mocks.scanAllCodexTranscripts.mockReturnValue([{ sessionId: id, filePath, cwd: dir, size: fs.statSync(filePath).size, mtimeMs: Date.now() }] as never);
+    scan();
+    return { dir, filePath, scan, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  it('adds a Codex conversation Tether never launched, and counts only new lines as it grows', () => {
+    const file = rollout('codex-found');
+    const service = new UsageService();
+    try {
+      backfill(service);
+      expect(service.getSessionUsage('codex-found')).toMatchObject({ cliTool: 'codex', workingDir: file.dir, inputTokens: 100, messageCount: 1 });
+
+      backfill(service);
+      expect(service.getSessionUsage('codex-found')).toMatchObject({ inputTokens: 100, messageCount: 1 });
+
+      fs.appendFileSync(file.filePath, tokenCount(50, '2026-11-01T11:00:00Z'));
+      file.scan();
+      backfill(service);
+      expect(service.getSessionUsage('codex-found')).toMatchObject({ inputTokens: 150, messageCount: 2 });
+    } finally {
+      service.stop();
+      file.cleanup();
+    }
+  });
+
+  it('recounts from scratch when a Codex transcript is truncated or replaced', () => {
+    const file = rollout('codex-truncated');
+    const service = new UsageService();
+    try {
+      fs.appendFileSync(file.filePath, tokenCount(900, '2026-11-01T11:00:00Z'));
+      file.scan();
+      backfill(service);
+      expect(service.getSessionUsage('codex-truncated')).toMatchObject({ inputTokens: 1000 });
+
+      fs.writeFileSync(file.filePath, JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5-codex' } }) + '\n'
+        + tokenCount(40, '2026-11-02T10:00:00Z'));
+      file.scan();
+      backfill(service);
+      expect(service.getSessionUsage('codex-truncated')).toMatchObject({ inputTokens: 40, messageCount: 1 });
+    } finally {
+      service.stop();
+      file.cleanup();
+    }
+  });
+
+  it('keeps backfilling other sources when the Codex scan fails', () => {
+    mocks.scanAllCodexTranscripts.mockImplementation(() => { throw new Error('EACCES'); });
+    mocks.readCrushSessions.mockReturnValue([{
+      id: 'crush-1', title: 't', directory: '/w', promptTokens: 1, completionTokens: 1, cost: 0.5, messageCount: 1,
+      createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', model: 'm',
+    }] as never);
+    const service = new UsageService();
+    try {
+      expect(() => backfill(service)).not.toThrow();
+      expect(service.getSessionUsage('crush-1')).toMatchObject({ totalCost: 0.5 });
+    } finally {
+      service.stop();
+      mocks.scanAllCodexTranscripts.mockReset();
+    }
+  });
+
+  it('imports legacy Crush sessions once, keeping the cost Crush reported', () => {
+    const crush = (id: string, model?: string) => ({
+      id, title: 't', directory: '/work', promptTokens: 1000, completionTokens: 200, cost: 0, messageCount: 4,
+      createdAt: '2026-10-01T08:00:00Z', updatedAt: '2026-10-03T09:00:00Z', model,
+    });
+    mocks.readCrushSessions.mockReturnValue([crush('crush-model', 'sonnet'), crush('crush-unknown')] as never);
+    const updates = vi.fn();
+    const service = new UsageService();
+    service.onUpdate(updates);
+    try {
+      backfill(service);
+      expect(service.getSessionUsage('crush-model')).toMatchObject({
+        cliTool: 'opencode', usageSource: 'crush', costSource: 'reported', dayTiming: 'snapshot', totalCost: 0,
+        inputTokens: 1000, outputTokens: 200, messageCount: 4, currentModel: 'sonnet', workingDir: '/work',
+        daily: [expect.objectContaining({ date: '2026-10-03', totalCost: 0, messageCount: 4 })],
+      });
+      expect(service.getSessionUsage('crush-unknown')?.models).toEqual([expect.objectContaining({ model: 'unknown', inputTokens: 1000 })]);
+      expect(mocks.db.usageSummaries.map(s => s.sessionId)).toEqual(['crush-model', 'crush-unknown']);
+      expect(updates).toHaveBeenCalledTimes(1);
+
+      backfill(service);
+      expect(mocks.db.usageSummaries).toHaveLength(2);
+      expect(updates).toHaveBeenCalledTimes(1);
+    } finally {
+      service.stop();
+    }
+  });
+});

@@ -1400,4 +1400,91 @@ describe('SessionManager', () => {
       expect(cb.onExit).toHaveBeenCalledWith(id, { exitCode: 0, signal: undefined });
     });
   });
+
+  describe('stopSession', () => {
+    async function start(cb = callbacks()) {
+      await manager.createSession({ workingDir: 'C:\\repo\\stop', cliTool: 'claude' }, cb);
+      const transport = transportHarness.state.instances[0];
+      const exit = transport.onExit.mock.calls[0][0] as (info: TransportExitInfo) => void;
+      return { id: manager.listSessions()[0].id, transport, exit, cb };
+    }
+
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('ignores unknown and already-exited sessions', async () => {
+      await manager.stopSession('missing');
+      const { id, transport, exit } = await start();
+      exit({ exitCode: 0 });
+      await manager.stopSession(id);
+      expect(transport.stop).not.toHaveBeenCalled();
+    });
+
+    it('finishes without killing when the CLI exits during the grace period', async () => {
+      vi.useFakeTimers();
+      const { id, transport, exit, cb } = await start();
+      const stopping = manager.stopSession(id);
+      await vi.advanceTimersByTimeAsync(0);
+      exit({ exitCode: 0 });
+      await vi.advanceTimersByTimeAsync(100);
+      await stopping;
+      expect(transport.stop).toHaveBeenCalledTimes(1);
+      expect(transport.kill).not.toHaveBeenCalled();
+      expect(cb.onExit).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(transport.kill).not.toHaveBeenCalled();
+    });
+
+    it('returns at once when the transport disconnects during the graceful stop', async () => {
+      const { id, transport, exit } = await start();
+      transport.stop.mockImplementation(async () => { exit({ exitCode: 0 }); });
+      await manager.stopSession(id);
+      expect(transport.kill).not.toHaveBeenCalled();
+    });
+
+    it('force-kills a session that is still alive after three seconds', async () => {
+      vi.useFakeTimers();
+      const { id, transport, cb } = await start();
+      const stopping = manager.stopSession(id);
+      await vi.advanceTimersByTimeAsync(2900);
+      expect(transport.kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      await stopping;
+      expect(transport.kill).toHaveBeenCalledTimes(1);
+      expect(cb.onExit).toHaveBeenCalledWith(id, { exitCode: 1 });
+    });
+
+    it('force-kills at once on a second stop during the grace period', async () => {
+      vi.useFakeTimers();
+      const { id, transport } = await start();
+      const first = manager.stopSession(id);
+      await vi.advanceTimersByTimeAsync(0);
+      await manager.stopSession(id);
+      expect(transport.kill).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      await first;
+      expect(transport.kill).toHaveBeenCalledTimes(1);
+    });
+
+    it('force-kills when the graceful stop throws', async () => {
+      const { id, transport } = await start();
+      transport.stop.mockRejectedValueOnce(new Error('channel closed'));
+      await manager.stopSession(id);
+      expect(transport.kill).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('transport selection', () => {
+    it.each([
+      ['', 'FakeLocalTransport'],
+      ['local', 'FakeLocalTransport'],
+      ['ssh', 'FakeSshTransport'],
+      ['coder', 'FakeCoderTransport'],
+      ['mystery', 'FakeLocalTransport'],
+    ])('uses the right transport for environment type %j', async (type, transportName) => {
+      envState.type = type;
+      await manager.createSession({ workingDir: '/work', cliTool: 'custom', environmentId: type ? 'env' : undefined }, callbacks());
+      expect(transportHarness.state.instances[0].constructor.name).toBe(transportName);
+      if (type === 'ssh') expect(resolveSshConfig).toHaveBeenCalledWith({});
+    });
+  });
 });
