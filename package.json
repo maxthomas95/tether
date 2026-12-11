@@ -15,7 +15,7 @@
     "smoke:windows": "node scripts/smoke-windows.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:packaging": "node --test scripts/extract-zip.test.mjs",
+    "test:packaging": "node --test scripts/extract-zip.test.mjs scripts/release.test.mjs",
     "audit:security": "npm audit --audit-level=high",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

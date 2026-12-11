@@ -12,9 +12,9 @@
 //   7. pr               — open PR (or reuse existing), enable auto-merge (squash)
 //   8. wait-merge       — poll until the PR is merged into main
 //   9. tag              — fast-forward local main, tag the merged commit, push tag
-//   10. build           — npm run make
-//   11. assets          — locate Setup.exe and portable zip, rename to convention
-//   12. publish         — create GitHub release + upload assets
+//   10. release-build   — wait for the verified CI build of the pushed tag
+//   11. assets          — download and verify CI assets (or prepare a local build)
+//   12. publish         — create GitHub release + upload verified assets
 //
 // Usage:
 //   node scripts/release.mjs stable             # cut a stable release (always minor bump)
@@ -24,6 +24,7 @@
 //   node scripts/release.mjs beta.1 --minor     # minor bump (e.g. 0.2.3 → 0.3.0)
 //   node scripts/release.mjs stable --resume    # skip phases that are already done
 //   node scripts/release.mjs beta.N --dry-run   # print what would happen
+//   node scripts/release.mjs beta.N --local-build # emergency local-build escape hatch
 //   node scripts/release.mjs --next             # auto-pick next prerelease number
 //
 // Auth:
@@ -32,10 +33,12 @@
 //   (override path with GITHUB_TOKEN_FILE). Needs `repo` scope.
 
 import { execSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, rmSync, mkdtempSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import https from 'node:https';
-import { resolve, join, basename } from 'node:path';
+import { resolve, join, basename, relative, sep } from 'node:path';
 import { argv, exit, platform } from 'node:process';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
@@ -51,6 +54,8 @@ const DEFAULT_GITHUB_TOKEN_FILE = join(process.env.HOME || process.env.USERPROFI
 // forever if checks stall or the PR needs manual intervention.
 const MERGE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
 const MERGE_WAIT_POLL_MS    = 15 * 1000;
+const RELEASE_BUILD_WAIT_TIMEOUT_MS = 40 * 60 * 1000;
+const RELEASE_BUILD_WAIT_POLL_MS = 15 * 1000;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
@@ -62,6 +67,8 @@ const DRY_RUN = args.includes('--dry-run');
 const RESUME  = args.includes('--resume');
 const NEXT    = args.includes('--next');
 const MINOR   = args.includes('--minor');
+const LOCAL_BUILD = args.includes('--local-build');
+const CHANGELOG_PLACEHOLDER = '- _(fill in)_';
 
 // Strip control chars (including ANSI escapes and newlines) to prevent log
 // forging when messages contain data from external sources like HTTP responses.
@@ -166,6 +173,45 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 const escapeRegex = (s) => String(s).replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
+export function parseSha256Sums(contents) {
+  const checksums = new Map();
+  for (const [index, line] of contents.split(/\r?\n/).entries()) {
+    if (!line) continue;
+    const match = line.match(/^([a-fA-F0-9]{64}) {2}([^/\\]+)$/);
+    if (!match) throw new Error(`SHA256SUMS line ${index + 1} is invalid`);
+    const [, hash, name] = match;
+    if (checksums.has(name)) throw new Error(`SHA256SUMS lists ${name} more than once`);
+    checksums.set(name, hash.toLowerCase());
+  }
+  if (checksums.size === 0) throw new Error('SHA256SUMS is empty');
+  return checksums;
+}
+
+export function verifySha256Sums(directory, contents) {
+  const checksums = parseSha256Sums(contents);
+  for (const [name, expected] of checksums) {
+    const filePath = resolve(directory, name);
+    if (relative(directory, filePath).startsWith(`..${sep}`) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+      throw new Error(`SHA256SUMS file is missing: ${name}`);
+    }
+    const actual = createHash('sha256').update(readFileSync(filePath)).digest('hex');
+    if (actual !== expected) throw new Error(`SHA256 mismatch for ${name}`);
+  }
+  return checksums;
+}
+
+function changelogSection(contents, label) {
+  const heading = `## [${label}]`;
+  const start = contents.indexOf(heading);
+  if (start === -1) return '';
+  const next = contents.indexOf('\n## [', start + heading.length);
+  return contents.slice(start, next === -1 ? undefined : next);
+}
+
+export function hasChangelogPlaceholders(contents, label) {
+  return changelogSection(contents, label).split(/\r?\n/).includes(CHANGELOG_PLACEHOLDER);
+}
+
 // ─── Version + prerelease resolution ─────────────────────────────────────────
 
 function currentPackageVersion() {
@@ -211,19 +257,20 @@ function releaseBranchName(version, prereleaseTag) {
 function phasePreflight() {
   log('Phase 1/12: preflight');
   const branch = sh('git rev-parse --abbrev-ref HEAD');
-  if (!RESUME && branch !== 'main') die(`Not on main (currently on ${branch})`);
+  if (!RESUME && !DRY_RUN && branch !== 'main') die(`Not on main (currently on ${branch})`);
+  if (DRY_RUN && branch !== 'main') warn(`Not on main (currently on ${branch}); dry-run continues without switching branches`);
 
   const status = sh('git status --porcelain');
   if (status) {
-    if (RESUME) warn(`Working tree not clean (--resume mode, continuing):\n${status}`);
+    if (RESUME || DRY_RUN) warn(`Working tree not clean (${DRY_RUN ? '--dry-run' : '--resume'} mode, continuing):\n${status}`);
     else die(`Working tree not clean:\n${status}`);
   }
 
-  sh(`git fetch ${GITHUB_REMOTE} main`);
+  sh(`git fetch ${GITHUB_REMOTE} main`, { mutating: true });
   const local  = sh('git rev-parse main');
   const remote = sh(`git rev-parse ${GITHUB_REMOTE}/main`);
   if (local !== remote) {
-    if (RESUME) warn(`Local main differs from ${GITHUB_REMOTE}/main (--resume mode, continuing)`);
+    if (RESUME || DRY_RUN) warn(`Local main differs from ${GITHUB_REMOTE}/main (${DRY_RUN ? '--dry-run' : '--resume'} mode, continuing)`);
     else die(`Local main (${local.slice(0,7)}) differs from ${GITHUB_REMOTE}/main (${remote.slice(0,7)}). Pull or push first.`);
   }
   ok('preflight passed');
@@ -418,6 +465,16 @@ function phaseChangelog(version, prereleaseTag) {
 function phaseCommitPush(version, prereleaseTag, branch) {
   log(`Phase 6/12: commit + push release branch`);
 
+  const label = fullLabel(version, prereleaseTag);
+  const changelog = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+  if (hasChangelogPlaceholders(changelog, label)) {
+    die(`CHANGELOG.md section for ${label} still contains ${CHANGELOG_PLACEHOLDER}. Fill in the release notes, then rerun with --resume.`);
+  }
+  if (DRY_RUN) {
+    log(`[dry-run] would commit and push release changes to ${branch}`);
+    return;
+  }
+
   const releaseFileDiff = sh('git diff --name-only HEAD -- package.json package-lock.json CHANGELOG.md src/main/usage/litellm-prices.json');
   if (releaseFileDiff) {
     sh('git add package.json package-lock.json CHANGELOG.md src/main/usage/litellm-prices.json', { mutating: true });
@@ -447,6 +504,10 @@ async function phasePR(version, prereleaseTag, branch) {
   log(`Phase 7/12: pull request`);
   const tag = fullTag(version, prereleaseTag);
   const title = `Release ${tag}`;
+  if (DRY_RUN) {
+    log(`[dry-run] would create or reuse PR: ${title}`);
+    return { number: 0, state: 'OPEN' };
+  }
 
   const existing = JSON.parse(gh(['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number,state,url,mergedAt']) || '[]');
   let pr = existing[0];
@@ -458,10 +519,6 @@ async function phasePR(version, prereleaseTag, branch) {
 
   if (!pr) {
     const body = `Automated release PR for \`${tag}\`.\n\nSee CHANGELOG.md for details.`;
-    if (DRY_RUN) {
-      log(`[dry-run] would create PR: ${title}`);
-      return { number: 0, state: 'OPEN' };
-    }
     gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', body], { mutating: true });
     const created = JSON.parse(gh(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,state,url']));
     pr = created[0];
@@ -507,7 +564,7 @@ function phaseTag(version, prereleaseTag) {
   log(`Phase 9/12: tag main`);
   const tag = fullTag(version, prereleaseTag);
 
-  sh(`git fetch ${GITHUB_REMOTE} main`);
+  sh(`git fetch ${GITHUB_REMOTE} main`, { mutating: true });
   const currentBranch = sh('git rev-parse --abbrev-ref HEAD');
   if (currentBranch !== 'main') {
     sh('git checkout main', { mutating: true });
@@ -527,9 +584,17 @@ function phaseTag(version, prereleaseTag) {
     sh(`git push ${GITHUB_REMOTE} ${tag}`, { mutating: true });
     ok(`pushed tag ${tag} to ${GITHUB_REMOTE}`);
   } else {
+    if (!DRY_RUN) {
+      const localTagCommit = sh(`git rev-parse ${tag}`);
+      const remoteTagCommit = remoteTag.split(/\s+/)[0];
+      if (remoteTagCommit !== localTagCommit) {
+        die(`remote tag ${tag} points to ${remoteTagCommit}, not local tagged commit ${localTagCommit}`);
+      }
+    }
     ok(`tag ${tag} already on ${GITHUB_REMOTE}`);
   }
-  return tag;
+  if (DRY_RUN) return { tag, commitSha: '<dry-run>' };
+  return { tag, commitSha: sh(`git rev-parse ${tag}`) };
 }
 
 function findFirst(dir, predicate) {
@@ -546,20 +611,54 @@ function locateArtifacts(version) {
   return { setupPath, zipPath };
 }
 
-function phaseBuild(version) {
-  log(`Phase 10/12: build (npm run make)`);
-  let { setupPath, zipPath } = locateArtifacts(version);
-  if (setupPath && zipPath) {
-    ok(`build artifacts already present for ${version}, skipping`);
-    return { setupPath, zipPath };
-  }
-  const code = shStream('npm', ['run', 'make']);
-  if (code !== 0) die(`npm run make failed (exit ${code})`);
+async function phaseReleaseBuild(tag, commitSha, version) {
+  if (LOCAL_BUILD) return { localPaths: phaseLocalBuild(version) };
+  log(`Phase 10/12: verified CI release build for ${tag}`);
   if (DRY_RUN) {
-    ok('build skipped (dry-run)');
+    log(`[dry-run] would wait up to ${RELEASE_BUILD_WAIT_TIMEOUT_MS / 60000} min for Verified Windows release build at ${commitSha}`);
+    return { runId: '<dry-run>', tag, commitSha };
+  }
+
+  const deadline = Date.now() + RELEASE_BUILD_WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const response = await github('GET', `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/release-build.yml/runs`, {
+      query: { event: 'push', branch: tag, per_page: 100 },
+    });
+    const run = response.workflow_runs.find(candidate => candidate.event === 'push'
+      && candidate.head_branch === tag && candidate.head_sha === commitSha);
+    if (!run) {
+      log('  ...waiting for the tag workflow run to appear');
+      await sleep(RELEASE_BUILD_WAIT_POLL_MS);
+      continue;
+    }
+    if (run.head_sha !== commitSha) die(`Verified Windows release build run ${run.id} targets ${run.head_sha}, not tagged commit ${commitSha}`);
+    if (run.status !== 'completed') {
+      log(`  ...run ${run.id} is ${run.status}`);
+      await sleep(RELEASE_BUILD_WAIT_POLL_MS);
+      continue;
+    }
+    if (run.conclusion !== 'success') {
+      die(`Verified Windows release build run ${run.id} completed with ${run.conclusion || 'no conclusion'}: ${run.html_url}`);
+    }
+    ok(`verified CI run ${run.id} succeeded for ${commitSha.slice(0, 7)}`);
+    return { runId: run.id, tag, commitSha };
+  }
+  die(`Timed out after ${RELEASE_BUILD_WAIT_TIMEOUT_MS / 60000} min waiting for Verified Windows release build for ${tag}. Re-run with --resume.`);
+}
+
+function phaseLocalBuild(version) {
+  log('Phase 10/12: local build (--local-build)');
+  const makeDir = join(REPO_ROOT, 'out', 'make');
+  if (DRY_RUN) {
+    log(`[dry-run] would delete ${makeDir} before npm run make`);
+    log('[dry-run] would run: npm run make');
     return { setupPath: '<dry-run>', zipPath: '<dry-run>' };
   }
-  ({ setupPath, zipPath } = locateArtifacts(version));
+  rmSync(makeDir, { recursive: true, force: true });
+  ok('removed out/make before local build');
+  const code = shStream('npm', ['run', 'make']);
+  if (code !== 0) die(`npm run make failed (exit ${code})`);
+  const { setupPath, zipPath } = locateArtifacts(version);
   if (!setupPath) die(`Setup.exe matching version ${version} not found under out/make/squirrel.windows/x64/`);
   if (!zipPath)   die(`Portable zip matching version ${version} not found under out/make/zip/win32/x64/`);
   ok(`found Setup.exe: ${basename(setupPath)}`);
@@ -567,21 +666,74 @@ function phaseBuild(version) {
   return { setupPath, zipPath };
 }
 
-function phaseAssets(version, { setupPath, zipPath }) {
-  log(`Phase 11/12: assets`);
+function findUniqueFile(root, name) {
+  const matches = [];
+  const visit = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile() && entry.name === name) matches.push(path);
+    }
+  };
+  visit(root);
+  if (matches.length !== 1) throw new Error(`Expected exactly one ${name} in downloaded artifact; found ${matches.length}`);
+  return matches[0];
+}
+
+function createLocalChecksums(setupPath, zipPath, setupName, zipName) {
+  const directory = mkdtempSync(join(tmpdir(), 'tether-release-local-'));
+  const lines = [[setupName, setupPath], [zipName, zipPath]].map(([name, path]) =>
+    `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${name}`);
+  const sumsPath = join(directory, 'SHA256SUMS');
+  writeFileSync(sumsPath, `${lines.join('\n')}\n`, 'ascii');
+  return { sumsPath, cleanupDirectory: directory };
+}
+
+function phaseAssets(version, build) {
+  log('Phase 11/12: release assets');
   const setupName = `Tether-${version}-Setup.exe`;
   const zipName   = `Tether-${version}-portable.zip`;
-  if (DRY_RUN && setupPath === '<dry-run>') {
-    ok(`will upload as ${setupName}`);
-    ok(`will upload as ${zipName}`);
-  } else {
-    ok(`will upload as ${setupName} (${(statSync(setupPath).size/1024/1024).toFixed(1)} MB)`);
-    ok(`will upload as ${zipName} (${(statSync(zipPath).size/1024/1024).toFixed(1)} MB)`);
+  if (DRY_RUN) {
+    if (LOCAL_BUILD) {
+      log('[dry-run] would prepare local installer, portable ZIP, and SHA256SUMS');
+    } else {
+      log(`[dry-run] would download and verify windows-release-${build.tag}`);
+    }
+    return { assets: [{ path: '<dry-run>', name: setupName }, { path: '<dry-run>', name: zipName }, { path: '<dry-run>', name: 'SHA256SUMS' }] };
   }
-  return [
+  let setupPath;
+  let zipPath;
+  let sumsPath;
+  let cleanupDirectory;
+  if (build.localPaths) {
+    ({ setupPath, zipPath } = build.localPaths);
+    ({ sumsPath, cleanupDirectory } = createLocalChecksums(setupPath, zipPath, setupName, zipName));
+    ok('generated SHA256SUMS for local build');
+  } else {
+    const directory = mkdtempSync(join(tmpdir(), `tether-release-${build.tag}-`));
+    cleanupDirectory = directory;
+    try {
+      gh(['run', 'download', String(build.runId), '-n', `windows-release-${build.tag}`, '-D', directory], { mutating: true });
+      sumsPath = findUniqueFile(directory, 'SHA256SUMS');
+      const checksums = verifySha256Sums(dirname(sumsPath), readFileSync(sumsPath, 'utf8'));
+      if (!checksums.has(setupName) || !checksums.has(zipName)) {
+        throw new Error(`SHA256SUMS must list ${setupName} and ${zipName}`);
+      }
+      setupPath = resolve(dirname(sumsPath), setupName);
+      zipPath = resolve(dirname(sumsPath), zipName);
+      ok(`downloaded and verified CI artifact from run ${build.runId}`);
+    } catch (error) {
+      rmSync(directory, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  ok(`will upload as ${setupName} (${(statSync(setupPath).size / 1024 / 1024).toFixed(1)} MB)`);
+  ok(`will upload as ${zipName} (${(statSync(zipPath).size / 1024 / 1024).toFixed(1)} MB)`);
+  return { assets: [
     { path: setupPath, name: setupName },
     { path: zipPath,   name: zipName },
-  ];
+    { path: sumsPath,  name: 'SHA256SUMS' },
+  ], cleanupDirectory };
 }
 
 async function phasePublishGithub(version, prereleaseTag, assets) {
@@ -590,6 +742,11 @@ async function phasePublishGithub(version, prereleaseTag, assets) {
   const label = fullLabel(version, prereleaseTag);
   // Convention: stable (no suffix) and hotfix.* = full release; beta.* = GitHub prerelease; alpha.* = GitHub prerelease.
   const isPrerelease = !!prereleaseTag && (prereleaseTag.startsWith('alpha.') || prereleaseTag.startsWith('beta.'));
+
+  if (DRY_RUN) {
+    log(`[dry-run] would create or reuse GitHub release ${tag} and upload ${assets.map(asset => asset.name).join(', ')}`);
+    return;
+  }
 
   const changelog = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
   const sectionRe = new RegExp(String.raw`(## \[${escapeRegex(label)}\][\s\S]*?)(?=\n## \[|$)`);
@@ -686,10 +843,16 @@ async function main() {
   phaseCommitPush(targetVersion, prereleaseTag, branch);
   const pr = await phasePR(targetVersion, prereleaseTag, branch);
   await phaseWaitMerge(pr);
-  phaseTag(targetVersion, prereleaseTag);
-  const builtPaths = phaseBuild(targetVersion);
-  const assets = phaseAssets(targetVersion, builtPaths);
-  await phasePublishGithub(targetVersion, prereleaseTag, assets);
+  const tag = phaseTag(targetVersion, prereleaseTag);
+  const build = await phaseReleaseBuild(tag.tag, tag.commitSha, targetVersion);
+  const prepared = phaseAssets(targetVersion, build);
+  try {
+    await phasePublishGithub(targetVersion, prereleaseTag, prepared.assets);
+  } finally {
+    if (prepared.cleanupDirectory) rmSync(prepared.cleanupDirectory, { recursive: true, force: true });
+  }
 }
 
-main().catch(e => die(e.stack || String(e)));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(e => die(e.stack || String(e)));
+}
