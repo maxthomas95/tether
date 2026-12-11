@@ -216,7 +216,7 @@ export function CanvasLayout({ state, dispatch, termManager, sessions, environme
               onDragStateChange={noop} layoutDispatch={paneDispatch} termManager={termManager}
               enablePaneSplitting={false} currentLeafCount={state.panels.length} maxPanes={Number.POSITIVE_INFINITY}
               defaultFontSize={defaultFontSize} onFontSizeDelta={onFontSizeDelta}
-              isBroadcastTarget={false} isBroadcastActive={false} onToggleBroadcastTarget={noop}
+              isBroadcastTarget={false} isBroadcastActive={false} broadcastTargetCount={0} onToggleBroadcastTarget={noop}
               isSearchOpen={searchPaneId === panel.id}
               searchFocusRequest={searchPaneId === panel.id ? searchFocusRequest : 0}
               onOpenSearch={onOpenTerminalSearch}

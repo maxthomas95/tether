@@ -193,7 +193,9 @@ running; restart or resume them when ready after an update. See [CLI updates](se
 
 Broadcast input is available in split layouts. Entering Canvas clears broadcast targets; typing in Canvas goes to the focused terminal.
 
-Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Input from an unselected pane stays in that pane. Dead or stopped sessions are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
+Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Each selected pane shows a compact **Broadcast to _n_** badge with the current recipient count. Input from an unselected pane stays in that pane. Dead or stopped sessions are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
+
+When adding a target on a different environment, Tether asks for confirmation and names the environments involved before input can be broadcast across machines. Adding targets on the same environment does not prompt.
 
 ## Finding Text in a Terminal
 
