@@ -143,7 +143,7 @@ describe('codex app-server client', () => {
     ], clientOptions({
       spawnImpl: spawnImpl as never,
       resolveCodexExecutableImpl: vi.fn(() => ({
-        kind: 'cmd',
+        kind: 'cmd' as const,
         file: 'C:\\Windows\\System32\\cmd.exe',
         args: ['/d', '/s', '/c', '"C:\\Program Files\\nodejs\\codex.cmd" app-server'],
       })),

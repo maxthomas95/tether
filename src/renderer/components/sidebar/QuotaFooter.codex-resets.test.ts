@@ -26,7 +26,7 @@ function quota(usedPercent: number, availableCount = 2): QuotaInfo {
   };
 }
 
-async function renderFooter(info: QuotaInfo, props: Parameters<typeof QuotaFooter>[0] = {}) {
+async function renderFooter(info: QuotaInfo, props: NonNullable<Parameters<typeof QuotaFooter>[0]> = {}) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const refresh = vi.fn();
   const redeemCodexReset = vi.fn().mockResolvedValue({ outcome: 'reset' });
@@ -36,7 +36,7 @@ async function renderFooter(info: QuotaInfo, props: Parameters<typeof QuotaFoote
   });
   const container = document.createElement('div');
   const root = createRoot(container);
-  await act(async () => root.render(React.createElement(QuotaFooter, props)));
+  await act(async () => root.render(React.createElement<typeof props>(QuotaFooter, props)));
   const button = () => container.querySelector<HTMLButtonElement>('.quota-reset-btn');
   return { container, root, refresh, redeemCodexReset, button };
 }

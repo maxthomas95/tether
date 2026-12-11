@@ -5,13 +5,10 @@ describe('git provider HTTP helpers', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    globalThis.fetch = vi.fn(async () => ({
-      ok: true,
+    globalThis.fetch = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true }), {
       status: 200,
       statusText: 'OK',
-      text: async () => '',
-      json: async () => ({ ok: true }),
-    })) as typeof fetch;
+    }));
   });
 
   afterEach(() => {

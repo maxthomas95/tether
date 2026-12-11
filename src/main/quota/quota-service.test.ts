@@ -17,7 +17,7 @@ beforeEach(() => {
   fsMocks.readFileSync.mockReset().mockImplementation(() => { throw new Error('No local credentials'); });
   fsMocks.writeFileSync.mockReset();
   fsMocks.renameSync.mockReset();
-  vi.mocked(readCodexQuota).mockReset().mockResolvedValue(null);
+  vi.mocked(readCodexQuota).mockReset().mockResolvedValue(null as never);
 });
 
 afterEach(() => {

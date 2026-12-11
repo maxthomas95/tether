@@ -12,7 +12,7 @@ function fixture() {
   const writes: Record<string, unknown>[] = [];
   child.stdin.on('data', chunk => writes.push(JSON.parse(String(chunk))));
   const spawn = vi.fn(() => child);
-  const resolver = vi.fn(() => ({ kind: 'direct' as const, file: '/usr/bin/codex', args: ['app-server'] }));
+  const resolver = vi.fn<(options?: unknown) => { kind: 'direct'; file: string; args: string[] }>(() => ({ kind: 'direct', file: '/usr/bin/codex', args: ['app-server'] }));
   const frame = (value: unknown) => child.stdout.write(Buffer.from(JSON.stringify(value) + '\n'));
   const start = (signal?: AbortSignal, timeoutMs?: number) => generatePipComment({
     cwd: '/neutral', event: 'submitted', personality: 'dry', prompt: 'Fix my loop',

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { RUNNING_WINDOW_MS, SubagentTracker, type RemoteSubagentSource, type TrackedSession } from './subagent-tracker';
 import { createSubagentScan, foldSubagentLines, type SubagentSnapshot } from './subagents';
 import type { RemoteProbeTarget } from '../usage/remote-protocol';
@@ -30,14 +30,14 @@ class FakeSource implements RemoteSubagentSource {
 let clock = NOW;
 let session: TrackedSession;
 let source: FakeSource;
-let openRemote: ReturnType<typeof vi.fn>;
+let openRemote: Mock<(target: RemoteProbeTarget, nativeSessionId: string) => RemoteSubagentSource>;
 let tracker: SubagentTracker;
 const updates: unknown[] = [];
 
 beforeEach(() => {
   clock = NOW;
   source = new FakeSource();
-  openRemote = vi.fn(() => source);
+  openRemote = vi.fn<(target: RemoteProbeTarget, nativeSessionId: string) => RemoteSubagentSource>(() => source);
   session = { cliTool: 'claude', workingDir: '/home/me/repo', nativeSessionId: SESSION, local: false, remote: TARGET, alive: true, hookDriven: false, activeAgentIds: [] };
   tracker = new SubagentTracker();
   tracker.configure({ resolve: id => (id === 's1' ? session : null), isEnabled: () => true, openRemote, now: () => clock });

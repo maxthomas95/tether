@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { LayoutNode, LayoutSplit } from '../../shared/layout-types';
+import type { LayoutLeaf, LayoutNode, LayoutSplit } from '../../shared/layout-types';
 import {
   addPane,
   addPaneConstrained,
@@ -287,9 +287,9 @@ function getGridSessions(root: LayoutNode): Array<string | null> {
   expect(rightSplit.children[1].type).toBe('leaf');
 
   return [
-    leftSplit.children[0].sessionId,
-    rightSplit.children[0].sessionId,
-    leftSplit.children[1].sessionId,
-    rightSplit.children[1].sessionId,
+    (leftSplit.children[0] as LayoutLeaf).sessionId,
+    (rightSplit.children[0] as LayoutLeaf).sessionId,
+    (leftSplit.children[1] as LayoutLeaf).sessionId,
+    (rightSplit.children[1] as LayoutLeaf).sessionId,
   ];
 }

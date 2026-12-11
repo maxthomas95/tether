@@ -62,7 +62,7 @@ describe('remote usage pane smoke', () => {
     await act(async () => root.render(React.createElement(PaneStatusStrip, { sessionId: 'pending', remoteStatus: 'pending' })));
     await act(async () => root.render(React.createElement(PaneStatusStrip, { sessionId: usage.sessionId, remoteStatus: 'collecting' })));
     await act(async () => {
-      for (const callback of listeners) callback({ sessions: { [usage.sessionId]: usage }, daily: [], totalCost: 0.25, lastUpdated: '' });
+      for (const callback of listeners) callback({ sessions: { [usage.sessionId]: usage }, daily: [], byEnvironment: [], byCliTool: [], totalCost: 0.25, lastUpdated: '' });
       finishOld(null);
       finishNew(null);
     });

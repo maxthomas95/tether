@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { UsageHistoryDialog } from './UsageHistoryDialog';
 import { button, change, click, createView, deferred } from './visibility.test-helper';
 import type { SessionUsage, UsageInfo } from '../../shared/types';
@@ -15,16 +15,16 @@ function session(sessionId: string, overrides: Partial<SessionUsage> = {}): Sess
 }
 const alpha = session('alpha');
 const beta = session('beta', { cliTool: 'claude', environmentId: 'remote', workingDir: '/beta', daily: undefined,
-  totalCost: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, models: [], messageCount: null, dayTiming: 'unknown',
+  totalCost: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, models: [], messageCount: undefined, dayTiming: undefined,
   firstMessageAt: null, lastMessageAt: null, currentModel: undefined, currentReasoningEffort: undefined,
   contextUsedTokens: undefined, contextWindowTokens: undefined });
-const snapshot: UsageInfo = { sessions: { alpha, beta }, daily: [], totalCost: 3, lastUpdated: null };
+const snapshot: UsageInfo = { sessions: { alpha, beta }, daily: [], byEnvironment: [], byCliTool: [], totalCost: 3, lastUpdated: null };
 let view: ReturnType<typeof createView>;
 let getAll: ReturnType<typeof vi.fn>;
 let listSessions: ReturnType<typeof vi.fn>;
 let listEnvironments: ReturnType<typeof vi.fn>;
 let listeners: Set<(info: UsageInfo) => void>;
-let close: ReturnType<typeof vi.fn>;
+let close: Mock<() => void>;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-08T12:00:00Z'));

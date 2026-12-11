@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoderWorkspace, EnvironmentInfo, GitProviderInfo, GitRepoInfo, LaunchProfileInfo } from '../../../shared/types';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { CoderWorkspace, CreateSessionOptions, EnvironmentInfo, GitProviderInfo, GitRepoInfo, LaunchProfileInfo } from '../../../shared/types';
 import { button, change, click, createView, deferred } from '../visibility.test-helper';
 import { NewSessionDialog } from './NewSessionDialog';
 
@@ -87,12 +87,12 @@ interface RenderOptions {
   profiles?: LaunchProfileInfo[];
   initialEnvId?: string;
   initialDirectory?: string;
-  onCreate?: ReturnType<typeof vi.fn>;
+  onCreate?: Mock<(request: CreateSessionOptions) => Promise<boolean>>;
   isOpen?: boolean;
 }
 
 async function render(options: RenderOptions = {}) {
-  const onCreate = options.onCreate ?? vi.fn().mockResolvedValue(true);
+  const onCreate = options.onCreate ?? vi.fn<(request: CreateSessionOptions) => Promise<boolean>>().mockResolvedValue(true);
   const onClose = vi.fn();
   await view.render(React.createElement(NewSessionDialog, {
     isOpen: options.isOpen ?? true,
@@ -727,7 +727,7 @@ describe('new folder tab', () => {
     ['remote create (non-Error)', () => api.gitProvider.createRepo.mockRejectedValueOnce('taken'), 'taken', false],
   ] as const)('reports a %s failure', async (_name, arrange, message, sessionStarts) => {
     arrange();
-    const onCreate = vi.fn().mockResolvedValue(false);
+    const onCreate = vi.fn<(request: CreateSessionOptions) => Promise<boolean>>().mockResolvedValue(false);
     await openNewFolderWith(onCreate);
     await change(byId('-folder'), 'fresh');
     await click(checkbox('Create on remote provider'));
@@ -736,7 +736,7 @@ describe('new folder tab', () => {
     expect(onCreate).toHaveBeenCalledTimes(sessionStarts ? 1 : 0);
   });
 
-  async function openNewFolderWith(onCreate: ReturnType<typeof vi.fn>) {
+  async function openNewFolderWith(onCreate: Mock<(request: CreateSessionOptions) => Promise<boolean>>) {
     api.gitProvider.list.mockResolvedValue([provider('g1', 'gitea')]);
     await render({ onCreate });
     await openTab('New folder');

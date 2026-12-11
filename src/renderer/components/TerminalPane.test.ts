@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement, type ComponentProps } from 'react';
+import type { SessionInfo } from '../../shared/types';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalManagerAPI } from '../hooks/useTerminalManager';
@@ -21,8 +22,8 @@ class FakeResizeObserver {
 }
 
 function render(sessionId: string | null, overrides: Partial<ComponentProps<typeof TerminalPane>> = {}) {
-  const session = sessionId ? {
-    id: sessionId, label: 'Test session', state: 'running' as const, workingDir: 'repo', createdAt: 0, updatedAt: 0,
+  const session: SessionInfo | undefined = sessionId ? {
+    id: sessionId, environmentId: null, label: 'Test session', state: 'running', workingDir: 'repo', createdAt: '',
   } : undefined;
   const props: ComponentProps<typeof TerminalPane> = {
     paneId: 'pane', sessionId, session, isMaximized: false,
@@ -152,7 +153,7 @@ describe('terminal pane resizing', () => {
 describe('ended sessions', () => {
   function renderEnded(state: 'stopped' | 'dead') {
     render('session-a', {
-      session: { id: 'session-a', label: 'Test session', state, workingDir: 'repo', createdAt: 0, updatedAt: 0 } as never,
+      session: { id: 'session-a', environmentId: null, label: 'Test session', state, workingDir: 'repo', createdAt: '' },
     });
   }
 

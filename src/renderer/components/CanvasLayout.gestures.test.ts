@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CanvasState } from '../lib/canvas-layout';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { CanvasAction, CanvasState } from '../lib/canvas-layout';
 import type { SessionInfo } from '../../shared/types';
 import { click, createView } from './visibility.test-helper';
 
@@ -27,7 +27,7 @@ class FakeResizeObserver {
 }
 
 let view: ReturnType<typeof createView>;
-let dispatch: ReturnType<typeof vi.fn>;
+let dispatch: Mock<(action: CanvasAction) => void>;
 const termManager = { focusPane: vi.fn() };
 
 beforeEach(() => {

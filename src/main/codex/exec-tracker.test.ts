@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir() },
@@ -11,6 +11,7 @@ import { CoalescedRunner } from '../transcripts/child-tracker-support';
 import { CodexExecTracker, NO_ROLLOUT_NOTE, type ExecTrackedSession } from './exec-tracker';
 import type { ChildAgentList } from '../../shared/child-agents';
 import type { RemoteCodexExecRun, RemoteCodexExecSource } from './remote-exec';
+import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import { createCodexExecScan } from './exec-rollouts';
 import { THREAD, THREAD_2, at, jsonl, sampleRollout } from './exec-fixtures.test-helper';
 
@@ -372,7 +373,7 @@ describe('remote sessions', () => {
   let source: RemoteCodexExecSource & {
     refresh: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; suspend: ReturnType<typeof vi.fn>; setAlive: ReturnType<typeof vi.fn>;
   };
-  let openRemote: ReturnType<typeof vi.fn>;
+  let openRemote: Mock<(target: RemoteProbeTarget, marker: string) => RemoteCodexExecSource>;
 
   const run = (over: Partial<RemoteCodexExecRun> = {}): RemoteCodexExecRun => {
     const scan = { ...createCodexExecScan(), startedAt: at(90), lastActivityAt: at(95), firstPrompt: 'Review the change', model: 'review-model' };
@@ -381,17 +382,17 @@ describe('remote sessions', () => {
 
   beforeEach(() => {
     runs = [run()];
-    source = {
+  source = {
       backlog: false,
-      setAlive: vi.fn(),
+      setAlive: vi.fn<(alive: boolean) => void>(),
       refresh: vi.fn(async () => runs),
       transcript: vi.fn(async () => ({ prompt: 'Review the change', entries: [], result: 'No findings.', truncated: false })),
-      releaseTranscript: vi.fn(),
-      releaseAllTranscripts: vi.fn(),
-      suspend: vi.fn(),
-      close: vi.fn(),
+      releaseTranscript: vi.fn<(threadId: string) => void>(),
+      releaseAllTranscripts: vi.fn<() => void>(),
+      suspend: vi.fn<() => void>(),
+      close: vi.fn<() => void>(),
     };
-    openRemote = vi.fn(() => source);
+    openRemote = vi.fn<(target: RemoteProbeTarget, marker: string) => RemoteCodexExecSource>(() => source);
     sessions.set('s1', claudeSession({ local: false, remote: target }));
     tracker.configure({
       resolve: id => sessions.get(id) ?? null,
@@ -429,7 +430,7 @@ describe('remote sessions', () => {
     await tracker.getTranscript('s1', THREAD);
     expect(source.transcript).toHaveBeenLastCalledWith(THREAD, { toEnd: true });
 
-    source.transcript.mockClear();
+    vi.mocked(source.transcript).mockClear();
     let finish!: (value: RemoteCodexExecRun[]) => void;
     source.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const pending = tracker.getTranscript('s1', THREAD);
@@ -442,7 +443,7 @@ describe('remote sessions', () => {
   it('lets a reopened viewer\'s load win over the one it replaced', async () => {
     runs = [run({ live: false })];
     await tracker.list('s1');
-    source.transcript.mockClear();
+    vi.mocked(source.transcript).mockClear();
     let finish!: (value: RemoteCodexExecRun[]) => void;
     source.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const first = tracker.getTranscript('s1', THREAD);

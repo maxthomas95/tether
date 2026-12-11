@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_NOTIFICATION_PREFS, type NotificationPrefs, type SessionState } from '../../shared/types';
 import { OutboundWebhookService, parseWebhookUrl } from './outbound-webhook-service';
+import type { Session } from '../session/session-manager';
 
 const envState = vi.hoisted(() => ({
   rows: new Map<string, { id: string; name: string }>(),
@@ -33,16 +34,7 @@ function prefs(overrides: Partial<NotificationPrefs['webhook']> = {}): Notificat
   };
 }
 
-function session(overrides: Partial<{
-  id: string;
-  label: string;
-  workingDir: string;
-  state: SessionState;
-  cliTool: 'claude' | 'codex';
-  environmentId: string | null;
-  waitingReason: 'idle' | 'permission';
-  notificationsMuted: boolean;
-}> = {}) {
+function session(overrides: Partial<Pick<Session, 'id' | 'label' | 'workingDir' | 'state' | 'cliTool' | 'environmentId' | 'waitingReason' | 'notificationsMuted'>> = {}) {
   return {
     id: 'sess-1',
     label: 'Feature work',
@@ -69,7 +61,7 @@ describe('parseWebhookUrl', () => {
 describe('OutboundWebhookService', () => {
   it('posts a small stable payload for enabled events', async () => {
     envState.rows.set('env-1', { id: 'env-1', name: 'Dev VM' });
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     const service = new OutboundWebhookService({
       getPrefs: () => prefs(),
       fetchImpl,
@@ -83,7 +75,7 @@ describe('OutboundWebhookService', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     }));
-    const body = JSON.parse(fetchImpl.mock.calls[0][1].body as string);
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string);
     expect(body).toEqual({
       event: 'waiting',
       timestamp: '2026-07-05T12:00:00.000Z',
@@ -103,7 +95,7 @@ describe('OutboundWebhookService', () => {
 
   it('gates posts by per-event prefs', async () => {
 
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     const service = new OutboundWebhookService({
       getPrefs: () => prefs({ onWaiting: false, onIdle: true }),
       fetchImpl,
@@ -115,19 +107,19 @@ describe('OutboundWebhookService', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
   it('adds Bearer auth only when a webhook token is configured', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     const service = new OutboundWebhookService({
       getPrefs: () => prefs({ token: 'webhook-secret' }), fetchImpl,
     });
     await service.fire('waiting', session());
-    expect(fetchImpl.mock.calls[0][1].headers).toEqual({
+    expect(fetchImpl.mock.calls[0]![1]!.headers).toEqual({
       'Content-Type': 'application/json',
       Authorization: 'Bearer webhook-secret',
     });
 
     const withoutToken = new OutboundWebhookService({ getPrefs: () => prefs({ token: '' }), fetchImpl });
     await withoutToken.fire('waiting', session());
-    expect(fetchImpl.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(fetchImpl.mock.calls[1]![1]!.headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
   it('does not send webhook tokens to remote HTTP origins and warns once', async () => {
@@ -149,7 +141,7 @@ describe('OutboundWebhookService', () => {
   it.each(['http://localhost:8780/hook', 'http://127.0.0.2/hook', 'http://[::1]:8780/hook'])(
     'allows a webhook token over loopback HTTP at %s',
     async url => {
-      const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+      const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
       const service = new OutboundWebhookService({ getPrefs: () => prefs({ url, token: 'webhook-secret' }), fetchImpl });
 
       await expect(service.fire('waiting', session())).resolves.toBe(true);
@@ -159,7 +151,7 @@ describe('OutboundWebhookService', () => {
   );
 
   it('suppresses posts for muted sessions', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     const service = new OutboundWebhookService({ getPrefs: () => prefs(), fetchImpl });
 
     await expect(service.fire('waiting', session({ notificationsMuted: true }))).resolves.toBe(false);
@@ -168,7 +160,7 @@ describe('OutboundWebhookService', () => {
   });
 
   it('no-ops for blank, invalid, and unsupported URLs', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     for (const url of ['', 'not a url', 'file:///tmp/hook']) {
       const service = new OutboundWebhookService({ getPrefs: () => prefs({ url }), fetchImpl });
       await expect(service.fire('waiting', session())).resolves.toBe(false);
@@ -177,7 +169,7 @@ describe('OutboundWebhookService', () => {
   });
 
   it('swallows POST failures without throwing', async () => {
-    const fetchImpl = vi.fn(async () => { throw new Error('network down'); });
+    const fetchImpl = vi.fn<typeof fetch>(async () => { throw new Error('network down'); });
     const service = new OutboundWebhookService({ getPrefs: () => prefs(), fetchImpl });
 
     await expect(service.fire('waiting', session())).resolves.toBe(false);
@@ -186,19 +178,19 @@ describe('OutboundWebhookService', () => {
   });
 
   it('maps dead state changes and bell events through their enabled flags', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true } as Response));
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
     const service = new OutboundWebhookService({
       getPrefs: () => prefs({ onDead: true, onBell: true }),
       fetchImpl,
     });
 
-    service.handleStateChanged(session({ state: 'stopped' }));
-    service.handleStateChanged(session({ state: 'dead', waitingReason: undefined }));
-    service.handleBell(session({ state: 'running', waitingReason: undefined }));
+    service.handleStateChanged(session({ state: 'stopped' }) as Session);
+    service.handleStateChanged(session({ state: 'dead', waitingReason: undefined }) as Session);
+    service.handleBell(session({ state: 'running', waitingReason: undefined }) as Session);
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    const events = fetchImpl.mock.calls.map(call => JSON.parse(call[1].body as string).event);
+    const events = fetchImpl.mock.calls.map(call => JSON.parse(call[1]!.body as string).event);
     expect(events).toEqual(['dead', 'bell']);
   });
 });

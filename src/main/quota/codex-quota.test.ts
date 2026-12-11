@@ -14,6 +14,7 @@ function snapshot(): CodexAccountSnapshot {
     authMode: 'chatgpt', planType: 'plus', summary: null, dailyUsage: [], warnings: [],
     rateLimits: [{ id: 'codex', name: 'Codex', primary: null,
       secondary: { usedPercent: 90.5, windowMinutes: 1440, resetsAt: '2026-09-08T12:00:00.000Z' } }],
+    resetCredits: null,
   };
 }
 
