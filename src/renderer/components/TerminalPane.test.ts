@@ -30,7 +30,7 @@ function render(sessionId: string | null, overrides: Partial<ComponentProps<type
     draggingPaneId: null, onDragStateChange: vi.fn(), layoutDispatch: vi.fn(),
     termManager: manager, enablePaneSplitting: false, currentLeafCount: 1,
     maxPanes: 4, defaultFontSize: 14, onFontSizeDelta: vi.fn(),
-    isBroadcastTarget: false, isBroadcastActive: false, onToggleBroadcastTarget: vi.fn(),
+    isBroadcastTarget: false, isBroadcastActive: false, broadcastTargetCount: 0, onToggleBroadcastTarget: vi.fn(),
     isSearchOpen: false, searchFocusRequest: 0, onOpenSearch: vi.fn(), onCloseSearch: vi.fn(),
     ...overrides,
   };
@@ -118,6 +118,13 @@ describe('terminal pane resizing', () => {
     expect(onCloseSearch).toHaveBeenCalledExactlyOnceWith('pane');
     flushFrames();
     expect(manager.focusPane).toHaveBeenLastCalledWith('pane');
+  });
+
+  it('shows the active broadcast target count in the header', () => {
+    render('session-a', { isBroadcastTarget: true, isBroadcastActive: true, broadcastTargetCount: 3 });
+
+    const badge = host.querySelector<HTMLElement>('[aria-label="Broadcast to 3 sessions"]');
+    expect(badge?.textContent).toBe('Broadcast to 3');
   });
 
   it('cancels pending fits and observes the new container when a slot is reused', () => {

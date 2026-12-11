@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { LayoutNode } from '../../shared/layout-types';
 import {
+  getDistinctBroadcastEnvironmentIds,
   getBroadcastSessionIds,
   pruneBroadcastPaneIds,
+  wouldAddingSessionCrossBroadcastEnvironments,
   type BroadcastSessionLike,
 } from './broadcast-targets';
 import { buildConstrainedLayout, getLeaves } from './layout-tree';
 
 describe('broadcast input target helpers', () => {
   const sessions: BroadcastSessionLike[] = [
-    { id: 's1', state: 'running' },
-    { id: 's2', state: 'waiting' },
-    { id: 's3', state: 'dead' },
-    { id: 's4', state: 'stopped' },
+    { id: 's1', state: 'running', environmentId: null },
+    { id: 's2', state: 'waiting', environmentId: 'ssh-a' },
+    { id: 's3', state: 'dead', environmentId: 'ssh-a' },
+    { id: 's4', state: 'stopped', environmentId: 'coder-b' },
   ];
 
   it('returns selected live sessions in layout order', () => {
@@ -49,5 +51,17 @@ describe('broadcast input target helpers', () => {
   it('returns an empty set when there is no layout', () => {
     expect(getBroadcastSessionIds(null, new Set(['pane-a']), sessions)).toEqual([]);
     expect(Array.from(pruneBroadcastPaneIds(null, new Set(['pane-a']), sessions))).toEqual([]);
+  });
+
+  it('returns each selected environment once, preserving target order', () => {
+    expect(getDistinctBroadcastEnvironmentIds([
+      sessions[1], sessions[0], sessions[1], sessions[3],
+    ])).toEqual(['ssh-a', null, 'coder-b']);
+  });
+
+  it('detects whether adding a session crosses target environments', () => {
+    expect(wouldAddingSessionCrossBroadcastEnvironments([null], sessions[0])).toBe(false);
+    expect(wouldAddingSessionCrossBroadcastEnvironments([null], sessions[1])).toBe(true);
+    expect(wouldAddingSessionCrossBroadcastEnvironments(['ssh-a'], sessions[1])).toBe(false);
   });
 });
