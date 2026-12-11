@@ -6,7 +6,6 @@ import { createLogger } from '../logger';
 import {
   handleConnection,
   HookTokenRegistry,
-  type HookEvent,
   type HookEventHandler,
   type TokenValidator,
 } from './hook-frame-server';
