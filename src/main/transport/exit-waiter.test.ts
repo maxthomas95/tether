@@ -17,6 +17,15 @@ describe('ExitWaiter', () => {
     await expect(waiter.wait(1000)).resolves.toBe(true);
   });
 
+  it('tracks a process through its exit listener', async () => {
+    let listener: (() => void) | undefined;
+    const waiter = new ExitWaiter();
+    waiter.track({ onExit: (cb: () => void) => { listener = cb; } });
+    const pending = waiter.wait(1000);
+    listener?.();
+    await expect(pending).resolves.toBe(true);
+  });
+
   it('resolves false when the process outlives the timeout', async () => {
     vi.useFakeTimers();
     const waiter = new ExitWaiter();

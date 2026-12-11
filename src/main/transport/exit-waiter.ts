@@ -14,6 +14,12 @@ export class ExitWaiter {
     this.exitPromise = new Promise<void>(resolve => { this.resolveExit = resolve; });
   }
 
+  /** Arms the waiter for a freshly spawned process and listens for its exit. */
+  track(process: { onExit(listener: () => void): unknown }): void {
+    this.arm();
+    process.onExit(() => this.markExited());
+  }
+
   /** Call from the native process's own exit handler. */
   markExited(): void {
     this.exited = true;

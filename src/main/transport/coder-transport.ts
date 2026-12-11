@@ -97,7 +97,7 @@ export class CoderTransport implements SessionTransport {
         COLORTERM: 'truecolor',
       } as Record<string, string>,
     });
-    this.exitWaiter.arm();
+    this.exitWaiter.track(this.ptyProcess);
 
     this._connected = true;
 
@@ -131,7 +131,6 @@ export class CoderTransport implements SessionTransport {
     });
 
     this.ptyProcess.onExit(({ exitCode, signal }) => {
-      this.exitWaiter.markExited();
       clearTimeout(startupTimer);
       this.cancelStartup = null;
       if (!launchSent) failStartup(new Error('Coder exited before secure session setup completed'));
@@ -160,6 +159,11 @@ export class CoderTransport implements SessionTransport {
     }
   }
 
+  /** Resolves once the native PTY process has exited, or false after timeoutMs. */
+  waitForExit(timeoutMs: number): Promise<boolean> {
+    return this.exitWaiter.wait(timeoutMs);
+  }
+
   async stop(): Promise<void> {
     this.kill();
   }
@@ -175,10 +179,6 @@ export class CoderTransport implements SessionTransport {
 
   onData(callback: (data: string) => void): void {
     this.dataCallbacks.push(callback);
-  }
-
-  waitForExit(timeoutMs: number): Promise<boolean> {
-    return this.exitWaiter.wait(timeoutMs);
   }
 
   onExit(callback: (exitInfo: TransportExitInfo) => void): void {
