@@ -1,6 +1,6 @@
 # Releasing Tether
 
-This document is the source of truth for cutting Tether releases. `scripts/release.mjs` automates versioning, PRs, tags and assets, but it enables merge before building and does not run the complete acceptance checks. Use the staged stable flow below when preparing a stable milestone; automation does not substitute for a verified candidate.
+This document is the source of truth for cutting Tether releases. `scripts/release.mjs` automates versioning, PRs, tags and publication of the attested Windows artifacts built by CI from the pushed tag. It does not replace the complete stable acceptance checks; use the staged flow below when preparing a stable milestone.
 
 For the additional 1.0 hardening gate, see `docs/1.0_RELEASE_CHECKLIST.md`.
 
@@ -21,7 +21,7 @@ Current Windows releases are unsigned. State that in notes and preserve the exis
 
 ## Verified CI release assets
 
-After the automation change reaches main, pushing a new release tag starts
+Pushing a new release tag starts
 `Verified Windows release build`. It builds that exact tagged commit, runs the
 dependency gates, package verifier and Windows runtime smoke, and uploads the
 installer, portable ZIP, SHA-256 checksums and GitHub provenance bundle. It does
@@ -41,9 +41,10 @@ gh attestation verify Tether-0.X.0-portable.zip --repo maxthomas95/tether
 ```
 
 Publish those same binaries and `SHA256SUMS`; a local rebuild has different
-bytes and is not covered by the CI attestation. The existing release script
-still builds/publishes local assets and does not consume the CI artifacts.
-Use the manual publication path when publishing attested builds.
+bytes and is not covered by the CI attestation. The release script waits for
+the successful tag workflow, confirms its head SHA is the tag target, downloads
+`windows-release-TAG`, verifies every `SHA256SUMS` entry, then uploads those
+same files. Use the manual publication path only if the script is unavailable.
 
 The workflow accepts tags whose commits are ancestors of main and whose
 version matches package.json. Tag-based hotfix branches that have not reached
@@ -166,8 +167,9 @@ The script auto-drafts the section with placeholders and embeds commits since th
 
 | Asset | Source | Approx size |
 |---|---|---|
-| `Tether-{version}-Setup.exe` | `out/make/squirrel.windows/x64/tether-{version} Setup.exe` | ~188 MB |
-| `Tether-{version}-portable.zip` | `out/make/zip/win32/x64/tether-win32-x64-{version}.zip` | ~194 MB |
+| `Tether-{version}-Setup.exe` | `windows-release-TAG` CI artifact | ~188 MB |
+| `Tether-{version}-portable.zip` | `windows-release-TAG` CI artifact | ~194 MB |
+| `SHA256SUMS` | CI-generated checksums for the two published binaries | <1 KB |
 
 Asset names use the **package.json version** (e.g. `0.3.0`), not the tag suffix.
 
@@ -186,13 +188,19 @@ Twelve idempotent phases. Each phase is a no-op if its work is already done, so 
 | 7 | pr | open PR via `gh`, enable squash auto-merge (fall back to direct squash) | PR already merged |
 | 8 | wait-merge | poll until PR is merged (30 min timeout) | PR already merged |
 | 9 | tag | fast-forward `main`, tag merged commit, push tag | tag exists locally + remotely |
-| 10 | build | `npm run make` | both expected artifacts exist |
-| 11 | assets | resolve upload names (`Tether-{version}-...`) | always runs |
-| 12 | publish | create GitHub release + upload assets | release exists / asset exists |
+| 10 | release-build | wait up to 40 minutes for the successful `Verified Windows release build` run for the exact pushed tag commit | `--local-build` |
+| 11 | assets | download `windows-release-TAG`, verify its `SHA256SUMS`, and resolve the installer, portable ZIP and checksum asset | always runs |
+| 12 | publish | create GitHub release + upload assets | release exists / individual asset exists |
 
 The pricing-refresh phase is best-effort: a network or parse failure logs a warning and the release proceeds with whatever snapshot is committed. The bundled snapshot is also the offline fallback at runtime — see `src/main/usage/pricing-fetcher.ts` for the in-app refresh that runs on every launch.
 
 If `wait-merge` times out (e.g. a required check is failing and needs attention), fix the PR, wait for it to merge, then re-run with `--resume`.
+
+`--local-build` is an explicit emergency escape hatch for environments where
+the CI artifact cannot be used. It deletes `out/make` before running `npm run
+make`, then generates and uploads `SHA256SUMS` beside the locally built
+installer and portable ZIP. Those locally built binaries are not covered by the
+CI attestation and should not be used for the normal publication flow.
 
 ## Auth
 
