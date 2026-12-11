@@ -68,7 +68,11 @@ describe('GlobalUsageFooter', () => {
     const bars = [...view.container.querySelectorAll<HTMLElement>('.global-usage-spark-bar')];
     expect(bars).toHaveLength(7);
     expect(bars.at(-1)?.className).toContain('global-usage-spark-bar--today');
-    expect(bars.map(bar => bar.style.height)).toEqual(['2%', '2%', '2%', '2%', '100%', '2%', '33.33333333333333%']);
+    // jsdom 31+ serializes percentages to 6 significant digits like browsers do, so compare numbers.
+    expect(bars.every(bar => bar.style.height.endsWith('%'))).toBe(true);
+    const heights = bars.map(bar => Number.parseFloat(bar.style.height));
+    expect(heights.slice(0, 6)).toEqual([2, 2, 2, 2, 100, 2]);
+    expect(heights[6]).toBeCloseTo(100 / 3, 3);
 
     expect(footer().title).toContain('30 days:  $110  (3 sessions');
     expect(footer().title).toContain('All-time: $42.00');
