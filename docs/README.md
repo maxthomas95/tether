@@ -15,7 +15,7 @@ both on GitHub and inside Tether.
 - [Settings](../src/docs/settings.md) — all ten sections, defaults and consent controls.
 - [Keyboard shortcuts](../src/docs/keyboard-shortcuts.md) — navigation, clipboard and multiline input.
 - [Usage and quota](../src/docs/usage-quota.md) — estimates, remote collection, exports and privacy.
-- [Vault](../src/docs/vault.md), [Git providers](../src/docs/git-providers.md) and [Helm](../src/docs/helm.md).
+- [Vault](../src/docs/vault.md) and [Git providers](../src/docs/git-providers.md).
 
 ## Development and releases
 
@@ -24,7 +24,6 @@ both on GitHub and inside Tether.
 - [Contributing](../CONTRIBUTING.md), [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md).
 - [Release process](../RELEASE.md), [1.0 checklist](1.0_RELEASE_CHECKLIST.md) and [roadmap](../ROADMAP.md).
 - [Dependency security](DEPENDENCY_SECURITY.md), [Sonar and coverage](SONAR.md) and [security reporting](../SECURITY.md).
-- [Helm server package](../mcp-servers/tether-helm/README.md).
 
 The public website's source is [site/index.html](../site/index.html), deployed by
 [GitHub Pages](../.github/workflows/pages.yml) when site changes merge to main.

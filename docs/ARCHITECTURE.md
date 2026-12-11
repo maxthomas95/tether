@@ -80,7 +80,7 @@ Local installation first checks standalone Node.js and records its absolute exec
 
 `codex/exec-tracker.ts` attributes local `codex exec` lifecycle events to the Claude session whose launch environment they inherit. Exact thread IDs locate rollout files; these rows never change the parent's status. For SSH and Coder sessions it reads `codex/remote-exec.ts` instead: the resident remote reader lists rollouts held open by processes carrying the session's `TETHER_USAGE_SESSION_ID` marker (Linux `/proc`), returns slimmed lines, and is then asked for each run again by path and thread id, re-checked against the rollout header. A run's Codex subagents fold into its row; they are never rows of their own.
 
-The list returns child metadata and a bounded task excerpt. Opening a row in `ChildAgentViewer.tsx`, a non-modal panel docked beside the terminal area, explicitly reads that child's transcript into memory, with head/tail limits for long runs and incremental refresh. A running child has no result: its newest message stays in the activity list until it finishes. No child transcript is saved by Tether. **Show subagents in sidebar**, on by default, disables both local and remote child reads when turned off. Native children have read-only viewers; Helm children are separate Tether-managed PTY sessions.
+The list returns child metadata and a bounded task excerpt. Opening a row in `ChildAgentViewer.tsx`, a non-modal panel docked beside the terminal area, explicitly reads that child's transcript into memory, with head/tail limits for long runs and incremental refresh. A running child has no result: its newest message stays in the activity list until it finishes. No child transcript is saved by Tether. **Show subagents in sidebar**, on by default, disables both local and remote child reads when turned off. Native children have read-only viewers.
 
 ## Terminal Lifetime and IPC
 
@@ -159,12 +159,6 @@ Update checking runs once roughly 15 seconds after launch when enabled. Stable/b
 
 Vault KV v2 resolution, the secret picker, OIDC login, and migration live in `src/main/vault/`. Git provider clients live in `src/main/git/providers/` and support browsing, cloning, and remote creation for GitHub, Azure DevOps, and Gitea.
 
-### Helm
-
-`src/main/helm/` creates a local authenticated bridge and MCP config for Claude Code. Both the global `allowHelm` setting and the session toggle must be on. Use a local Claude parent; the bridge and resource paths are not forwarded to remote parents. The MCP requires Node on PATH.
-
-Tools can discover environments/profiles, dispatch children, query/kill sessions, and discover/create Coder workspaces. There is no generic message broker or scheduler. See [Helm help](../src/docs/helm.md) and `mcp-servers/tether-helm/src/index.ts`.
-
 ### J.O.B.S. Office
 
 `src/main/jobs/` probes an enabled server's `/healthz` once a minute. New setups are off by default; explicitly saved integrations keep their previous behavior. Connection, remote-session sharing, and automatic launch have separate controls. If enabled with a built local checkout and no answering server, Tether can launch it with Node and stop only that owned process on quit.
@@ -181,7 +175,7 @@ Pip AI comments are another opt-in. The user picks a backend behind `PipCommentB
 
 Main and docs windows enable `sandbox`, `contextIsolation`, and disable Node integration. Preloads expose a bounded IPC API; main validates privileged calls and owns filesystem, clipboard, external links, credentials, and transport startup. Navigation/window-open guards and the renderer CSP remain enabled; runtime styles required by React/xterm are explicitly allowed.
 
-Forge packages ASAR with unpacked node-pty/ssh2 resources. Helm and the CLI hook ship as real resource directories for external Node processes. Local/Coder Windows PTYs use bundled ConPTY DLL support so shutdown works with the `RunAsNode` fuse disabled. `scripts/verify-package.mjs` checks packaged imports, resources, native bindings, and preload constraints. Windows builds remain unsigned; validation and publication gates are in [RELEASE.md](../RELEASE.md).
+Forge packages ASAR with unpacked node-pty/ssh2 resources. The CLI hook ships as a real resource directory for external Node processes. Local/Coder Windows PTYs use bundled ConPTY DLL support so shutdown works with the `RunAsNode` fuse disabled. `scripts/verify-package.mjs` checks packaged imports, resources, native bindings, and preload constraints. Windows builds remain unsigned; validation and publication gates are in [RELEASE.md](../RELEASE.md).
 
 ## Design Decisions
 

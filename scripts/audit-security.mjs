@@ -92,7 +92,7 @@ function main() {
   if (blocked.length) throw new Error(`Unmitigated high/critical dependencies: ${blocked.join(', ')}`);
   if (mitigated.length) {
     console.log(`Verified braces depth-limit backport: ${mitigated.length} build-only audit entries share ${advisory}`);
-    console.log(`Review expires ${verified.expires}; runtime and Helm audits remain strict.`);
+    console.log(`Review expires ${verified.expires}; runtime audits remain strict.`);
   } else console.log('No high/critical dependencies reported.');
 }
 

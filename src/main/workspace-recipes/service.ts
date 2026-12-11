@@ -65,7 +65,6 @@ function projectSession(info: SessionInfo): WorkspaceRecipeSession {
   };
   if (info.environmentId) out.environmentId = info.environmentId;
   if (cliTool === 'custom' && info.customCliBinary) out.customCliBinary = info.customCliBinary;
-  if (info.helmEnabled) out.helmEnabled = true;
   if (info.launchSnapshotId) {
     readLaunchIntent(info.launchSnapshotId);
     out.launchSnapshotId = info.launchSnapshotId;
@@ -229,7 +228,6 @@ export async function prepareOpenWorkspaceRecipe(options: PrepareWorkspaceRecipe
         cliTool: saved.cliTool,
         ...(selection.environmentId ? { environmentId: selection.environmentId } : {}),
         ...(saved.customCliBinary ? { customCliBinary: saved.customCliBinary } : {}),
-        ...(saved.helmEnabled ? { helmEnabled: true } : {}),
         ...(saved.launchSnapshotId ? { launchSnapshotId: saved.launchSnapshotId } : {}),
       },
     })),

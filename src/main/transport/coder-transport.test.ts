@@ -211,16 +211,6 @@ describe('CoderTransport', () => {
     expect(ptySpawnSpy).not.toHaveBeenCalled();
   });
 
-  it('passes initialPrompt as a single shell-escaped positional arg', async () => {
-    platform.set('linux');
-    await new CoderTransport().start(baseOptions({
-      workingDir: 'ws',
-      initialPrompt: 'fix it pls',
-    }));
-    const writes = decodeLaunchPayload(ptyHarness.current!.write.mock.calls);
-    expect(writes).toContain("'claude' 'fix it pls'");
-  });
-
   it('fans onData / onExit and dispose clears callbacks', async () => {
     platform.set('linux');
     const t = new CoderTransport();

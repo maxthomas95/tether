@@ -14,7 +14,6 @@ Important files:
 - `CLAUDE.md`: project architecture, current status, conventions, and file map.
 - `package.json`: root app dependencies and scripts.
 - `.github/workflows/ci.yml`: CI checks.
-- `mcp-servers/tether-helm/package.json`: nested Helm MCP server package.
 - `src/docs/*.md`: in-app docs that ship with the app.
 - `src/shared/cli-tools.ts`: CLI registry and per-tool behavior.
 - `src/main/transport/*`: local, SSH, Coder, and PTY transport boundaries.
@@ -129,13 +128,11 @@ npm audit --omit=dev --audit-level=high
 Additional checks:
 
 - Read `docs/DEPENDENCY_SECURITY.md` for the integrity-checked build-only audit
-  disposition. A raw root audit finding does not replace that gate; runtime and
-  Helm audits remain strict.
+  disposition. A raw root audit finding does not replace that gate; runtime
+  audits remain strict.
 - Follow `RELEASE.md` for stable cutoff, exact-head checks, packaged runtime
   smoke, merged-tree comparison, tagging, and artifact verification.
 
-- Run `npm --prefix mcp-servers/tether-helm run build` when touching the Helm
-  MCP server.
 - Run focused app smoke checks when UI or Electron lifecycle behavior changes.
 - Do not invent validation commands in PR descriptions. Report exactly what ran
   and call out anything skipped.

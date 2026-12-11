@@ -12,7 +12,6 @@ export interface WorkspaceRecipeSession {
   environmentId?: string;
   cliTool: CliToolId;
   customCliBinary?: string;
-  helmEnabled?: boolean;
   launchSnapshotId?: string;
 }
 

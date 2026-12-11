@@ -7,7 +7,7 @@ import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
 import { getEnvironment, listEnvironments } from '../db/environment-repo';
-import { getProfile, listProfiles } from '../db/profile-repo';
+import { getProfile } from '../db/profile-repo';
 import { decryptEnvVarsRecord } from '../db/secret-storage';
 import { isVaultRef, resolveAll } from '../vault/vault-resolver';
 import { transcriptExists } from '../claude/transcripts';
@@ -22,7 +22,6 @@ import { getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../
 import type { CodexLifecycleEventType, CodexLifecycleMetadata, CodexSessionActivity } from '../../shared/codex-activity';
 import { reduceCodexSessionActivity } from '../codex/activity';
 import type { HookEvent } from '../cli-config/hook-frame-server';
-import { setupHelmForSession, type HelmIntegration } from '../helm/integration';
 import { envForSession as hookEnvForSession, revokeSessionToken as revokeHookSessionToken } from '../cli-config/hook-service';
 import { envForRemoteSession, detachRemoteSession } from '../cli-config/remote/remote-hook-service';
 import { usageService } from '../usage/usage-service';
@@ -30,7 +29,6 @@ import { remoteUsageService } from '../usage/remote-usage-service';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
 import type { RemoteProbeTarget } from '../usage/remote-protocol';
-import { createCoderWorkspace, listCoderWorkspaces, listCoderTemplates, getCoderTemplateParams } from '../coder/workspace-service';
 import { createLogger } from '../logger';
 import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareLaunchSnapshot, readLaunchIntent } from './launch-snapshots';
 import type { LaunchSnapshotRow } from '../db/database';
@@ -67,86 +65,6 @@ function parseCliFlagsPerTool(value: string | undefined): Partial<Record<CliTool
     return {};
   }
 }
-
-/**
- * Resolve the launch profile id for a Helm-dispatched child. An explicit
- * `profileId` or `profileName` wins; otherwise we fall back to the user's
- * default launch profile so API keys and env vars defined once are applied
- * automatically. `noProfile: true` opts out of the default entirely.
- */
-function resolveHelmChildProfileId(params: Record<string, unknown>): string | undefined {
-  if (typeof params.profileId === 'string' && params.profileId) {
-    return params.profileId;
-  }
-  if (typeof params.profileName === 'string' && params.profileName) {
-    const match = listProfiles().find(p => p.name === params.profileName);
-    if (!match) {
-      throw new Error(
-        `Launch profile not found: ${params.profileName}. Call list_profiles to discover available profiles.`,
-      );
-    }
-    return match.id;
-  }
-  if (params.noProfile === true) return undefined;
-  return listProfiles().find(p => p.is_default)?.id;
-}
-
-/**
- * Project the Helm child's `envVars` param into the string/string record
- * CreateSessionOptions expects, silently dropping non-string values.
- */
-function projectHelmChildEnvVars(params: Record<string, unknown>): Record<string, string> | undefined {
-  if (!params.envVars || typeof params.envVars !== 'object') return undefined;
-  return Object.fromEntries(
-    Object.entries(params.envVars as Record<string, unknown>)
-      .filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
-  );
-}
-
-/**
- * Resolve the cliTool for a Helm-dispatched child. When the caller omits
- * `cliTool`, the child inherits the parent Helm session's CLI tool — that's
- * the principle-of-least-surprise default and what makes per-call routing
- * opt-in rather than opt-out. When the caller passes a string, validate it
- * against the registry HERE (at the bridge boundary) so unknown values fail
- * with a clear error before any session-manager work happens.
- */
-function resolveHelmChildCliTool(
-  params: Record<string, unknown>,
-  parentCliTool: CliToolId,
-): CliToolId {
-  if (params.cliTool === undefined || params.cliTool === null) {
-    return parentCliTool;
-  }
-  if (typeof params.cliTool !== 'string') {
-    throw new Error(
-      `spawn_session: cliTool must be a string, got ${typeof params.cliTool}. ` +
-      `Valid values: ${CLI_TOOL_IDS.join(', ')}.`,
-    );
-  }
-  if (!CLI_TOOL_IDS.includes(params.cliTool as CliToolId)) {
-    throw new Error(
-      `spawn_session: unknown cliTool "${params.cliTool}". ` +
-      `Valid values: ${CLI_TOOL_IDS.join(', ')}.`,
-    );
-  }
-  return params.cliTool as CliToolId;
-}
-
-/**
- * Per-CLI translation of the `autoMode: true` shorthand into the flag that
- * means "yes to everything in this session" for that CLI. Mirrors the
- * registry's commonFlags but is intentionally local — autoMode is a Helm
- * concept, not a CLI feature, and the registry doesn't know about it.
- *
- * OpenCode and Custom have no documented auto-yes flag; for those, autoMode
- * is a no-op (the caller can still pass an explicit flag via cliFlags).
- */
-const AUTO_MODE_FLAGS: Partial<Record<CliToolId, string>> = {
-  claude: '--dangerously-skip-permissions',
-  codex: '--full-auto',
-  copilot: '--allow-all-tools',
-};
 
 const CODEX_LIFECYCLE_TYPES: ReadonlySet<CodexLifecycleEventType> = new Set([
   'session_start',
@@ -214,21 +132,6 @@ function isStaleCodexLifecycleEvent(
   return Date.parse(metadata.at) < Date.parse(current.lastHookAt);
 }
 
-/**
- * Build the CLI args list for a Helm child: caller-supplied flags plus the
- * CLI-appropriate auto-mode flag when `autoMode` is set.
- */
-function buildHelmChildCliArgs(params: Record<string, unknown>, cliTool: CliToolId): string[] {
-  const flags = Array.isArray(params.cliFlags)
-    ? params.cliFlags.filter((f): f is string => typeof f === 'string')
-    : [];
-  if (params.autoMode === true) {
-    const autoFlag = AUTO_MODE_FLAGS[cliTool];
-    if (autoFlag) flags.push(autoFlag);
-  }
-  return flags;
-}
-
 export interface SessionCallbacks {
   onData(sessionId: string, data: string): void;
   onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason): void;
@@ -239,23 +142,6 @@ export interface SessionCallbacks {
    * SessionInfo in sync so the next workspace save has the real id.
    */
   onUpdate?(sessionId: string, info: SessionInfo): void;
-  /**
-   * Fired only when the session was created outside the renderer's session.create
-   * IPC call (Helm-dispatched children). Regular sessions arrive via the IPC
-   * return value, so this event is not used for them.
-   */
-  onCreated?(sessionId: string, info: SessionInfo): void;
-}
-
-/**
- * Helm-dispatched children need IPC-wired callbacks so they show up in the
- * sidebar just like user-initiated sessions. The IPC layer registers its
- * shared callback bundle here during boot — the helm bridge handler reuses it
- * when spawning children so we don't duplicate send() plumbing.
- */
-let helmChildCallbacks: SessionCallbacks | null = null;
-export function setHelmChildCallbacks(callbacks: SessionCallbacks): void {
-  helmChildCallbacks = callbacks;
 }
 
 export class Session {
@@ -277,8 +163,6 @@ export class Session {
   claudeSessionId: string | null = null;
   /** True when this session was launched by resuming prior tool history. */
   resumed = false;
-  /** When true, Helm MCP was wired at spawn — or will be on next restart. */
-  helmEnabled = false;
   /**
    * When true, desktop notifications for this session are suppressed
    * regardless of the global prefs. Toggle via SessionManager#setNotificationsMuted.
@@ -287,10 +171,6 @@ export class Session {
    * stable across launches, which today only `savedWorkspace` provides).
    */
   notificationsMuted = false;
-  /** Live Helm integration (bridge + MCP config file). Null when Helm is off. */
-  helmIntegration: HelmIntegration | null = null;
-  /** Parent session id when this session was dispatched via Helm's spawn_session. */
-  readonly parentSessionId: string | null;
   /** Active codex session-id watcher, so we can cancel on removal. */
   codexDetectCancel: (() => void) | null = null;
   /** Passive lifecycle metadata from Codex hooks. */
@@ -322,8 +202,6 @@ export class Session {
     cliTool?: CliToolId;
     customCliBinary?: string;
     worktreeOf?: string | null;
-    helmEnabled?: boolean;
-    parentSessionId?: string | null;
   } = {}) {
     this.id = id;
     this.label = label;
@@ -331,10 +209,8 @@ export class Session {
     this.environmentId = options.environmentId || null;
     this.cliTool = options.cliTool || 'claude';
     this.customCliBinary = options.customCliBinary;
-    this.helmEnabled = !!options.helmEnabled;
     this.createdAt = new Date().toISOString();
     this.worktreeOf = options.worktreeOf || null;
-    this.parentSessionId = options.parentSessionId || null;
   }
 
   toInfo(): SessionInfo {
@@ -355,8 +231,6 @@ export class Session {
       resumed: this.resumed || undefined,
       activity: this.activity || undefined,
       worktreeOf: this.worktreeOf || undefined,
-      helmEnabled: this.helmEnabled || undefined,
-      parentSessionId: this.parentSessionId || undefined,
       notificationsMuted: this.notificationsMuted || undefined,
       launchProfileName: this.launchProfileName,
       launchSnapshotId: this.launchSnapshotId,
@@ -825,8 +699,6 @@ export class SessionManager {
       cliTool,
       customCliBinary: opts.customCliBinary,
       worktreeOf: opts.worktreeOf,
-      helmEnabled: opts.helmEnabled,
-      parentSessionId: opts.parentSessionId,
     });
     this.sessions.set(id, session);
     this.creatingSessions.add(session);
@@ -890,8 +762,6 @@ export class SessionManager {
       remoteUsageService.stop(id);
       statusDetector.markExited(id, exitCode);
       session.transport = null;
-      session.helmIntegration?.cleanup();
-      session.helmIntegration = null;
       callbacks.onExit(id, { exitCode, signal: exitInfo.signal });
 
       // Surface unexpected exits as a desktop notification. Clean exits
@@ -962,130 +832,6 @@ export class SessionManager {
       resolvedCliArgs = resolvedCliArgs.filter(f => !disabled.has(f));
     }
     if (cliTool === 'codex') session.codexLaunch = getCodexLaunchSettings(resolvedCliArgs);
-
-    // Wire the Helm MCP for this session if both the global Allow Helm setting
-    // AND the per-session flag are on. Only Claude Code understands --mcp-config
-    // today; silently skip for other CLIs so the session still launches.
-    const allowHelm = getDb().config?.allowHelm === 'true';
-    if (session.helmEnabled && allowHelm && cliTool === 'claude') {
-      try {
-        session.helmIntegration = await setupHelmForSession(id, {
-          spawn_session: async (params) => {
-            if (!helmChildCallbacks) {
-              throw new Error('Helm child callbacks not registered');
-            }
-            // Validate cliTool at the bridge boundary so unknown tools fail
-            // with a clear error before any session-manager / transport work
-            // happens. Default: inherit the parent Helm session's CLI tool.
-            const childCliTool = resolveHelmChildCliTool(params, cliTool);
-            const childOpts: CreateSessionOptions = {
-              workingDir: typeof params.workingDir === 'string' && params.workingDir
-                ? params.workingDir
-                : opts.workingDir,
-              label: typeof params.label === 'string' ? params.label : undefined,
-              environmentId: typeof params.environmentId === 'string' ? params.environmentId : undefined,
-              cliTool: childCliTool,
-              // When the child runs the 'custom' CLI, inherit the parent's
-              // custom binary so callers don't have to re-specify it (they
-              // can still override via a launch profile's env/flag bundle).
-              customCliBinary: childCliTool === 'custom' ? opts.customCliBinary : undefined,
-              initialPrompt: typeof params.initialPrompt === 'string' ? params.initialPrompt : undefined,
-              profileId: resolveHelmChildProfileId(params),
-              cliArgs: buildHelmChildCliArgs(params, childCliTool),
-              env: projectHelmChildEnvVars(params),
-              parentSessionId: id,
-            };
-            const child = await this.createSession(childOpts, helmChildCallbacks);
-            // User-initiated sessions arrive at the renderer as the return value
-            // of the session.create IPC. Helm children bypass that path, so push
-            // a creation event so the sidebar/termManager learns about them.
-            helmChildCallbacks.onCreated?.(child.id, child.toInfo());
-            return { sessionId: child.id, label: child.label };
-          },
-          create_coder_workspace: async (params) => {
-            const environmentId = typeof params.environmentId === 'string' ? params.environmentId : '';
-            const templateName = typeof params.templateName === 'string' ? params.templateName : '';
-            const workspaceName = typeof params.workspaceName === 'string' ? params.workspaceName : '';
-            if (!environmentId || !templateName || !workspaceName) {
-              throw new Error('create_coder_workspace requires environmentId, templateName, and workspaceName');
-            }
-            const parameters = params.parameters && typeof params.parameters === 'object' && !Array.isArray(params.parameters)
-              ? Object.fromEntries(
-                  Object.entries(params.parameters as Record<string, unknown>)
-                    .filter(([, v]) => typeof v === 'string')
-                    .map(([k, v]) => [k, v as string]),
-                )
-              : undefined;
-            const ws = await createCoderWorkspace({ environmentId, templateName, workspaceName, parameters });
-            return { workspaceName: ws.name, owner: ws.owner, status: ws.status };
-          },
-          list_coder_workspaces: async (params) => {
-            const environmentId = typeof params.environmentId === 'string' ? params.environmentId : '';
-            if (!environmentId) throw new Error('list_coder_workspaces requires environmentId');
-            return listCoderWorkspaces(environmentId);
-          },
-          list_coder_templates: async (params) => {
-            const environmentId = typeof params.environmentId === 'string' ? params.environmentId : '';
-            if (!environmentId) throw new Error('list_coder_templates requires environmentId');
-            return listCoderTemplates(environmentId);
-          },
-          get_coder_template_params: async (params) => {
-            const environmentId = typeof params.environmentId === 'string' ? params.environmentId : '';
-            const templateVersionId = typeof params.templateVersionId === 'string' ? params.templateVersionId : '';
-            if (!environmentId || !templateVersionId) {
-              throw new Error('get_coder_template_params requires environmentId and templateVersionId');
-            }
-            return getCoderTemplateParams(environmentId, templateVersionId);
-          },
-          list_environments: async () => {
-            // Project to a minimal, safe shape — deliberately omit config,
-            // env_vars, and auth_mode so the bridge doesn't leak binary paths
-            // or env-var values (which may include secrets) to the MCP child.
-            return listEnvironments().map(e => ({ id: e.id, name: e.name, type: e.type }));
-          },
-          list_profiles: async () => {
-            // Return id, name, isDefault, and the KEYS of env vars the profile
-            // would apply — never the values, which may be API keys or vault
-            // references. Keys are enough for a leader to reason about whether
-            // a profile is the right one without ever seeing secrets.
-            return listProfiles().map(p => {
-              let envVarKeys: string[] = [];
-              try { envVarKeys = Object.keys(JSON.parse(p.env_vars) as Record<string, string>); } catch { /* leave empty */ }
-              return { id: p.id, name: p.name, isDefault: p.is_default, envVarKeys };
-            });
-          },
-          get_session_status: async (params) => {
-            const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
-            if (!sessionId) throw new Error('get_session_status requires sessionId');
-            const s = this.getSession(sessionId);
-            if (!s || s.parentSessionId !== id) throw new Error(`Session not found: ${sessionId}`);
-            return s.toInfo();
-          },
-          kill_session: async (params) => {
-            const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
-            if (!sessionId) throw new Error('kill_session requires sessionId');
-            const s = this.getSession(sessionId);
-            if (!s || s.parentSessionId !== id) throw new Error(`Session not found: ${sessionId}`);
-            if (params.graceful === false) {
-              // Explicit non-graceful request → bypass the grace period
-              this.forceKill(sessionId);
-            } else {
-              await this.stopSession(sessionId);
-            }
-            return { sessionId, terminated: true };
-          },
-        });
-        assertCurrent();
-        // Use =-form so the local transport's whitespace tokenizer can't split
-        // the path if it contains spaces (e.g. a Windows profile with a space).
-        resolvedCliArgs.push(`--mcp-config=${session.helmIntegration.mcpConfigPath}`);
-        log.info('Helm MCP wired for session', { id });
-      } catch (err) {
-        assertCurrent();
-        log.warn('Helm setup failed, launching without Helm', { id, error: err instanceof Error ? err.message : String(err) });
-        session.helmIntegration = null;
-      }
-    }
 
     // Resolve which CLI tool binary to launch. For 'custom', the binary
     // name comes from the session creation options.
@@ -1168,7 +914,6 @@ export class SessionManager {
         claudeSessionId: cliTool === 'claude' ? toolSessionId : undefined,
         resumeClaudeSessionId: cliTool === 'claude' ? resumeId : undefined,
         cloneUrl: opts.cloneUrl,
-        initialPrompt: opts.initialPrompt,
       });
       // A pending start can allocate resources after teardown already disposed
       // the transport. Its captured instance must be cleaned again on settling.
@@ -1298,12 +1043,7 @@ export class SessionManager {
   }
 
   private cleanupSessionResources(session: Session, transport = session.transport): void {
-    const helm = session.helmIntegration;
-    session.helmIntegration = null;
     if (session.transport === transport) session.transport = null;
-    try { helm?.cleanup(); } catch (err) {
-      log.warn('Helm cleanup failed', { id: session.id, error: err instanceof Error ? err.message : String(err) });
-    }
     try { transport?.dispose(); } catch (err) {
       log.warn('Transport cleanup failed', { id: session.id, error: err instanceof Error ? err.message : String(err) });
     }
@@ -1333,19 +1073,6 @@ export class SessionManager {
     if (session) {
       session.label = label;
     }
-  }
-
-  /**
-   * Flip the Helm flag on a live session. Takes effect on next session spawn
-   * (the MCP config is only wired when the CLI binary is launched), so the
-   * caller is expected to surface a "restart session to apply" hint.
-   */
-  setHelmEnabled(id: string, enabled: boolean): void {
-    const session = this.sessions.get(id);
-    if (!session) return;
-    if (session.helmEnabled === enabled) return;
-    session.helmEnabled = enabled;
-    this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
   }
 
   removeSession(id: string): void {
@@ -1456,8 +1183,8 @@ export class SessionManager {
 
   /**
    * Internal forced termination. Destroys the transport, marks the session
-   * exited, and cleans up the stopping state. Callers: auto-escalation from
-   * stopSession and the Helm kill_session tool.
+   * exited, and cleans up the stopping state. Caller: auto-escalation from
+   * stopSession.
    */
   forceKill(id: string): void {
     this.stoppingIds.delete(id);
@@ -1476,13 +1203,10 @@ export class SessionManager {
       if (!session.transport) return;
       // Otherwise the transport's onExit will early-return when it eventually
       // fires (transport already nulled below), so its cleanup must happen
-      // here: without it a force-kill leaks the Helm integration and the
-      // renderer never receives the exit event. No desktop notification on
+      // here: without it the renderer never receives the exit event. No desktop notification on
       // purpose — a force-kill is user-initiated, not an unexpected exit.
       session.transport = null;
       statusDetector.markExited(id, 1);
-      session.helmIntegration?.cleanup();
-      session.helmIntegration = null;
       this.callbacksMap.get(id)?.onExit(id, { exitCode: 1 });
     }
   }

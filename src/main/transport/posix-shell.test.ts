@@ -84,8 +84,8 @@ describe.skipIf(process.platform === 'win32')('buildRemoteCliCommand in a real s
     expect(launchArgs({ resumeToolSessionId: ID, env: { HOME: emptyHome } })).toEqual(['--session-id', ID]);
   });
 
-  it('keeps user flags before and the initial prompt after the resume pair', () => {
-    expect(launchArgs({ resumeToolSessionId: ID, cliArgs: ['--model sonnet'], initialPrompt: "it's $HOME" }))
-      .toEqual(['--model', 'sonnet', '--session-id', ID, "it's $HOME"]);
+  it('keeps user flags before the resume pair', () => {
+    expect(launchArgs({ resumeToolSessionId: ID, cliArgs: ['--model sonnet'] }))
+      .toEqual(['--model', 'sonnet', '--session-id', ID]);
   });
 });

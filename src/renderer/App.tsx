@@ -152,7 +152,6 @@ export function App() {
   const [officeOpen, setOfficeOpen] = useState(false);
   const [showResumeBadge, setShowResumeBadge] = useState(false);
   const [enableResumePicker, setEnableResumePicker] = useState(true);
-  const [allowHelm, setAllowHelm] = useState(false);
   // The title bar's Layout control is the only place this changes. 1 means a single pane.
   const [maxPanes, setMaxPanes] = useState(1);
   const enablePaneSplitting = maxPanes > 1;
@@ -420,21 +419,19 @@ export function App() {
       window.electronAPI.config.get?.('enablePaneSplitting')?.catch(() => null),
       window.electronAPI.config.get?.('maxPanes')?.catch(() => null),
       window.electronAPI.config.get?.('hideTerminalCursor')?.catch(() => null),
-      window.electronAPI.config.get?.('allowHelm')?.catch(() => null),
       window.electronAPI.config.get?.('terminalFontSize')?.catch(() => null),
       window.electronAPI.config.get?.('terminalFontFamily')?.catch(() => null),
       window.electronAPI.config.get?.('uiFontFamily')?.catch(() => null),
       window.electronAPI.config.get?.('terminalCursorStyle')?.catch(() => null),
       window.electronAPI.config.get?.('terminalCursorBlink')?.catch(() => null),
       window.electronAPI.config.get?.('terminalScrollback')?.catch(() => null),
-    ]).then(([badge, picker, splitting, maxPaneValue, hideCursor, helm, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback]) => {
+    ]).then(([badge, picker, splitting, maxPaneValue, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback]) => {
       if (cancelled) return;
       setShowResumeBadge(badge === 'true');
       setEnableResumePicker(picker !== 'false');
       setMaxPanes(savedPaneLimit(splitting, maxPaneValue));
       const shouldHideCursor = hideCursor !== 'false';
       setHideTerminalCursor(shouldHideCursor);
-      setAllowHelm(helm === 'true');
       const parsedFontSize = fontSize ? parseInt(fontSize, 10) : NaN;
       if (Number.isFinite(parsedFontSize) && parsedFontSize >= 8 && parsedFontSize <= 32) {
         setDefaultTerminalFontSize(parsedFontSize);
@@ -658,8 +655,6 @@ export function App() {
                 ? saved.claudeSessionId || saved.toolSessionId
                 : undefined,
               worktreeOf: saved.worktreeOf,
-              helmEnabled: saved.helmEnabled,
-              parentSessionId: saved.parentSessionId,
               launchSnapshotId: saved.launchSnapshotId,
             });
             if (!mounted) return;
@@ -833,14 +828,7 @@ export function App() {
     const removeUpdated = window.electronAPI.session.onUpdated((sid, info) => {
       setSessions(prev => prev.map(s => s.id === sid ? { ...s, ...info } : s));
     });
-    // Helm-dispatched children are created in the main process without going
-    // through our session.create IPC; this event tells us about them so they
-    // appear in the sidebar + get a live xterm instance bound to their PTY.
-    const removeCreated = window.electronAPI.session.onCreated((sid, info) => {
-      termManager.getOrCreate(sid);
-      setSessions(prev => prev.some(s => s.id === sid) ? prev : [...prev, info]);
-    });
-    return () => { removeData(); removeState(); removeExit(); removeUpdated(); removeCreated(); };
+    return () => { removeData(); removeState(); removeExit(); removeUpdated(); };
   }, [termManager, notify]);
 
   /**
@@ -1115,15 +1103,6 @@ export function App() {
       }
     }
   }, [sessions, termManager, layoutDispatch, confirmDialog, notify, notifyError, markExpectedSessionExit, clearPendingAckDrop, restoreSnapshots]);
-
-  const handleToggleHelm = useCallback(async (id: string, enabled: boolean) => {
-    try {
-      await window.electronAPI.session.setHelmEnabled(id, enabled);
-      setSessions(prev => prev.map(s => s.id === id ? { ...s, helmEnabled: enabled } : s));
-    } catch (err) {
-      notifyError('Failed to update Helm setting', err);
-    }
-  }, [notifyError]);
 
   /**
    * Per-session opt-out for desktop notifications. Optimistic update on the
@@ -2132,8 +2111,6 @@ export function App() {
                         onCliMaintenance={sessionId => setMaintenanceTarget({ sessionId })}
                         canResumePrevious={canResumePrevious}
                         showResumeBadge={showResumeBadge}
-                        allowHelm={allowHelm}
-                        onToggleHelm={handleToggleHelm}
                         onToggleNotificationsMuted={handleToggleNotificationsMuted}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}

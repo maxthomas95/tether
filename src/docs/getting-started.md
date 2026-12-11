@@ -4,7 +4,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, GitHub Copil
 
 ## First Launch
 
-Download the stable Windows installer or portable zip from [GitHub Releases](https://github.com/maxthomas95/tether/releases/latest). Extract a portable build before running `Tether.exe`. Builds are currently unsigned. Install and sign in to your chosen CLI separately; Tether includes its desktop runtime. Optional local hooks, Helm, and automatic J.O.B.S. launch also need standalone Node.js on PATH.
+Download the stable Windows installer or portable zip from [GitHub Releases](https://github.com/maxthomas95/tether/releases/latest). Extract a portable build before running `Tether.exe`. Builds are currently unsigned. Install and sign in to your chosen CLI separately; Tether includes its desktop runtime. Optional local hooks and automatic J.O.B.S. launch also need standalone Node.js on PATH.
 
 The Setup Wizard runs on first launch and walks you through:
 
@@ -67,7 +67,7 @@ Each session row shows:
 - A **🔕 badge** when notifications are muted for that session
 - A **↻ badge** when the session was resumed from a previous conversation (optional — see [Settings](settings.md#session-restore))
 
-Drag sessions to reorder them inside a group. Right-click a group header for **bulk actions** (Stop all, Restart all, Clear all). Right-click a session for per-session actions (Stop, Duplicate, Remove, Mute/Unmute notifications, Helm enable). Collapse groups with the chevron. Resize the sidebar by dragging its edge (180 to 400 px; the width you choose is remembered) or hide it with **Ctrl+B**.
+Drag sessions to reorder them inside a group. Right-click a group header for **bulk actions** (Stop all, Restart all, Clear all). Right-click a session for per-session actions (Stop, Duplicate, Remove, Mute/Unmute notifications). Collapse groups with the chevron. Resize the sidebar by dragging its edge (180 to 400 px; the width you choose is remembered) or hide it with **Ctrl+B**.
 
 Along the bottom of the sidebar, from top to bottom:
 
@@ -122,6 +122,5 @@ Tether can post OS notifications or generic outbound webhooks when a session goe
 - [Git Providers](git-providers.md) — GitHub / Azure DevOps / Gitea cloning and remote-create
 - [Vault](vault.md) — HashiCorp Vault for secrets
 - [Usage & Quota](usage-quota.md) — cost tracking, history, subscription quota
-- [Helm](helm.md) — opt-in MCP dispatcher (experimental)
 - [Keyboard Shortcuts](keyboard-shortcuts.md) — full shortcut reference (now user-remappable)
 - [Settings](settings.md) — themes, env vars, CLI flags, keybindings, integrations

@@ -116,9 +116,8 @@ if (path.basename(appDir).includes('-win32-')) {
 }
 
 // Forge copies extraResources to their basename under resources/ (e.g.
-// mcp-servers/tether-helm -> resources/tether-helm).
+// cli-tools/tether-cli-hook -> resources/tether-cli-hook).
 for (const resource of [
-  'tether-helm/dist/index.js',
   'tether-cli-hook',
 ]) {
   const resourcePath = path.join(resourcesDir, ...resource.split('/'));

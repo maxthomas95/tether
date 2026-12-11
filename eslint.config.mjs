@@ -42,7 +42,6 @@ export default tseslint.config(
     ignores: [
       '.vite/**',
       'dist/**',
-      'mcp-servers/**',
       'node_modules/**',
       'out/**',
       'releases/**',

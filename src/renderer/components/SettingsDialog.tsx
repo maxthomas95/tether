@@ -170,7 +170,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
   const [showResumeBadge, setShowResumeBadge] = useState(false);
   const [showSubagents, setShowSubagents] = useState(true);
   const [enableResumePicker, setEnableResumePicker] = useState(true);
-  const [allowHelm, setAllowHelm] = useState(false);
   const [cliHooksEnabled, setCliHooksEnabled] = useState(false);
   const [codexLifecycleHooksEnabled, setCodexLifecycleHooksEnabled] = useState(false);
   const [updateCheckEnabled, setUpdateCheckEnabled] = useState(true);
@@ -276,7 +275,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       window.electronAPI.config.get?.('usageBudget.dailyUsd')?.catch(() => null),
       window.electronAPI.config.get?.('usageBudget.weeklyUsd')?.catch(() => null),
       window.electronAPI.config.get?.('hideTerminalCursor')?.catch(() => null),
-      window.electronAPI.config.get?.('allowHelm')?.catch(() => null),
       window.electronAPI.config.get?.('terminalFontSize')?.catch(() => null),
       window.electronAPI.config.get?.('terminalFontFamily')?.catch(() => null),
       window.electronAPI.config.get?.('uiFontFamily')?.catch(() => null),
@@ -288,7 +286,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       window.electronAPI.config.get?.('updateChannel')?.catch(() => null),
       window.electronAPI.config.get('uiDensity').catch(() => null),
       window.electronAPI.config.get?.('showSubagentsInSidebar')?.catch(() => null),
-    ]).then(([vars, restore, perToolFlags, cliToolSetting, customCliBinarySetting, resumeChats, badge, picker, updateCheck, confirmQuit, quota, codexQuotaWarning, usageStrip, globalUsage, cliBreakdown, dailyBudget, weeklyBudget, hideCursor, helm, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback, cliHooks, codexLifecycleHooks, updateCh, densityValue, subagentsSetting]) => {
+    ]).then(([vars, restore, perToolFlags, cliToolSetting, customCliBinarySetting, resumeChats, badge, picker, updateCheck, confirmQuit, quota, codexQuotaWarning, usageStrip, globalUsage, cliBreakdown, dailyBudget, weeklyBudget, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback, cliHooks, codexLifecycleHooks, updateCh, densityValue, subagentsSetting]) => {
       if (cancelled) return;
       setEnvVars(vars || {});
       setRestoreOnLaunch(restore !== 'false');
@@ -310,7 +308,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       setDailyBudgetUsd(dailyBudget ?? '');
       setWeeklyBudgetUsd(weeklyBudget ?? '');
       setHideTerminalCursor(hideCursor !== 'false');
-      setAllowHelm(helm === 'true');
       const savedFontSize = parseTerminalFontSize(fontSize);
       if (savedFontSize !== null) setTerminalFontSize(savedFontSize);
       setTerminalFontFamily(trimmedSetting(fontFamily));
@@ -406,7 +403,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       await window.electronAPI.config.set?.('hideTerminalCursor', hideTerminalCursor ? 'true' : 'false');
       await window.electronAPI.config.set?.('terminalCursorStyle', terminalCursorStyle);
       await window.electronAPI.config.set?.('terminalCursorBlink', terminalCursorBlink ? 'true' : 'false');
-      await window.electronAPI.config.set?.('allowHelm', allowHelm ? 'true' : 'false');
       // Write the literal string the read-side compares against. Default-off,
       // opt-in semantics live on the read side: only the exact string 'true'
       // enables CLI hooks. Missing key / any other value counts as disabled.
@@ -433,7 +429,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     } finally {
       setSaving(false);
     }
-  }, [saving, loaded, currentTheme, uiDensity, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, allowHelm, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, jobsSettings, jobsDirty, jobsTesting, onClose]);
+  }, [saving, loaded, currentTheme, uiDensity, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, jobsSettings, jobsDirty, jobsTesting, onClose]);
 
   const handleJobsAction = async (action: 'save' | 'disable' | 'remove') => {
     if (jobsTesting || saving || (action === 'save' && !jobsSettings)) return;
@@ -612,7 +608,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     appearance: 'theme color dark light font interface density comfortable compact sidebar subagents',
     general: 'restore resume startup launch update quit close folder logs',
     terminal: 'terminal cursor font size scrollback blink',
-    sessions: 'profiles environment variables helm hooks advanced',
+    sessions: 'profiles environment variables hooks advanced',
     'cli-tools': 'claude codex opencode copilot cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
     notifications: 'notifications alerts sound waiting idle webhook',
     shortcuts: 'shortcuts keyboard keybindings remap',
@@ -1225,23 +1221,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           </div>
           <details className="settings-advanced">
             <summary>Advanced session options</summary>
-          <div className="form-group">
-            <label className="form-radio-label">
-              <input
-                type="checkbox"
-                checked={allowHelm}
-                onChange={e => setAllowHelm(e.target.checked)}
-              />
-              <span>Allow Helm</span>
-              <span className="settings-tag settings-tag--experimental">Experimental</span>
-            </label>
-            <p className="form-hint">
-              Unlocks the per-session &ldquo;Enable Helm&rdquo; toggle, which lets a designated
-              Claude session dispatch pre-briefed child sessions via the <code>tether-helm</code> MCP.
-              Leave off unless you&rsquo;re specifically using this — it changes Tether&rsquo;s surface area.
-            </p>
-          </div>
-
           <div className="form-group">
             <label className="form-radio-label">
               <input

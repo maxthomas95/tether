@@ -227,13 +227,12 @@ describe('SSHTransport', () => {
     await expect(start).rejects.toThrow(/Host key changed/);
   });
 
-  it('builds the launch command with cd + env + binary + initialPrompt', async () => {
+  it('builds the launch command with cd + env + binary + args', async () => {
     const t = new SSHTransport(baseConfig());
     const { stream } = await startConnected(t, baseOptions({
       workingDir: '/srv/app',
       env: { FOO: 'bar' },
-      cliArgs: ['--model', 'sonnet'],
-      initialPrompt: "what's up",
+      cliArgs: ['--model', 'sonnet', "--note=what's up"],
       binaryName: 'claude',
     }));
 
@@ -242,7 +241,7 @@ describe('SSHTransport', () => {
     expect(writes).toContain("cd '/srv/app'");
     expect(writes).toContain("env 'FOO=bar'");
     expect(writes).toContain(`'claude' '--model' 'sonnet'`);
-    expect(writes).toContain(`'what'\\''s up'`);
+    expect(writes).toContain(`'--note=what'\\''s up'`);
   });
 
   it('preserves leading tilde expansion in the remote working directory', async () => {
@@ -274,8 +273,7 @@ describe('SSHTransport', () => {
         FOO: 'bar; $(touch x)',
         QUOTE: "it's ok",
       },
-      cliArgs: ['--flag', 'value;rm'],
-      initialPrompt: 'review $(whoami)',
+      cliArgs: ['--flag', 'value;rm', '--note=review $(whoami)'],
       binaryName: 'custom cli',
     }));
 
@@ -283,7 +281,7 @@ describe('SSHTransport', () => {
     expect(writes).toContain(`cd '/srv/app dir; rm -rf /'`);
     expect(writes).toContain(`'FOO=bar; $(touch x)'`);
     expect(writes).toContain(`'QUOTE=it'\\''s ok'`);
-    expect(writes).toContain(`'custom cli' '--flag' 'value;rm' 'review $(whoami)'`);
+    expect(writes).toContain(`'custom cli' '--flag' 'value;rm' '--note=review $(whoami)'`);
   });
 
   it('injects IS_SANDBOX=1 when a root login runs Claude with --dangerously-skip-permissions', async () => {

@@ -46,12 +46,6 @@ export class LocalTransport implements SessionTransport {
     // gets this for free via shell-join; we replicate it here for parity.
     const tokenizedArgs = options.command ? [...options.command.args] : tokenizeCliArgEntries(cliArgs);
 
-    // Append the initial prompt (if any) as a single un-tokenized positional arg
-    // so multi-word briefs reach the CLI as one argv entry rather than N.
-    if (!options.command && options.initialPrompt) {
-      tokenizedArgs.push(options.initialPrompt);
-    }
-
     // Spawn native binaries directly so every value stays a distinct argv entry.
     // Windows uses cmd.exe only for batch shims or commands that PATH/PATHEXT
     // resolution cannot identify, where the shell boundary is unavoidable.

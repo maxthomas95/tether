@@ -139,15 +139,6 @@ vi.mock('../opencode/session-watcher', () => ({
   releaseOpencodeSessionClaim: vi.fn(),
 }));
 
-const helmHarness = vi.hoisted(() => ({
-  capturedHandlers: null as Record<string, (params: Record<string, unknown>) => Promise<unknown>> | null,
-  setup: vi.fn(),
-}));
-
-vi.mock('../helm/integration', () => ({
-  setupHelmForSession: helmHarness.setup,
-}));
-
 vi.mock('../usage/usage-service', () => ({
   usageService: {
     trackSession: vi.fn(),
@@ -158,14 +149,7 @@ vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: v
 vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));
 
-vi.mock('../coder/workspace-service', () => ({
-  createCoderWorkspace: vi.fn(),
-  listCoderWorkspaces: vi.fn(),
-  listCoderTemplates: vi.fn(),
-  getCoderTemplateParams: vi.fn(),
-}));
-
-import { SessionManager, findVaultRefInSession, setHelmChildCallbacks } from './session-manager';
+import { SessionManager, findVaultRefInSession } from './session-manager';
 import { detectNewCodexSession } from '../codex/session-watcher';
 import { detectNewCopilotSession } from '../copilot/session-watcher';
 import { detectNewOpencodeSession } from '../opencode/session-watcher';
@@ -219,12 +203,6 @@ describe('SessionManager', () => {
     safeStorageState.available = true;
     safeStorageState.decryptFails = false;
     profileState.profiles = [];
-    helmHarness.capturedHandlers = null;
-    helmHarness.setup.mockReset();
-    helmHarness.setup.mockImplementation(async (_id: string, handlers: Record<string, (params: Record<string, unknown>) => Promise<unknown>>) => {
-      helmHarness.capturedHandlers = handlers;
-      return { mcpConfigPath: 'C:\\fake\\helm.json', cleanup: vi.fn() };
-    });
     manager = new SessionManager();
   });
 
@@ -365,25 +343,6 @@ describe('SessionManager', () => {
       expectNoCreationEffects(created);
     });
 
-    it('cleans late Helm setup once and does not swallow cancellation when cleanup throws', async () => {
-      dbState.config.allowHelm = 'true';
-      const gate = deferred<{ mcpConfigPath: string; cleanup: () => void }>();
-      helmHarness.setup.mockReturnValueOnce(gate.promise);
-      const created = vi.fn();
-      manager.addLifecycleObserver({ onCreated: created });
-      const creation = manager.createSession({ workingDir: '/work', cliTool: 'claude', helmEnabled: true }, callbacks());
-      await vi.waitFor(() => expect(helmHarness.setup).toHaveBeenCalledOnce());
-      manager.dispose();
-      const cleanup = vi.fn(() => { throw new Error('Helm cleanup failed'); });
-      gate.resolve({ mcpConfigPath: '/helm/config.json', cleanup });
-      await expect(creation).rejects.toThrow('Session creation was canceled');
-      expect(cleanup).toHaveBeenCalledOnce();
-      const transport = transportHarness.state.instances[0];
-      expect(transport.dispose).toHaveBeenCalledOnce();
-      expect(transport.start).not.toHaveBeenCalled();
-      expectNoCreationEffects(created);
-    });
-
     it('cancels local OpenCode history setup before transport startup', async () => {
       const gate = deferred<boolean>();
       vi.mocked(opencodeTranscriptExists).mockReturnValueOnce(gate.promise);
@@ -399,16 +358,12 @@ describe('SessionManager', () => {
       expectNoCreationEffects(created);
     });
 
-    it('cleans an established transport and Helm once across repeated shutdown', async () => {
-      dbState.config.allowHelm = 'true';
-      const cleanup = vi.fn();
-      helmHarness.setup.mockResolvedValueOnce({ mcpConfigPath: '/helm/config.json', cleanup });
-      const session = await manager.createSession({ workingDir: '/work', cliTool: 'claude', helmEnabled: true }, callbacks());
+    it('cleans an established transport once across repeated shutdown', async () => {
+      const session = await manager.createSession({ workingDir: '/work', cliTool: 'claude' }, callbacks());
       const transport = transportHarness.state.instances[0];
       manager.dispose();
       manager.dispose();
       expect(transport.dispose).toHaveBeenCalledOnce();
-      expect(cleanup).toHaveBeenCalledOnce();
       expect(session.transport).toBeNull();
       expect(manager.listSessions()).toEqual([]);
     });
@@ -595,12 +550,11 @@ describe('SessionManager', () => {
     expect(dbState.saveCount).toBe(0);
   });
 
-  it('does not replay cloneUrl or initialPrompt from a saved launch snapshot', async () => {
+  it('does not replay cloneUrl from a saved launch snapshot', async () => {
     const original = await manager.createSession({
       workingDir: 'C:/projects/original',
       env: { TOKEN: 'secret' },
       cloneUrl: 'https://example.test/repo.git',
-      initialPrompt: 'one shot',
     }, callbacks());
     const restored = await manager.createSession({
       workingDir: 'C:/projects/restored',
@@ -610,7 +564,6 @@ describe('SessionManager', () => {
     expect(restored.toInfo().launchSnapshotId).toBe(original.toInfo().launchSnapshotId);
     expect(start.env.TOKEN).toBe('secret');
     expect(start.cloneUrl).toBeUndefined();
-    expect(start.initialPrompt).toBeUndefined();
   });
 
   it('Vault preflight sees refs inside rehydrated launch snapshots', async () => {
@@ -779,95 +732,6 @@ describe('SessionManager', () => {
       resumeClaudeSessionId: nativeId }, callbacks());
     expect(transportHarness.state.instances[0].start.mock.calls[0][0].resumeToolSessionId).toBe(nativeId);
     expect(session.toInfo()).toMatchObject({ claudeSessionId: nativeId, toolSessionId: nativeId, resumed: true });
-  });
-
-  describe('spawn_session helm handler — cliTool', () => {
-    async function spawnHelmParent(): Promise<Record<string, (params: Record<string, unknown>) => Promise<unknown>>> {
-      dbState.config.allowHelm = 'true';
-      // Register a child-callbacks shim — the spawn_session handler refuses to
-      // run children otherwise.
-      setHelmChildCallbacks({
-        onData: vi.fn(),
-        onStateChange: vi.fn(),
-        onExit: vi.fn(),
-      });
-      const cb = callbacks();
-      await manager.createSession({
-        workingDir: 'C:\\repo\\helm-parent',
-        cliTool: 'claude',
-        helmEnabled: true,
-      }, cb);
-      if (!helmHarness.capturedHandlers) {
-        throw new Error('Helm setup was not invoked — fixture is wrong');
-      }
-      return helmHarness.capturedHandlers;
-    }
-
-    it('rejects an unknown cliTool with a clear error', async () => {
-      const handlers = await spawnHelmParent();
-      await expect(
-        handlers.spawn_session({
-          environmentId: 'env-1',
-          label: 'child',
-          initialPrompt: 'hi',
-          cliTool: 'gpt-cli', // not in the registry
-        }),
-      ).rejects.toThrow(/unknown cliTool "gpt-cli"/);
-      // Validation must happen BEFORE any session is created.
-      expect(manager.listSessions()).toHaveLength(1); // only the parent
-    });
-
-    it('rejects a non-string cliTool', async () => {
-      const handlers = await spawnHelmParent();
-      await expect(
-        handlers.spawn_session({
-          environmentId: 'env-1',
-          label: 'child',
-          initialPrompt: 'hi',
-          cliTool: 42,
-        }),
-      ).rejects.toThrow(/cliTool must be a string/);
-    });
-
-    it('accepts a valid cliTool and dispatches the child on that CLI', async () => {
-      const handlers = await spawnHelmParent();
-      const result = await handlers.spawn_session({
-        environmentId: 'env-1',
-        label: 'child',
-        initialPrompt: 'hi',
-        cliTool: 'codex',
-      }) as { sessionId: string };
-      const child = manager.getSession(result.sessionId);
-      expect(child?.cliTool).toBe('codex');
-    });
-
-    it('inherits the parent cliTool when omitted', async () => {
-      const handlers = await spawnHelmParent();
-      const result = await handlers.spawn_session({
-        environmentId: 'env-1',
-        label: 'child',
-        initialPrompt: 'hi',
-        // no cliTool → inherit parent ('claude')
-      }) as { sessionId: string };
-      const child = manager.getSession(result.sessionId);
-      expect(child?.cliTool).toBe('claude');
-    });
-
-    it('limits session status and termination to its own children', async () => {
-      const handlers = await spawnHelmParent();
-      const child = await handlers.spawn_session({ label: 'child' }) as { sessionId: string };
-      const unrelated = await manager.createSession({
-        workingDir: 'C:\\repo\\unrelated',
-        cliTool: 'claude',
-      }, callbacks());
-
-      await expect(handlers.get_session_status({ sessionId: child.sessionId })).resolves.toMatchObject({ id: child.sessionId });
-      await expect(handlers.get_session_status({ sessionId: unrelated.id }))
-        .rejects.toThrow(`Session not found: ${unrelated.id}`);
-      await expect(handlers.kill_session({ sessionId: unrelated.id }))
-        .rejects.toThrow(`Session not found: ${unrelated.id}`);
-      await expect(handlers.kill_session({ sessionId: child.sessionId })).resolves.toEqual({ sessionId: child.sessionId, terminated: true });
-    });
   });
 
   it('cleans up a session when transport.start rejects', async () => {
@@ -1468,46 +1332,37 @@ describe('SessionManager', () => {
   });
 
   describe('forceKill', () => {
-    async function createHelmSession(cb: ReturnType<typeof callbacks>) {
-      dbState.config.allowHelm = 'true';
-      const helmCleanup = vi.fn();
-      helmHarness.setup.mockImplementation(async () => ({
-        mcpConfigPath: 'C:\\fake\\helm.json',
-        cleanup: helmCleanup,
-      }));
+    async function createRunningSession(cb: ReturnType<typeof callbacks>) {
       await manager.createSession({
         workingDir: 'C:\\repo\\victim',
         cliTool: 'claude',
-        helmEnabled: true,
       }, cb);
-      return { id: manager.listSessions()[0].id, helmCleanup };
+      return { id: manager.listSessions()[0].id };
     }
 
     it('runs exit cleanup itself when the transport exits asynchronously', async () => {
       const cb = callbacks();
-      const { id, helmCleanup } = await createHelmSession(cb);
+      const { id } = await createRunningSession(cb);
       const transport = transportHarness.state.instances[0];
 
       manager.forceKill(id);
 
       expect(transport.kill).toHaveBeenCalled();
-      expect(helmCleanup).toHaveBeenCalledTimes(1);
       expect(cb.onExit).toHaveBeenCalledTimes(1);
       expect(cb.onExit).toHaveBeenCalledWith(id, { exitCode: 1 });
 
       // The PTY's real exit lands later: the transport's onExit handler fires
       // after forceKill already nulled the transport. It must not double-fire
-      // the exit event or the helm cleanup.
+      // the exit event.
       const exitHandler = transport.onExit.mock.calls[0][0] as (info: TransportExitInfo) => void;
       exitHandler({ exitCode: 1 });
 
       expect(cb.onExit).toHaveBeenCalledTimes(1);
-      expect(helmCleanup).toHaveBeenCalledTimes(1);
     });
 
     it('defers to the exit handler when kill() fires onExit synchronously', async () => {
       const cb = callbacks();
-      const { id, helmCleanup } = await createHelmSession(cb);
+      const { id } = await createRunningSession(cb);
       const transport = transportHarness.state.instances[0];
       const exitHandler = transport.onExit.mock.calls[0][0] as (info: TransportExitInfo) => void;
       transport.kill.mockImplementation(() => exitHandler({ exitCode: 0 }));
@@ -1518,7 +1373,6 @@ describe('SessionManager', () => {
       // repeat it with its own exitCode.
       expect(cb.onExit).toHaveBeenCalledTimes(1);
       expect(cb.onExit).toHaveBeenCalledWith(id, { exitCode: 0, signal: undefined });
-      expect(helmCleanup).toHaveBeenCalledTimes(1);
     });
   });
 });

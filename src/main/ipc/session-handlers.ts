@@ -9,7 +9,7 @@ import type {
   CliToolId,
   WaitingReason,
 } from '../../shared/types';
-import { sessionManager, findVaultRefInSession, setHelmChildCallbacks } from '../session/session-manager';
+import { sessionManager, findVaultRefInSession } from '../session/session-manager';
 import { usageService } from '../usage/usage-service';
 import { getEnvironment } from '../db/environment-repo';
 import { getStatus as getVaultStatus } from '../vault/vault-auth';
@@ -23,8 +23,6 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
   const ipc = createTrustedIpc(ctx.mainWindow);
   const { send } = ctx;
 
-  // Single callback bundle, shared between direct IPC session creation and
-  // Helm-dispatched children. See `setHelmChildCallbacks` for the rationale.
   const sessionCallbacks = {
     onData(sessionId: string, data: string) {
       send(IPC.SESSION_DATA, sessionId, data);
@@ -34,9 +32,6 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
     },
     onUpdate(sessionId: string, info: SessionInfo) {
       send(IPC.SESSION_UPDATED, sessionId, info);
-    },
-    onCreated(sessionId: string, info: SessionInfo) {
-      send(IPC.SESSION_CREATED, sessionId, info);
     },
     onExit(sessionId: string, exitInfo: SessionExitInfo) {
       send(IPC.SESSION_EXITED, sessionId, exitInfo);
@@ -50,7 +45,6 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
       }
     },
   };
-  setHelmChildCallbacks(sessionCallbacks);
 
   ipc.handle(IPC.SESSION_CREATE, async (_event, opts: CreateSessionOptions) => {
     log.info('IPC session:create', { workingDir: opts.workingDir, environmentId: opts.environmentId });
@@ -93,10 +87,6 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
 
   ipc.handle(IPC.SESSION_RENAME, async (_event, sessionId: string, label: string) => {
     sessionManager.renameSession(sessionId, label);
-  });
-
-  ipc.handle(IPC.SESSION_SET_HELM_ENABLED, async (_event, sessionId: string, enabled: boolean) => {
-    sessionManager.setHelmEnabled(sessionId, enabled);
   });
 
   ipc.handle(IPC.SESSION_REMOVE, async (_event, sessionId: string) => {
@@ -173,8 +163,6 @@ function projectSavedSession(input: SavedSession): SavedSession {
     toolSessionId: input.toolSessionId,
     claudeSessionId: input.claudeSessionId,
     worktreeOf: input.worktreeOf,
-    helmEnabled: input.helmEnabled,
-    parentSessionId: input.parentSessionId,
     launchSnapshotId: input.launchSnapshotId,
     restorePending: input.restorePending === true ? true : undefined,
   };

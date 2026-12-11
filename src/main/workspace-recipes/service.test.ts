@@ -153,7 +153,6 @@ describe('workspace recipe service', () => {
         { ...valid, id: 'recipe-1', name: 'Duplicate Id' },
         { ...valid, id: 'bad-env', sessions: [{ ...valid.sessions[0], environmentId: 42 }] },
         { ...valid, id: 'bad-snapshot', sessions: [{ ...valid.sessions[0], launchSnapshotId: '' }] },
-        { ...valid, id: 'bad-helm', sessions: [{ ...valid.sessions[0], helmEnabled: 'yes' }] },
         { ...valid, id: 'bad-custom', sessions: [{ ...valid.sessions[0], cliTool: 'custom' }] },
         { ...valid, id: 'bad-canvas', layout: { mode: 'canvas', activeSessionIndex: 0, split: null,
           canvas: { panels: [{ sessionIndex: 0, x: 0, y: 0, width: 279, height: 300, z: 1 }], viewport: { x: 0, y: 0 }, focusedSessionIndex: 0 } } },
@@ -204,7 +203,6 @@ describe('workspace recipe service', () => {
       cliTool: 'codex',
       toolSessionId: 'native-drop',
       launchSnapshotId: 'snap-1',
-      parentSessionId: 'parent-drop',
       worktreeOf: 'worktree-drop',
     }) });
     const captured = captureWorkspaceRecipe({

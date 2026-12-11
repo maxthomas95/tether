@@ -10,7 +10,7 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 - **Remote work:** SSH/Coder conversation recovery, Claude/Codex usage collection, SSH status-hook opt-in, secure echo-off launch configuration, and remote Claude child-agent viewers.
 - **CLI integration:** shared per-tool settings, guided launch controls, native version/update terminals, Codex account/quota inspection, optional trusted local lifecycle hooks, and local `codex exec` child rows.
 - **Interface:** eleven themes, bundled fonts and previews, independent UI density, stable attention controls, optional GIF panel and Pip, and explicit J.O.B.S. connection/sharing controls.
-- **Reliability and security:** encrypted credential migration and launch snapshots, sandboxed preloads/Office view, authenticated hook/Helm bridges, hardened clipboard/link handling, packaged Windows ConPTY shutdown, and enforced CI/package/security checks.
+- **Reliability and security:** encrypted credential migration and launch snapshots, sandboxed preloads/Office view, authenticated hook bridges, hardened clipboard/link handling, packaged Windows ConPTY shutdown, and enforced CI/package/security checks.
 - **Documentation:** reconcile README, architecture, transport guidance, release/contributor docs, shipped help, and the public site's copy with the implemented release.
 
 ## Before Windows 1.0
@@ -20,7 +20,7 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 - Continue exercising fresh setup, upgrades from the previous stable, workspace restore, recipes, session duplication, Stop/restart, and clean shutdown in packaged builds.
 - Validate ordinary typing, multiline input, clipboard, search, resize, focus, and mixed-CLI broadcast across the supported terminal modes. Do not treat a focused shortcut test as complete input coverage.
 - Exercise live SSH/Coder recovery with present/missing history, concurrent conversations, sudo, unavailable remote Node, and connection loss. Automated fixtures do not establish every live-host behavior.
-- Retain experimental labels for split/Canvas layouts and lifecycle visibility until their limits are deliberately reviewed. Helm stays optional and outside the 1.0 critical path.
+- Retain experimental labels for split/Canvas layouts and lifecycle visibility until their limits are deliberately reviewed.
 
 ### Keep status and usage trustworthy
 
@@ -31,7 +31,7 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 
 ### Release and desktop quality
 
-- Resolve the temporary build-only `braces` mitigation before its **2026-11-04** expiry; keep [runtime/Helm audits strict](docs/DEPENDENCY_SECURITY.md).
+- Resolve the temporary build-only `braces` mitigation before its **2026-11-04** expiry; keep [runtime audits strict](docs/DEPENDENCY_SECURITY.md).
 - Preserve packaged ASAR/resource verification, native PTY startup/stop smoke, credential migration failure recovery, and the required exact-head CI/CodeQL checks. Review Sonar's actual gate, not just scan-job completion.
 - Make an explicit signing decision for Windows 1.0. Current Windows installer/portable releases are unsigned. See the [1.0 release checklist](docs/1.0_RELEASE_CHECKLIST.md).
 - Continue keyboard, focus, screen-reader, responsive-layout, light/dark-theme, and reduced-motion review. Keep shipped help and GitHub documentation aligned with visible controls.

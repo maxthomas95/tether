@@ -7,8 +7,8 @@ separate `SonarQube scan` job imports that report into the existing
 
 Run `npm run test:coverage` locally and open `coverage/index.html` to inspect
 coverage. The suite includes untested application TS/TSX files in its baseline;
-tests, test helpers, mocks, and declaration files are excluded. Build scripts and the
-Helm server are outside this coverage suite but remain statically analyzed.
+tests, test helpers, mocks, and declaration files are excluded. Build scripts are
+outside this coverage suite but remain statically analyzed.
 There is no local coverage threshold. Keep the coverage provider version aligned
 with Vitest when upgrading them.
 
@@ -148,8 +148,7 @@ References: [Sonar's JS/TS coverage setup](https://docs.sonarsource.com/sonarqub
 For a release, inspect both the scan job and the **SonarCloud Code Analysis**
 result on the exact release PR head. Scan completion means analysis was
 submitted; it does not mean the quality gate passed. Branch protection currently
-requires tests, CodeQL, root audit, Helm build/audit and Windows package
-verification; Sonar remains optional in that ruleset. The release process still
+requires tests, CodeQL, root audit and Windows package verification; Sonar remains optional in that ruleset. The release process still
 reviews its actual gate before publication. Fork and Dependabot PRs do not receive
 the scan token; merged main code is scanned. Recheck live GitHub rules rather
 than treating this description as a permanent required-check list.

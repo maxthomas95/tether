@@ -214,10 +214,6 @@ Right-click a repo-group header in the sidebar for bulk actions across every ses
 - **Restart all** — replace each session with a new one that uses its original params and resumes its known conversation. Sessions restart one at a time. Each replacement is started first, takes over the original's pane, and only then is the original removed, so a session whose replacement cannot start (for example an unreachable host or a declined Vault login) is left as it was. A toast reports the result, such as "Restarted 3 of 4 sessions", and names the ones that failed.
 - **Clear all** — stop and remove every session. **Undo** in the toast brings them back one at a time, as for a single [Remove](#removing); anything that cannot be restored is named, with **Retry**.
 
-## Helm (opt-in)
-
-A session can be designated as a **Helm** parent that dispatches pre-briefed child sessions via the `tether-helm` MCP. Enable per-session from the right-click menu. Experimental and personal; see [Helm](helm.md).
-
 ## Session Grouping
 
 Sessions are grouped by environment in the sidebar (Local, then each SSH host, then each Coder deployment). Within each environment they are further grouped by working directory. Groups are collapsible and reorderable.
@@ -316,7 +312,7 @@ Entries that fail to restore remain saved for the next launch, even while other 
 
 ### Workspace recipes
 
-Choose **File → Workspaces…** to save the current set of sessions as a workspace recipe. A recipe stores the session labels, working directories or Coder workspace names, environment targets, CLI tools, Helm setting, and layout shape. It does not store terminal output, native conversation ids, or running process state.
+Choose **File → Workspaces…** to save the current set of sessions as a workspace recipe. A recipe stores the session labels, working directories or Coder workspace names, environment targets, CLI tools, and layout shape. It does not store terminal output, native conversation ids, or running process state.
 
 Opening a recipe starts fresh normal CLI sessions and keeps your current sessions running. Before opening, you can select which recipe slots to start, edit each working directory, and remap each slot to Local PC, a known SSH environment, or a known Coder environment. If a saved environment was deleted, Tether shows it as missing until you choose another target.
 

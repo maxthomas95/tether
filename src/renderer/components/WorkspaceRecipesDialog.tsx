@@ -488,7 +488,7 @@ export function WorkspaceRecipesDialog({
                           <input type="checkbox" checked={row.selected} disabled={controlsDisabled || row.disabledStarted} onChange={e => updateRow(index, { selected: e.target.checked })} />
                           <span>{slot.label}</span>
                         </label>
-                        <div className="workspace-recipes-slot-meta">{slot.cliTool}{slot.helmEnabled ? ' · Helm' : ''}</div>
+                        <div className="workspace-recipes-slot-meta">{slot.cliTool}</div>
                         <label className="workspace-recipes-field">
                           <span>{knownEnv?.type === 'coder' ? 'Coder workspace' : 'Working directory'}</span>
                           <input value={row.workingDir} onChange={e => updateRow(index, { workingDir: e.target.value })} disabled={controlsDisabled || row.disabledStarted} />

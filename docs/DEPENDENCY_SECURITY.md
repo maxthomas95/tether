@@ -1,8 +1,7 @@
 # Dependency security checks
 
-Run `npm run audit:security`, `npm audit --omit=dev --audit-level=high`, and
-`npm --prefix mcp-servers/tether-helm audit --audit-level=high` before release.
-The runtime and Helm checks reject all high or critical findings.
+Run `npm run audit:security` and `npm audit --omit=dev --audit-level=high`
+before release. The runtime check rejects all high or critical findings.
 
 PR dependency review separately rejects newly introduced high/critical
 vulnerabilities from GitHub's dependency graph, including fork PRs. It does not

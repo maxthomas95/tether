@@ -99,7 +99,6 @@ export function applyLaunchIntent(opts: CreateSessionOptions, intent: LaunchInte
     cliArgs: intent.cliArgs ? [...intent.cliArgs] : undefined,
     disabledInheritedFlags: intent.disabledInheritedFlags ? [...intent.disabledInheritedFlags] : undefined,
     cloneUrl: undefined,
-    initialPrompt: undefined,
   };
 }
 

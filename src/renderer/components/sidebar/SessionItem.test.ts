@@ -94,20 +94,17 @@ describe('row', () => {
     expect(row().className).toContain('session-item--nested');
   });
 
-  it('marks resumed, Helm, dispatched and muted sessions', async () => {
+  it('marks resumed and muted sessions', async () => {
     const titles = () => [...view.container.querySelectorAll('.session-label [title]')].map(item => item.getAttribute('title'));
 
-    await render({ session: session({ resumed: true, helmEnabled: true }) });
+    await render({ session: session({ resumed: true }) });
     expect(titles()).toEqual([]);
 
     await render({
-      session: session({ resumed: true, helmEnabled: true, parentSessionId: 'parent', notificationsMuted: true }),
-      showResumeBadge: true, allowHelm: true,
+      session: session({ resumed: true, notificationsMuted: true }),
+      showResumeBadge: true,
     });
-    expect(titles()).toEqual([
-      'Resumed from a previous chat', 'Helm enabled — can dispatch child sessions',
-      'Dispatched by another session via Helm', 'Notifications muted',
-    ]);
+    expect(titles()).toEqual(['Resumed from a previous chat', 'Notifications muted']);
   });
 
   it('focuses the pane showing the session without also selecting the row', async () => {
@@ -133,11 +130,11 @@ describe('actions menu', () => {
     expect(menuButton().getAttribute('aria-expanded')).toBe('true');
 
     await render({
-      session: session({ state: 'stopped', helmEnabled: true, notificationsMuted: true }),
-      onResumePrevious: vi.fn(), onCliMaintenance: vi.fn(), allowHelm: true, onToggleHelm: vi.fn(), onToggleNotificationsMuted: vi.fn(),
+      session: session({ state: 'stopped', notificationsMuted: true }),
+      onResumePrevious: vi.fn(), onCliMaintenance: vi.fn(), onToggleNotificationsMuted: vi.fn(),
     });
     expect(menuLabels()).toEqual([
-      'Rename', 'Duplicate', 'Resume previous conversation...', 'Check / update CLI…', 'Disable Helm', 'Unmute notifications', 'Remove',
+      'Rename', 'Duplicate', 'Resume previous conversation...', 'Check / update CLI…', 'Unmute notifications', 'Remove',
     ]);
 
     await render({ session: session({ cliTool: 'custom' }), onCliMaintenance: vi.fn() });
@@ -145,13 +142,12 @@ describe('actions menu', () => {
   });
 
   it('runs the chosen action once and closes, without selecting the row', async () => {
-    const onToggleHelm = vi.fn();
     const onToggleNotificationsMuted = vi.fn();
     const onResumePrevious = vi.fn();
     const onCliMaintenance = vi.fn();
-    const base = await render({ onResumePrevious, onCliMaintenance, allowHelm: true, onToggleHelm, onToggleNotificationsMuted });
+    const base = await render({ onResumePrevious, onCliMaintenance, onToggleNotificationsMuted });
 
-    for (const label of ['Duplicate', 'Resume previous conversation...', 'Check / update CLI…', 'Enable Helm', 'Mute notifications', 'Stop', 'Remove']) {
+    for (const label of ['Duplicate', 'Resume previous conversation...', 'Check / update CLI…', 'Mute notifications', 'Stop', 'Remove']) {
       await click(menuButton());
       await click(menuItem(label));
       expect(menu(), label).toBeNull();
@@ -160,7 +156,6 @@ describe('actions menu', () => {
     expect(base.onDuplicate).toHaveBeenCalledOnce();
     expect(onResumePrevious).toHaveBeenCalledOnce();
     expect(onCliMaintenance).toHaveBeenCalledOnce();
-    expect(onToggleHelm).toHaveBeenCalledExactlyOnceWith(true);
     expect(onToggleNotificationsMuted).toHaveBeenCalledExactlyOnceWith(true);
     expect(base.onStop).toHaveBeenCalledOnce();
     expect(base.onRemove).toHaveBeenCalledOnce();

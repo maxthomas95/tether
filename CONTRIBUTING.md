@@ -89,8 +89,8 @@ npm audit --omit=dev --audit-level=high
 
 The raw root audit reports the temporary build-only `braces` finding even with
 the backport installed. `audit:security` is CI's integrity-checked gate for that
-specific mitigation; all other high/critical findings fail. Runtime and Helm
-audits remain strict. Read [dependency security](docs/DEPENDENCY_SECURITY.md)
+specific mitigation; all other high/critical findings fail. Runtime audits
+remain strict. Read [dependency security](docs/DEPENDENCY_SECURITY.md)
 for scope, expiry, and removal requirements; never use `audit fix --force` to
 silence a release gate.
 
@@ -107,14 +107,6 @@ local test CLI. It covers setup, settings persistence, ordinary terminal input,
 PTY output/resize/Stop, shutdown, and restart without CLI accounts or remote
 credentials. It uses loopback Chromium debugging only; packaged Electron
 security fuses stay enabled. CI uploads bounded test diagnostics on failure.
-
-When changing the Helm MCP server, install and validate its separate package:
-
-```bash
-npx npm@10.9.4 --prefix mcp-servers/tether-helm ci
-npm --prefix mcp-servers/tether-helm run build
-npm --prefix mcp-servers/tether-helm audit --audit-level=high
-```
 
 For documentation-only changes, check links, examples, and `git diff --check`.
 Check README, architecture/transport guidance, roadmap, and shipped help for
@@ -136,7 +128,7 @@ Actions runs; their PRs do not need to be copied into this repository.
 
 ## GitHub automation
 
-PRs run dependency review in addition to the app/Helm audits. New high or
+PRs run dependency review in addition to the app audits. New high or
 critical dependency vulnerabilities fail the check. Same-repository PRs receive
 an updated comment on failure; fork and Dependabot PRs use check summaries with
 read-only tokens. The review never executes PR code or uses repository secrets.

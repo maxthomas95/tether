@@ -34,8 +34,6 @@ interface RepoGroupProps {
   onCliMaintenance?: (id: string) => void;
   canResumePrevious?: (session: SessionInfo) => boolean;
   showResumeBadge?: boolean;
-  allowHelm?: boolean;
-  onToggleHelm?: (id: string, enabled: boolean) => void;
   /** When provided, surfaces the "Mute notifications" toggle on each session row. */
   onToggleNotificationsMuted?: (id: string, muted: boolean) => void;
   onDragStart?: (sessionId: string) => void;
@@ -94,8 +92,6 @@ export function RepoGroup({
   onCliMaintenance,
   canResumePrevious,
   showResumeBadge,
-  allowHelm,
-  onToggleHelm,
   onToggleNotificationsMuted,
   onDragStart,
   onDragEnd,
@@ -347,8 +343,6 @@ export function RepoGroup({
               onResumePrevious={onResumePrevious && canResumePrevious?.(session) ? () => onResumePrevious(session.id) : undefined}
               onCliMaintenance={onCliMaintenance ? () => onCliMaintenance(session.id) : undefined}
               showResumeBadge={showResumeBadge}
-              allowHelm={allowHelm}
-              onToggleHelm={onToggleHelm ? (enabled) => onToggleHelm(session.id, enabled) : undefined}
               onToggleNotificationsMuted={onToggleNotificationsMuted ? (muted) => onToggleNotificationsMuted(session.id, muted) : undefined}
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
