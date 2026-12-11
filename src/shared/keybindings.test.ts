@@ -155,6 +155,7 @@ describe('chordEquals', () => {
 describe('reserved chord lookup', () => {
   it('looks up by normalized chord', () => {
     expect(getReservedReason('ctrl+c')).toBe('Terminal interrupt (SIGINT)');
+    expect(getReservedReason('ctrl+w')).toBe('Readline: delete previous word');
     expect(getReservedReason('Ctrl+C')).toBe('Terminal interrupt (SIGINT)');
     expect(getReservedReason('ctrl+shift+i')).toMatch(/DevTools/);
     expect(getReservedReason('alt+f4')).toMatch(/close window/);
@@ -167,7 +168,7 @@ describe('reserved chord lookup', () => {
   });
 
   it('includes the documented baseline reservations', () => {
-    const required = ['ctrl+c', 'ctrl+d', 'ctrl+z', 'ctrl+l', 'ctrl+r', 'ctrl+a', 'ctrl+e', 'ctrl+k', 'ctrl+u', 'alt+f4', 'f11', 'ctrl+shift+i', 'ctrl+t'];
+    const required = ['ctrl+c', 'ctrl+d', 'ctrl+z', 'ctrl+l', 'ctrl+r', 'ctrl+a', 'ctrl+e', 'ctrl+k', 'ctrl+u', 'ctrl+w', 'alt+f4', 'f11', 'ctrl+shift+i', 'ctrl+t'];
     for (const c of required) {
       expect(RESERVED_CHORDS[c]).toBeDefined();
     }
@@ -190,6 +191,10 @@ describe('resolveBindings', () => {
     expect(resolved['session.new']).toBe('ctrl+shift+n');
     expect(resolved['session.stop']).toBeNull();
     expect(resolved['sidebar.toggle']).toBe(DEFAULT_KEYBINDINGS['sidebar.toggle']);
+  });
+
+  it('keeps a saved stop-session chord when its default changes', () => {
+    expect(resolveBindings({ 'session.stop': 'ctrl+w' })['session.stop']).toBe('ctrl+w');
   });
 });
 
@@ -220,6 +225,10 @@ describe('findConflicts', () => {
 });
 
 describe('default bindings sanity', () => {
+  it('uses Ctrl+Shift+W to stop the current session', () => {
+    expect(DEFAULT_KEYBINDINGS['session.stop']).toBe('ctrl+shift+w');
+  });
+
   it('has a default for every action', () => {
     for (const a of ALL_ACTIONS) {
       expect(DEFAULT_KEYBINDINGS[a]).toBeTruthy();

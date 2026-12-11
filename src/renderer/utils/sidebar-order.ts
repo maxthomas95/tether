@@ -64,10 +64,14 @@ export function groupByWorkingDir(sessions: SessionInfo[]): [string, SessionInfo
   return Array.from(byDir.entries());
 }
 
+/** Stable identity for a repo group within its environment. */
+export function repoGroupKey(environmentId: string, workingDir: string): string {
+  return JSON.stringify([environmentId, workingDir]);
+}
+
 /**
  * Every session in the order the sidebar lists them from top to bottom:
- * environments, then repo groups, then sessions. Collapsed groups still
- * count, so a session's position does not change when a group is folded.
+ * environments, then repo groups, then sessions.
  */
 export function sidebarSessionOrder(
   environments: Pick<EnvironmentInfo, 'id' | 'type'>[],
@@ -92,4 +96,22 @@ export function sidebarSessionOrder(
     }
   }
   return ordered;
+}
+
+/**
+ * Removes sessions hidden by a collapsed environment or repo group, while
+ * retaining the sidebar's established ordering for the visible rows.
+ */
+export function visibleSidebarSessions(
+  orderedSessions: SessionInfo[],
+  environments: Pick<EnvironmentInfo, 'id' | 'type'>[],
+  collapsedEnvironmentIds: ReadonlySet<string>,
+  collapsedRepoGroupKeys: ReadonlySet<string>,
+): SessionInfo[] {
+  const localEnvironment = environments.find(environment => environment.type === 'local');
+  return orderedSessions.filter(session => {
+    const environmentId = session.environmentId ?? localEnvironment?.id;
+    if (!environmentId || collapsedEnvironmentIds.has(environmentId)) return false;
+    return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, session.workingDir));
+  });
 }

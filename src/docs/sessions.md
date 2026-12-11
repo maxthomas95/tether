@@ -140,7 +140,7 @@ Double-click the label in the sidebar, or right-click and choose **Rename**. Ent
 
 ### Stopping
 
-**Ctrl+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked on a permission prompt), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
+**Ctrl+Shift+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked on a permission prompt), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
 
 Windows local and Coder sessions use the bundled terminal backend so **Stop** works with the packaged app's security hardening enabled.
 
@@ -282,7 +282,7 @@ Press **Ctrl+P** (or **Session → Find Session…**) to open the quick switcher
 - **Esc** closes the switcher
 - Clicking a row opens it too
 
-Opening a session from the switcher behaves exactly like clicking it in the sidebar: if it's already mounted in a pane, that pane is focused (and un-maximized if it was hidden behind a maximized pane); otherwise it replaces the focused/empty pane in a standard layout or adds a panel in Canvas. **Ctrl+1** through **Ctrl+9** open the first through ninth session in sidebar order the same way; sessions inside collapsed groups still count.
+Opening a session from the switcher behaves exactly like clicking it in the sidebar: if it's already mounted in a pane, that pane is focused (and un-maximized if it was hidden behind a maximized pane); otherwise it replaces the focused/empty pane in a standard layout or adds a panel in Canvas. **Ctrl+1** through **Ctrl+9** open the first through ninth visible session in sidebar order the same way; sessions inside collapsed repo groups or environments are skipped.
 
 Focus never rests on a hidden pane. Any action that moves focus to a pane behind a maximized one, including a notification click and **Ctrl+ArrowDown** / **Ctrl+ArrowUp**, restores the split first.
 

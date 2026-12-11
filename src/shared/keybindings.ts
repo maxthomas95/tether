@@ -69,7 +69,7 @@ export const ALL_ACTIONS: KeybindingAction[] = [
 
 export const DEFAULT_KEYBINDINGS: Record<KeybindingAction, Chord> = {
   'session.new': 'ctrl+n',
-  'session.stop': 'ctrl+w',
+  'session.stop': 'ctrl+shift+w',
   'search.open': 'ctrl+p',
   'terminal.find': 'ctrl+shift+f',
   'sidebar.toggle': 'ctrl+b',
@@ -180,6 +180,7 @@ export const RESERVED_CHORDS: Record<Chord, string> = {
   'ctrl+e': 'Readline: cursor to line end',
   'ctrl+k': 'Readline: kill to end of line',
   'ctrl+u': 'Readline: kill to line start',
+  'ctrl+w': 'Readline: delete previous word',
   'ctrl+t': 'Terminal new tab in many shells',
   'ctrl+shift+r': 'Browser/Electron: hard reload',
   'ctrl+shift+i': 'Electron DevTools',

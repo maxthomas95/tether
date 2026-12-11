@@ -60,7 +60,7 @@ import { buildSessionRestartOptions } from './utils/session-restart';
 import { selectNextWaiting } from './utils/attention-queue';
 import { isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { sidebarSessionOrder, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref } from './utils/sidebar-order';
+import { repoGroupKey, sidebarSessionOrder, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions } from './utils/sidebar-order';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -119,6 +119,7 @@ export function App() {
   const [maintenanceTarget, setMaintenanceTarget] = useState<{ environmentId?: string; sessionId?: string } | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<'pip' | undefined>();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [collapsedRepoGroupKeys, setCollapsedRepoGroupKeys] = useState<Set<string>>(new Set());
   /**
    * Sessions whose current waiting cycle the user has already acknowledged
    * by viewing. Used to suppress the amber-with-bang affordance once the
@@ -324,8 +325,12 @@ export function App() {
   // What the sidebar is currently built from, read at keypress time so the
   // switch-by-position shortcut does not rebuild the shortcut map on every
   // session state change.
-  const sidebarOrderInputsRef = useRef({ environments, sessions, repoGroupPrefs, sessionOrderPrefs });
-  sidebarOrderInputsRef.current = { environments, sessions, repoGroupPrefs, sessionOrderPrefs };
+  const sidebarOrderInputsRef = useRef({
+    environments, sessions, repoGroupPrefs, sessionOrderPrefs, collapsedGroups, collapsedRepoGroupKeys,
+  });
+  sidebarOrderInputsRef.current = {
+    environments, sessions, repoGroupPrefs, sessionOrderPrefs, collapsedGroups, collapsedRepoGroupKeys,
+  };
 
   // Derive activeSessionId from focused pane
   const focusedLeaf = layoutState.focusedPaneId && layoutState.root
@@ -1341,6 +1346,16 @@ export function App() {
     });
   }, []);
 
+  const toggleRepoGroup = useCallback((environmentId: string, workingDir: string) => {
+    const key = repoGroupKey(environmentId, workingDir);
+    setCollapsedRepoGroupKeys(previous => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
   // Bridge desktop notification clicks → in-app session focus. The notification
   // service in the main process focuses the window; this hook handles the
   // sidebar selection so the right session pops to the front. Declared after
@@ -1617,8 +1632,16 @@ export function App() {
     onZoomReset: () => setWindowZoom(0),
     // Nth session in sidebar order, opened the same way a Ctrl+P pick is.
     onSwitchSession: (index: number) => {
-      const { environments: envs, sessions: all, repoGroupPrefs: groupPrefs, sessionOrderPrefs: orderPrefs } = sidebarOrderInputsRef.current;
-      const target = sidebarSessionOrder(envs, all, groupPrefs, orderPrefs)[index];
+      const {
+        environments: envs, sessions: all, repoGroupPrefs: groupPrefs, sessionOrderPrefs: orderPrefs,
+        collapsedGroups: collapsedEnvironmentIds, collapsedRepoGroupKeys: collapsedRepoGroups,
+      } = sidebarOrderInputsRef.current;
+      const target = visibleSidebarSessions(
+        sidebarSessionOrder(envs, all, groupPrefs, orderPrefs),
+        envs,
+        collapsedEnvironmentIds,
+        collapsedRepoGroups,
+      )[index];
       if (target) handleActivateFromSearch(target.id);
     },
     onNextSession: () => {
@@ -2069,12 +2092,14 @@ export function App() {
                     const sortedEntries = sortRepoGroups(Array.from(byDir.entries()), env.id);
                     return sortedEntries.map(([dir, dirSessions], idx) => (
                       <RepoGroup
-                        key={dir}
+                        key={repoGroupKey(env.id, dir)}
                         staggerIndex={idx}
                         repoPath={dir}
                         environmentId={env.id}
                         environmentType={env.type}
                         sessions={sortSessionsInGroup(env.id, dir, dirSessions)}
+                        collapsed={collapsedRepoGroupKeys.has(repoGroupKey(env.id, dir))}
+                        onToggleCollapsed={() => toggleRepoGroup(env.id, dir)}
                         activeSessionId={activeSessionId}
                         visibleSessionIds={visibleSessionIds}
                         bangSuppressedIds={bangSuppressedIds}

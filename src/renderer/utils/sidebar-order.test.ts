@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
 import {
-  groupByWorkingDir, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref,
+  groupByWorkingDir, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions,
 } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
@@ -60,5 +60,23 @@ describe('sidebar ordering', () => {
   it('lists a session once even when two local environments would both claim it', () => {
     const order = sidebarSessionOrder([local, { id: 'env-local-2', type: 'local' }], [session('a', '/repo')], [], []);
     expect(order.map(s => s.id)).toEqual(['a']);
+  });
+
+  it('skips sessions hidden by collapsed repo groups and environments', () => {
+    const environments = [local, ssh];
+    const order = sidebarSessionOrder(environments, [
+      session('visible', '/visible'),
+      session('hidden-group', '/hidden-group'),
+      session('hidden-environment', '/remote', 'env-ssh'),
+    ], [], []);
+
+    const visible = visibleSidebarSessions(
+      order,
+      environments,
+      new Set(['env-ssh']),
+      new Set([repoGroupKey('env-local', '/hidden-group')]),
+    );
+
+    expect(visible.map(session => session.id)).toEqual(['visible']);
   });
 });
