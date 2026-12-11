@@ -66,6 +66,7 @@ describe('SplitLayout terminal search forwarding', () => {
       onFontSizeDelta: vi.fn(),
       broadcastPaneIds: new Set(['right']),
       broadcastActive: true,
+      broadcastTargetCount: 2,
       onToggleBroadcastTarget: vi.fn(),
       searchPaneId: 'right',
       searchFocusRequest: 7,

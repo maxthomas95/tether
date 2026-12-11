@@ -5,10 +5,26 @@ import { getLeaves } from './layout-tree';
 export interface BroadcastSessionLike {
   id: string;
   state: SessionState;
+  environmentId: string | null;
 }
+
+export type BroadcastEnvironmentId = string | null;
 
 export function isBroadcastableSession(session: BroadcastSessionLike | undefined): boolean {
   return !!session && session.state !== 'dead' && session.state !== 'stopped';
+}
+
+export function getDistinctBroadcastEnvironmentIds(
+  targets: ReadonlyArray<Pick<BroadcastSessionLike, 'environmentId'>>,
+): BroadcastEnvironmentId[] {
+  return Array.from(new Set(targets.map(target => target.environmentId)));
+}
+
+export function wouldAddingSessionCrossBroadcastEnvironments(
+  targetEnvironmentIds: ReadonlyArray<BroadcastEnvironmentId>,
+  session: Pick<BroadcastSessionLike, 'environmentId'>,
+): boolean {
+  return targetEnvironmentIds.some(environmentId => environmentId !== session.environmentId);
 }
 
 export function getBroadcastSessionIds(
