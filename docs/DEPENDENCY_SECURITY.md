@@ -1,43 +1,18 @@
 # Dependency security checks
 
-Run `npm run audit:security` and `npm audit --omit=dev --audit-level=high`
-before release. The runtime check rejects all high or critical findings.
+Run `npm run audit:security` (the full tree, failing on high or critical) and
+`npm audit --omit=dev --audit-level=high` (runtime only) before release. Both
+run in CI and in the tagged release build. The 1.0 target is a clean raw
+`npm audit` with no findings at any severity.
+
+The `npm audit` CI job is informational on pull requests: a newly published
+advisory in an unrelated dependency should not block every PR. Releases still
+require it, because the verified release build runs both audits.
 
 PR dependency review separately rejects newly introduced high/critical
 vulnerabilities from GitHub's dependency graph, including fork PRs. It does not
-replace the installed-file integrity gate below or automatically waive its
-build-only backport. If an update reintroduces that advisory, review and fix the
-dependency change rather than adding a broad advisory exclusion.
-
-## Temporary braces backport
-
-As of 2026-10-04, npm has no fixed release for
-[GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm).
-Our build dependencies still resolve `braces@3.0.3`. `patch-package` applies
-`patches/braces+3.0.3.patch` during postinstall, backporting the nesting limits
-and AST cycle protection from
-[upstream PR 72](https://github.com/micromatch/braces/pull/72), commit
-`28d440b5dd449dbf1fe6f3506cf94ecca4d02660`. Unrelated upstream parser changes
-are excluded. Parsing and recursive AST operations reject depths above 100.
-
-The root audit still reports this advisory against the published version,
-including inherited findings in its build dependency chain. The CI check
-accepts only this specific advisory in the seven reviewed build packages,
-after verifying installed file hashes and the lockfile's single dev-only
-`braces@3.0.3` installation. Regression tests cover deep string and AST inputs,
-cycles, normal globs, quoting and escaping. Other high/critical advisories,
-runtime exposure, changed versions, missing patches, incomplete audit reports
-and an expired review all fail the check.
-
-An inherited build finding can also contain separate moderate, low or
-informational dependency paths. Those remain below the high/critical threshold;
-the check follows each path and rejects higher or unknown severities, missing
-dependencies and cycles. They do not receive a new advisory exception.
-
-This review expires **2026-11-04 UTC**. Replace the backport with a fixed
-published dependency as soon as one is available, then remove the exception,
-patch and integrity manifest. Do not extend the deadline without reviewing
-upstream status and exposure again.
+replace the audits above. If an update introduces an advisory, review and fix
+the dependency change rather than adding a broad advisory exclusion.
 
 ## Native build headers
 
