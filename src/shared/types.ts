@@ -366,8 +366,25 @@ export interface QuotaInfo {
   codex: CodexQuota | null;
 }
 
+export type UsagePricingBasis = 'exact' | 'approximate' | 'unpriced';
+
+/**
+ * Keep the most cautious pricing label when a model's usage is combined from
+ * multiple messages, days, or sessions.
+ */
+export function mergeUsagePricingBasis(
+  current: UsagePricingBasis | undefined,
+  next: UsagePricingBasis | undefined,
+): UsagePricingBasis | undefined {
+  if (current === 'unpriced' || next === 'unpriced') return 'unpriced';
+  if (current === 'approximate' || next === 'approximate') return 'approximate';
+  return current ?? next;
+}
+
 export interface UsageModelBreakdown {
   model: string;
+  /** Omitted when a CLI reports its own cost instead of Tether pricing it. */
+  pricingBasis?: UsagePricingBasis;
   inputTokens: number;
   outputTokens: number;
   /** Reasoning tokens when the CLI reports them separately, currently Codex. */

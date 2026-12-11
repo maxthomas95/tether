@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '../logger';
 import litellmPricesBundled from './litellm-prices.json';
+import type { UsagePricingBasis } from '../../shared/types';
 
 const log = createLogger('pricing');
 
@@ -297,6 +298,17 @@ export function getModelPricing(modelId: string): ModelPricing {
 export function getModelPricingSource(modelId: string): ModelPricingSource {
   getModelPricing(modelId);
   return sourceCache.get(modelId) ?? 'default';
+}
+
+/** Whether Tether priced a model exactly, approximately, or not at all. */
+export function getModelPricingBasis(modelId: string): UsagePricingBasis {
+  switch (getModelPricingSource(modelId)) {
+    case 'table': return 'exact';
+    // 'none' is Claude's zero-token <synthetic> record (or an empty model id):
+    // zero is its exact price, so it must not flag the session as approximate.
+    case 'none': return 'exact';
+    default: return 'approximate';
+  }
 }
 
 /**

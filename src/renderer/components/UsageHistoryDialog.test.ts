@@ -62,6 +62,19 @@ describe('usage history interactions', () => {
     expect(view.container.textContent).toBe('');
   });
 
+  it('marks models with approximate pricing in the expanded ledger', async () => {
+    const model = { model: 'gpt-new', pricingBasis: 'approximate' as const, inputTokens: 100, outputTokens: 50, cacheReadTokens: 20, cacheCreationTokens: 0, reasoningTokens: 10, cost: 2 };
+    const approximate = session('approximate', {
+      models: [model],
+      daily: [{ date: '2026-09-08', ...model, totalCost: 2, messageCount: 1, models: [model] }],
+    });
+    getAll.mockResolvedValue({ ...snapshot, sessions: { approximate }, totalCost: 2 });
+    listSessions.mockResolvedValue([{ id: 'approximate', label: 'Approximate' }]);
+    await render();
+    await click(rows()[0]);
+    expect(view.container.querySelector('[aria-label="Model breakdown"]')?.textContent).toContain('gpt-new (approx.)');
+  });
+
   it('filters each dimension, toggles filters off, and restores the default range', async () => {
     await render();
     await click(button(view.container, 'All time'));
