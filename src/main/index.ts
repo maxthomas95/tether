@@ -22,6 +22,7 @@ import { loadLocalThemes } from './themes/local-themes';
 import { IPC } from '../shared/constants';
 import { createLogger, closeLogger } from './logger';
 import { countSessionsInFlight, shouldConfirmQuit } from './quit-guard';
+import { pruneLaunchSnapshots } from './session/launch-snapshots';
 
 // Install global error handlers before anything else so that errors thrown
 // during startup (vault resolution, SSH init, etc.) are captured and logged
@@ -208,6 +209,10 @@ const createWindow = () => {
   loadLocalThemes();
   // Initialize persistence
   const db = getDb();
+  const prunedLaunchSnapshots = pruneLaunchSnapshots();
+  if (prunedLaunchSnapshots > 0) {
+    log.info('Pruned unreferenced launch snapshots', { count: prunedLaunchSnapshots });
+  }
   ensureDefaultLocalEnvironment();
 
   // Read the saved theme synchronously so we can paint the window chrome
@@ -427,15 +432,19 @@ if (!gotTheLock) {
     // SFTP round-trips to scrub overlays on their hosts, so they get a
     // longer — still bounded — window; anything they miss is scrubbed at
     // the next connect to that host.
+    //
+    // Sessions are torn down in the same window: PTYs are killed and their
+    // exits awaited (bounded) so native ConPTY teardown does not race the
+    // process exit, and no PTY output arrives while the app is going away.
     if (!hookShutdownDone) {
       event.preventDefault();
       const capMs = hasLiveRemoteAgents() ? 5000 : 2000;
       const timer = setTimeout(() => {
-        log.warn(`Hook shutdown exceeded ${capMs}ms — proceeding with quit anyway`);
+        log.warn(`Shutdown exceeded ${capMs}ms — proceeding with quit anyway`);
         hookShutdownDone = true;
         app.quit();
       }, capMs);
-      void Promise.allSettled([stopHookService(), stopRemoteHookService()]).then(() => {
+      void Promise.allSettled([stopHookService(), stopRemoteHookService(), sessionManager.shutdown(1500)]).then(() => {
         clearTimeout(timer);
         hookShutdownDone = true;
         app.quit();
