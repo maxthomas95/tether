@@ -1,5 +1,31 @@
 # Changelog — Tether
 
+## [0.7.2-beta.2] — 2026-12-10
+
+Beta release for testing the changes since `0.7.1-beta.1`, available on the Beta update channel. This build removes two unused integrations, Helm and J.O.B.S.
+
+### Removed
+- **Helm** - the opt-in `tether-helm` MCP dispatcher is gone, along with the **Allow Helm** setting, the per-session **Enable Helm** toggle, and the Helm badges. Saved workspaces and recipes that include Helm flags still load; the flags are ignored and dropped on the next save (#358).
+- **J.O.B.S. Office** - the office integration, its sidebar pill, View menu entry and settings are gone. Saved J.O.B.S. settings, including the encrypted webhook token, are deleted from `data.json` on first launch. The main window no longer enables embedded web pages (`<webview>`). Generic outbound webhooks are unaffected (#360).
+- **Experimental labels** - Usage Quota and **Track Codex lifecycle hooks** are no longer tagged experimental; neither was (#361).
+
+### New Features
+- **`codex exec` runs on SSH and Coder** - a Claude session on an SSH or Coder host now lists the `codex exec` runs it starts as child rows, as local sessions already did. No hooks or setup needed, and it works on sudo hosts (#353).
+- **Pip settings section** - Pip's options move to **Settings → Pip**, with adjustable **Quips per hour** and **Shortest gap between quips** limits and a **Try a quip** button. The sidebar panel gets a gear button that opens the section (#340).
+- **Tidier CLI tools tab** - per-tool launch defaults sit under real tabs, flags show as a labelled list and removable chips, and **Versions and updates** is a compact row (#341).
+
+### Bug Fixes
+- **One layout control** - the title bar's **Layout** control is the only place to choose single, split or Canvas layouts. The duplicate Settings controls are gone (#338).
+- **Real project names in usage history** - Claude sessions found by the disk backfill now show their project folder instead of Claude's encoded folder name. Older summaries are relabelled on the next scan (#339).
+
+### Security and Internal
+- Build the Windows packages with Electron Forge 8 and move installer tooling off vulnerable `glob` and `cross-spawn` releases (#346, #351, #352).
+- Upgrade to ESLint 10, jsdom 31 and current npm/action versions (#350, #354-#357, #362-#364, #366). Update CodeQL, Sonar and dependency-review actions (#344, #347).
+- Reorder the in-app help to match the app, and refresh the README, architecture notes and the tethercli.app site (#342, #359).
+- Refresh the bundled pricing snapshot used for offline API-cost estimates.
+
+---
+
 ## [0.7.1-beta.1] - 2026-11-12
 
 Beta release for testing the changes since `0.7.0`, available on the Beta update channel. This is the first build on Electron 45.
