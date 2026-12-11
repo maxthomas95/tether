@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
-import {
-  groupByWorkingDir, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref,
-} from './sidebar-order';
+import { groupByWorkingDir, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
   return { id, label: id, workingDir, environmentId: environmentId ?? null, state: 'running', createdAt } as SessionInfo;
@@ -60,5 +58,44 @@ describe('sidebar ordering', () => {
   it('lists a session once even when two local environments would both claim it', () => {
     const order = sidebarSessionOrder([local, { id: 'env-local-2', type: 'local' }], [session('a', '/repo')], [], []);
     expect(order.map(s => s.id)).toEqual(['a']);
+  });
+
+  it('skips sessions hidden by collapsed repo groups and environments', () => {
+    const environments = [local, ssh];
+    const order = sidebarSessionOrder(environments, [
+      session('visible', '/visible'),
+      session('hidden-group', '/hidden-group'),
+      session('hidden-environment', '/remote', 'env-ssh'),
+    ], [], []);
+
+    const visible = visibleSidebarSessions(
+      order,
+      environments,
+      new Set(['env-ssh']),
+      new Set([repoGroupKey('env-local', '/hidden-group')]),
+    );
+
+    expect(visible.map(session => session.id)).toEqual(['visible']);
+  });
+
+  it('picks the Nth visible session for Ctrl+1..9', () => {
+    const inputs = {
+      environments: [local, ssh],
+      sessions: [session('a', '/a'), session('b', '/b'), session('r', '/remote', 'env-ssh')],
+      repoGroupPrefs: [],
+      sessionOrderPrefs: [],
+      collapsedEnvironmentIds: new Set<string>(),
+      collapsedRepoGroupKeys: new Set([repoGroupKey('env-local', '/a')]),
+    };
+    expect(visibleSessionAt(inputs, 0)?.id).toBe('b');
+    expect(visibleSessionAt(inputs, 1)?.id).toBe('r');
+    expect(visibleSessionAt(inputs, 2)).toBeUndefined();
+  });
+
+  it('toggles set members without mutating the input', () => {
+    const original = new Set(['x']);
+    expect([...toggleSetMember(original, 'y')]).toEqual(['x', 'y']);
+    expect([...toggleSetMember(original, 'x')]).toEqual([]);
+    expect([...original]).toEqual(['x']);
   });
 });

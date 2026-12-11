@@ -50,4 +50,11 @@ export interface SessionTransport {
   onExit(callback: (exitInfo: TransportExitInfo) => void): void;
   readonly connected: boolean;
   dispose(): void;
+  /**
+   * Resolves true once the underlying process has exited (immediately if it
+   * never started), or false after timeoutMs. Used at app quit so native PTY
+   * teardown finishes before the process exits. Transports without a local
+   * process may omit it.
+   */
+  waitForExit?(timeoutMs: number): Promise<boolean>;
 }

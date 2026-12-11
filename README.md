@@ -144,7 +144,7 @@ npx npm@10.9.4 ci # Node 24; install locked dependencies
 npm run start     # launch in dev mode (Electron Forge + Vite)
 ```
 
-Use Node 24 and npm 10.9.4, matching CI. Run `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:packaging`, and `npm run test:security` before submitting application changes. Packaging changes also need `npm run package` and `npm run verify:package`; `npm run make` produces the installer and portable zip. See [dependency security checks](docs/DEPENDENCY_SECURITY.md) for the integrity-checked build-only backport and strict runtime audits.
+Use Node 24 and npm 10.9.4, matching CI. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run test:packaging` before submitting application changes. Packaging changes also need `npm run package` and `npm run verify:package`; `npm run make` produces the installer and portable zip. See [dependency security checks](docs/DEPENDENCY_SECURITY.md) for the audit gates and override policy.
 
 Use `npm run test:coverage` to generate application coverage and a local HTML report. CI publishes the report to SonarQube Cloud; see [coverage and Sonar setup](docs/SONAR.md) for scope and configuration.
 

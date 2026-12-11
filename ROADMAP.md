@@ -15,6 +15,8 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 
 ## Before Windows 1.0
 
+`0.8.0-beta.1` opens a pre-1.0 soak of about a month. During the soak, `main` takes fixes and dependency updates only; new features wait for 1.x. 1.0 graduates the soaked beta.
+
 ### Validate daily workflows
 
 - Continue exercising fresh setup, upgrades from the previous stable, workspace restore, recipes, session duplication, Stop/restart, and clean shutdown in packaged builds.
@@ -30,9 +32,9 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 
 ### Release and desktop quality
 
-- Resolve the temporary build-only `braces` mitigation before its **2026-11-04** expiry; keep [runtime audits strict](docs/DEPENDENCY_SECURITY.md).
+- Keep [runtime audits strict](docs/DEPENDENCY_SECURITY.md) and the full audit clean.
 - Preserve packaged ASAR/resource verification, native PTY startup/stop smoke, credential migration failure recovery, and the required exact-head CI/CodeQL checks. Review Sonar's actual gate, not just scan-job completion.
-- Make an explicit signing decision for Windows 1.0. Current Windows installer/portable releases are unsigned. See the [1.0 release checklist](docs/1.0_RELEASE_CHECKLIST.md).
+- Windows 1.0 ships unsigned, like current releases. Each release publishes SHA-256 checksums and a GitHub build-provenance attestation instead. See the [1.0 release checklist](docs/1.0_RELEASE_CHECKLIST.md).
 - Continue keyboard, focus, screen-reader, responsive-layout, light/dark-theme, and reduced-motion review. Keep shipped help and GitHub documentation aligned with visible controls.
 
 ## Deferred until after 1.0
