@@ -27,9 +27,13 @@ describe('installProcessGuards', () => {
   // Listeners we add during tests — cleaned up in afterEach.
   const addedListeners: Array<{ event: string; fn: (...args: unknown[]) => void }> = [];
 
-  function captureAndRemoveListener(event: 'unhandledRejection' | 'uncaughtException') {
+  function captureAndRemoveListener(event: 'unhandledRejection'): NodeJS.UnhandledRejectionListener | null;
+  function captureAndRemoveListener(event: 'uncaughtException'): NodeJS.UncaughtExceptionListener | null;
+  function captureAndRemoveListener(event: 'unhandledRejection' | 'uncaughtException'): Function | null {
     // Return the most recently added listener for the given event.
-    const listeners = process.listeners(event) as Array<(...args: unknown[]) => void>;
+    const listeners = event === 'unhandledRejection'
+      ? process.listeners('unhandledRejection')
+      : process.listeners('uncaughtException');
     return listeners[listeners.length - 1] ?? null;
   }
 
@@ -123,7 +127,7 @@ describe('installProcessGuards', () => {
       const listener = captureAndRemoveListener('uncaughtException');
       expect(listener).not.toBeNull();
 
-      listener!(err);
+      listener!(err, 'uncaughtException');
 
       expect(mockError).toHaveBeenCalledOnce();
       const [msg, data] = mockError.mock.calls[0] as [string, Record<string, string>];
@@ -135,7 +139,7 @@ describe('installProcessGuards', () => {
       const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit called'); });
       const listener = captureAndRemoveListener('uncaughtException');
 
-      expect(() => listener!(new Error('boom'))).not.toThrow();
+      expect(() => listener!(new Error('boom'), 'uncaughtException')).not.toThrow();
       expect(exitSpy).not.toHaveBeenCalled();
 
       exitSpy.mockRestore();

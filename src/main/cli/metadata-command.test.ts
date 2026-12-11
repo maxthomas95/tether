@@ -175,8 +175,9 @@ describe('CLI metadata commands', () => {
 
   it.each(['process', 'stdout', 'stderr'])('handles %s errors and ignores subsequent process/stream events', async source => {
     const pending = runCliMetadata('claude', args);
-    const emitter = source === 'process' ? proc : proc[source as 'stdout' | 'stderr'];
-    emitter.emit('error', new Error('private output'));
+    if (source === 'process') proc.emit('error', new Error('private output'));
+    else if (source === 'stdout') proc.stdout.emit('error', new Error('private output'));
+    else proc.stderr.emit('error', new Error('private output'));
     await expect(pending).resolves.toEqual({ ok: false, reason: 'failed' });
     expect(proc.kill).toHaveBeenCalledOnce();
     proc.stdout.write('late output');

@@ -3,6 +3,7 @@ import { RemoteUsageService, type RemoteUsageSession } from './remote-usage-serv
 import { UsageService } from './usage-service';
 import { getDb } from '../db/database';
 import type { RemoteUsageReply, RemoteUsageSource } from './remote-protocol';
+import type { RemoteUsageConnection } from './remote-command';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
 vi.mock('../cli/metadata-command', () => ({ runCliMetadata: async () => ({ ok: false, reason: 'unavailable' }) }));
@@ -18,6 +19,11 @@ const message = JSON.stringify({ type: 'assistant', timestamp: '2026-09-07T10:00
 const reply: RemoteUsageReply = { status: 'ready', source, offset: 200, text: message, reset: false, more: false };
 let remote: RemoteUsageService;
 let usage: UsageService;
+
+/** The real connection's `poll` is overloaded per request type; these tests drive a single-shape fake. */
+function connection(poll: unknown, close: () => void = vi.fn()): RemoteUsageConnection {
+  return { poll, close } as RemoteUsageConnection;
+}
 
 function options(id = 'pane'): RemoteUsageSession {
   return { sessionId: id, environmentId: 'env', workspace: '', workingDir: '/work', cli: 'claude', nativeSessionId: 'native', onSource: vi.fn(), onStatus: vi.fn() };
@@ -135,7 +141,7 @@ describe('remote usage collection lifecycle', () => {
   });
 
   it('shares a connection per workspace and separates different workspaces', async () => {
-    const connect = vi.fn(async () => ({ poll: vi.fn(async () => ({ status: 'pending' as const })), close: vi.fn() }));
+    const connect = vi.fn(async () => connection(vi.fn(async () => ({ status: 'pending' as const }))));
     remote = new RemoteUsageService(connect, usage);
     remote.start(options('a'));
     remote.start(options('b'));
@@ -151,7 +157,7 @@ describe('remote usage collection lifecycle', () => {
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValue({ ...reply, text: message, offset: 400 });
     const close = vi.fn();
-    remote = new RemoteUsageService(async () => ({ poll, close }), usage);
+    remote = new RemoteUsageService(async () => connection(poll, close), usage);
     remote.start(options());
     await vi.advanceTimersByTimeAsync(0);
     remote.stop('pane');
@@ -165,13 +171,13 @@ describe('remote usage collection lifecycle', () => {
   });
 
   it('closes a late connection and ignores late replies after disposal', async () => {
-    let connected!: (value: { poll: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }) => void;
+    let connected!: (value: RemoteUsageConnection) => void;
     const poll = vi.fn();
     const close = vi.fn();
     remote = new RemoteUsageService(() => new Promise(resolve => { connected = resolve; }), usage);
     remote.start(options());
     remote.dispose();
-    connected({ poll, close });
+    connected(connection(poll, close));
     await vi.advanceTimersByTimeAsync(0);
     expect(close).toHaveBeenCalledOnce();
     expect(poll).not.toHaveBeenCalled();
@@ -183,7 +189,7 @@ describe('remote usage collection lifecycle', () => {
       if (request.marker === 'broken') throw new Error('unreadable');
       return request.cursor ? reply : { status: 'ready' as const, source };
     });
-    remote = new RemoteUsageService(async () => ({ poll, close: vi.fn() }), usage);
+    remote = new RemoteUsageService(async () => connection(poll), usage);
     const healthy = options('healthy');
     remote.start(options('broken'));
     remote.start(healthy);
@@ -193,7 +199,7 @@ describe('remote usage collection lifecycle', () => {
   });
 
   it('does not remove a successor group when a cancelled connection completes late', async () => {
-    let finish!: (value: { poll: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }) => void;
+    let finish!: (value: RemoteUsageConnection) => void;
     const poll = vi.fn(async () => ({ status: 'pending' as const }));
     const close = vi.fn();
     const connect = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))

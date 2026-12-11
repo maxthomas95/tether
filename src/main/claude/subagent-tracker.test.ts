@@ -212,7 +212,7 @@ describe('SubagentTracker folder lookup backoff', () => {
   // The scan finds a folder the working directory does not name, as Claude does for long paths.
   const hashedDir = () => path.join(home, 'projects', 'hashed-long-name', SESSION, 'subagents');
   let scans: ReturnType<typeof vi.spyOn>;
-  const rootScans = () => scans.mock.calls.filter(c => String(c[0]) === path.join(home, 'projects')).length;
+  const rootScans = () => scans.mock.calls.filter((call: [fs.PathLike, ...unknown[]]) => String(call[0]) === path.join(home, 'projects')).length;
 
   beforeEach(() => {
     fs.rmSync(path.join(home, 'projects'), { recursive: true, force: true });

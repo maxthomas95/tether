@@ -19,6 +19,7 @@
     "audit:security": "npm audit --audit-level=high",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "lint:changed": "node scripts/lint-changed.mjs"
   },

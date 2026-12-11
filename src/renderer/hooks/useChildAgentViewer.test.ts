@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { useChildAgentViewer, type ChildAgentViewerState } from './useChildAgentViewer';
 import type { ChildAgentInfo, ChildAgentList } from '../../shared/child-agents';
 
@@ -17,7 +17,7 @@ let state: ChildAgentViewerState;
 let lists: Map<string, ChildAgentList>;
 let saved: string | null;
 let configSet: ReturnType<typeof vi.fn>;
-let saveError: ReturnType<typeof vi.fn>;
+let saveError: Mock<() => void>;
 
 function Harness() { state = useChildAgentViewer(lists, saveError); return null; }
 const render = () => act(async () => root.render(createElement(Harness)));

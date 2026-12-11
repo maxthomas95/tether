@@ -68,6 +68,7 @@ For application code changes, run:
 
 ```bash
 npm run typecheck
+npm run typecheck:tests
 npm run lint
 npm test
 npm run test:packaging

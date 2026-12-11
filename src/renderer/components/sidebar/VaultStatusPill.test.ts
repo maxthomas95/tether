@@ -35,7 +35,7 @@ it('handles an unavailable initial status and accepts later status events', asyn
   try {
     await act(async () => root.render(React.createElement(VaultStatusPill)));
     expect(container.textContent).toBe('');
-    await act(async () => update({ enabled: true, loggedIn: false, identity: null, expiresAt: null, lastError: null }));
+    await act(async () => update({ enabled: true, loggedIn: false }));
     expect(container.textContent).toContain('Log in to Vault');
   } finally {
     await act(async () => root.unmount());

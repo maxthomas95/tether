@@ -10,7 +10,7 @@ let root: Root;
 let host: HTMLDivElement;
 let frames: FrameRequestCallback[];
 
-const onSearch = vi.fn(() => true);
+const onSearch = vi.fn<(paneId: string, term: string, options?: unknown) => boolean>(() => true);
 const onResults = vi.fn((_: string, listener: (event: { resultIndex: number; resultCount: number }) => void) => {
   resultListener = listener;
   return unsubscribeResults;

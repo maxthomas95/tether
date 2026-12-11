@@ -63,6 +63,12 @@ it('opens and navigates settings help anchors in the rendered docs', async () =>
   }
 });
 
+declare global {
+  interface ImportMeta {
+    glob(pattern: string): Record<string, unknown>;
+  }
+}
+
 const articlePages = Object.keys(import.meta.glob('../docs/*.md'))
   .map(file => file.slice('../docs/'.length, -'.md'.length));
 
@@ -116,7 +122,9 @@ it('loads local themes and follows saved palette edits, including light/dark con
 
 it('does not let a late initial catalog overwrite a newer saved palette', async () => {
   let resolve!: (catalog: import('../shared/theme-types').LocalThemeCatalog) => void;
-  window.docsAPI.listThemes = vi.fn(() => new Promise(done => { resolve = done; }));
+  window.docsAPI.listThemes = vi.fn<() => Promise<import('../shared/theme-types').LocalThemeCatalog>>(
+    () => new Promise(done => { resolve = done; }),
+  );
   await import('./index');
   changeTheme('tether-light', []);
   resolve({ directory: '', themes: [], issues: [] });

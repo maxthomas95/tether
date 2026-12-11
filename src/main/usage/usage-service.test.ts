@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SessionUsage } from '../../shared/types';
 import type { DbData } from '../db/database';
+import type { scanAllTranscripts, readTranscriptCwd } from '../claude/transcripts';
+import type { scanAllCodexTranscripts } from '../codex/transcripts';
+import type { readCrushSessions } from '../opencode/usage-reader';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
 vi.mock('../cli/metadata-command', () => ({ runCliMetadata: async () => ({ ok: false, reason: 'unavailable' }) }));
@@ -28,10 +31,10 @@ const mocks = vi.hoisted(() => ({
     keybindings: {},
   } as DbData,
   saveDb: vi.fn(),
-  scanAllTranscripts: vi.fn(() => []),
-  readTranscriptCwd: vi.fn((): string | null => null),
-  scanAllCodexTranscripts: vi.fn(() => []),
-  readCrushSessions: vi.fn(() => []),
+  scanAllTranscripts: vi.fn<typeof scanAllTranscripts>(() => []),
+  readTranscriptCwd: vi.fn<typeof readTranscriptCwd>(() => null),
+  scanAllCodexTranscripts: vi.fn<typeof scanAllCodexTranscripts>(() => []),
+  readCrushSessions: vi.fn<typeof readCrushSessions>(() => []),
 }));
 
 vi.mock('../db/database', () => ({

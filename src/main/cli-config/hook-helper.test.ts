@@ -379,7 +379,7 @@ function runHelperWithEnvFile(args: {
     child.on('exit', (code) => {
       setTimeout(() => {
         fs.rmSync(dir, { recursive: true, force: true });
-        resolve({ exitCode: code, events: args.events.slice() });
+        resolve({ exitCode: code, events: args.events.slice(), output: '' });
       }, 50);
     });
   });

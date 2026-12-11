@@ -119,6 +119,7 @@ subset of:
 npm test
 npm run lint
 npx tsc --noEmit
+npm run typecheck:tests
 npm audit --audit-level=high
 npm run audit:security
 npm audit --omit=dev --audit-level=high

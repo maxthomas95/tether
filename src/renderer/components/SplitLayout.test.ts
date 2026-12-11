@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayoutNode } from '../../shared/layout-types';
+import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import { SplitLayout } from './SplitLayout';
 
 const paneProps: Array<Record<string, unknown>> = [];
@@ -38,7 +39,7 @@ afterEach(() => {
 describe('SplitLayout terminal search forwarding', () => {
   it('marks only the searched leaf open and forwards focus requests through recursive splits', () => {
     const node: LayoutNode = {
-      id: 'root', type: 'split', direction: 'horizontal', children: [
+      id: 'root', type: 'split', direction: 'horizontal', ratio: 0.5, children: [
         { id: 'left', type: 'leaf', sessionId: 'session-left' },
         { id: 'right', type: 'leaf', sessionId: 'session-right' },
       ],
@@ -48,10 +49,10 @@ describe('SplitLayout terminal search forwarding', () => {
       layoutDispatch: vi.fn(),
       termManager,
       sessions: [
-        { id: 'session-left', label: 'Left', state: 'running', workingDir: '', createdAt: 0, updatedAt: 0 },
-        { id: 'session-right', label: 'Right', state: 'running', workingDir: '', createdAt: 0, updatedAt: 0 },
-      ],
-      environments: [{ id: 'local', name: 'Local', type: 'local' }],
+        { id: 'session-left', environmentId: null, label: 'Left', state: 'running', workingDir: '', createdAt: '' },
+        { id: 'session-right', environmentId: null, label: 'Right', state: 'running', workingDir: '', createdAt: '' },
+      ] as SessionInfo[],
+      environments: [{ id: 'local', name: 'Local', type: 'local', config: {}, envVars: {}, sessionCount: 2 }] as EnvironmentInfo[],
       onChooseSession: vi.fn(),
       isDragging: false,
       draggingPaneId: null,

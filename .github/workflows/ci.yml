@@ -43,6 +43,7 @@ jobs:
           node scripts/post-install.js
       - run: npm run postinstall
       - run: npm run typecheck
+      - run: npm run typecheck:tests
       - run: npm run lint
       - run: npm run test:coverage
       - name: Upload test coverage

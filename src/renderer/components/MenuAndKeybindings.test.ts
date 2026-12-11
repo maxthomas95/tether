@@ -19,6 +19,7 @@ async function key(target: EventTarget, init: KeyboardEventInit) {
 describe('MenuBar', () => {
   function setup(overrides: Partial<React.ComponentProps<typeof MenuBar>> = {}) {
     const actions = { newSession: vi.fn(), stop: vi.fn(), toggle: vi.fn() };
+    const onPaneLimitChange = vi.fn<(limit: number | 'canvas') => void>();
     const menus: MenuDef[] = [
       { label: 'File', items: [
         { label: 'New session', shortcut: 'Ctrl+N', onClick: actions.newSession },
@@ -27,8 +28,8 @@ describe('MenuBar', () => {
       ] },
       { label: 'View', items: [{ label: 'Sidebar', checked: true, onClick: actions.toggle }] },
     ];
-    const props = { menus, onSearch: vi.fn(), searchShortcut: 'Ctrl+P', paneLimit: 2 as number | 'canvas', onPaneLimitChange: vi.fn(), ...overrides };
-    return { actions, props, element: React.createElement(MenuBar, props) };
+    const props = { menus, onSearch: vi.fn(), searchShortcut: 'Ctrl+P', paneLimit: 2 as number | 'canvas', onPaneLimitChange, ...overrides };
+    return { actions, props, onPaneLimitChange, element: React.createElement(MenuBar, props) };
   }
   const items = () => [...view.container.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   const item = (label: string) => items().find(entry => entry.querySelector('.menubar-dropdown-label')?.textContent === label)!;
@@ -104,14 +105,14 @@ describe('MenuBar', () => {
   });
 
   it('changes the layout limit and opens search, closing any open menu', async () => {
-    const { props, element } = setup();
+    const { props, onPaneLimitChange, element } = setup();
     await view.render(element);
     const layout = view.container.querySelector<HTMLSelectElement>('select')!;
     expect(layout.value).toBe('2');
 
     await change(layout, '4');
     await change(layout, 'canvas');
-    expect(props.onPaneLimitChange.mock.calls).toEqual([[4], ['canvas']]);
+    expect(onPaneLimitChange.mock.calls).toEqual([[4], ['canvas']]);
 
     await click(button(view.container, 'File'));
     const search = view.container.querySelector<HTMLButtonElement>('.menubar-search')!;

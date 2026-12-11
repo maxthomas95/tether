@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ChildAgentRows } from './ChildAgentRows';
 import { createView } from '../visibility.test-helper';
 import type { ChildAgentInfo, ChildAgentList } from '../../../shared/child-agents';
@@ -17,8 +17,8 @@ function agent(over: Partial<ChildAgentInfo> = {}): ChildAgentInfo {
 }
 
 let view: ReturnType<typeof createView>;
-let toggle: ReturnType<typeof vi.fn>;
-let open: ReturnType<typeof vi.fn>;
+let toggle: Mock<() => void>;
+let open: Mock<() => void>;
 
 async function render(list: ChildAgentList, expanded = true, selectedId: string | null = null) {
   await view.render(React.createElement(ChildAgentRows, { sessionLabel: 'my session', list, expanded, selectedId, onToggle: toggle, onOpen: open }));

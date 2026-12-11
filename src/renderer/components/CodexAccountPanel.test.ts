@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { CodexAccountPanel } from './CodexAccountPanel';
 import { button, change, click, createView, deferred } from './visibility.test-helper';
 import type { CodexAccountSnapshot, CodexConfigurationSnapshot } from '../../shared/codex-types';
@@ -11,7 +11,7 @@ const accountSnapshot: CodexAccountSnapshot = {
   summary: { lifetimeTokens: 1000, peakDailyTokens: 700, longestRunningTurnSec: 90, currentStreakDays: 2, longestStreakDays: 5 },
   dailyUsage: [{ date: '2026-09-07', tokens: 300 }, { date: '2026-09-08', tokens: 700 }],
   rateLimits: [{ id: 'codex', name: 'Codex', primary: { usedPercent: 25, windowMinutes: 300, resetsAt: '2026-09-08T17:00:00Z' },
-    secondary: { usedPercent: null, windowMinutes: null, resetsAt: null } }], warnings: ['Usage excludes local estimates'],
+    secondary: { usedPercent: null, windowMinutes: null, resetsAt: null } }], resetCredits: { availableCount: 0, soonestExpiresAt: null }, warnings: ['Usage excludes local estimates'],
 };
 const configSnapshot: CodexConfigurationSnapshot = {
   status: 'ready', lastUpdated: '2026-09-08T12:00:00Z', error: null,
@@ -24,7 +24,7 @@ const sessions = [{ id: 'one', label: 'Project One', cliTool: 'codex' }, { id: '
 let view: ReturnType<typeof createView>;
 let account: ReturnType<typeof vi.fn>;
 let configuration: ReturnType<typeof vi.fn>;
-let loaded: ReturnType<typeof vi.fn>;
+let loaded: Mock<() => void>;
 beforeEach(() => {
   view = createView();
   account = vi.fn().mockResolvedValue(accountSnapshot);

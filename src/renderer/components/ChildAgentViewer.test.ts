@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ChildAgentViewer } from './ChildAgentViewer';
 import { createView, deferred } from './visibility.test-helper';
 import type { ChildAgentInfo, ChildAgentTranscript } from '../../shared/child-agents';
@@ -21,9 +21,9 @@ const transcript = (over: Partial<ChildAgentTranscript> = {}): ChildAgentTranscr
 let view: ReturnType<typeof createView>;
 let fetchTranscript: ReturnType<typeof vi.fn>;
 let release: ReturnType<typeof vi.fn>;
-let close: ReturnType<typeof vi.fn>;
-let resize: ReturnType<typeof vi.fn>;
-let resizeEnd: ReturnType<typeof vi.fn>;
+let close: Mock<() => void>;
+let resize: Mock<() => void>;
+let resizeEnd: Mock<() => void>;
 const text = () => view.container.textContent ?? '';
 const panel = () => view.container.querySelector<HTMLElement>('.child-agent-panel')!;
 const body = () => view.container.querySelector<HTMLElement>('.child-agent-panel-body')!;

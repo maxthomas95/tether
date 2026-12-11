@@ -5,12 +5,13 @@ import type { CliToolId } from '../../shared/types';
 const transportHarness = vi.hoisted(() => {
   const state = {
     instances: [] as Array<{
-      start: ReturnType<typeof vi.fn>;
-      dispose: ReturnType<typeof vi.fn>;
-      onData: ReturnType<typeof vi.fn>;
-      onExit: ReturnType<typeof vi.fn>;
+      start: ReturnType<typeof vi.fn<(options: TransportStartOptions) => Promise<void>>>;
+      dispose: ReturnType<typeof vi.fn<() => void>>;
+      onData: ReturnType<typeof vi.fn<(callback: (data: string) => void) => void>>;
+      onExit: ReturnType<typeof vi.fn<(callback: (info: TransportExitInfo) => void) => void>>;
+      kill: ReturnType<typeof vi.fn<() => void>>;
     }>,
-    startImpl: vi.fn(async () => undefined),
+    startImpl: vi.fn<(options: TransportStartOptions) => Promise<void>>(async () => undefined),
   };
 
   class FakeLocalTransport implements SessionTransport {

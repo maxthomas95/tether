@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { BACKOFF_MS, HEALTHY_MS, RemoteProbeChannels } from './remote-probe-channels';
 import { RemoteProbeRequestError } from './remote-command';
 import { RemoteAuthError, clearRemoteAuthFailure, markRemoteAuthFailed, resetRemoteAuthState } from './remote-auth-state';
@@ -14,7 +14,7 @@ const request: RemoteSubagentRequest = { op: 'subagents', cli: 'claude', session
 const reply = { op: 'subagents', status: 'ready', found: false, agents: [], total: 0, more: false, now: 0 };
 
 function fakeConnection() {
-  const poll = vi.fn(async () => reply);
+  const poll = vi.fn<(request: RemoteSubagentRequest) => Promise<typeof reply>>(async () => reply);
   const connection = { poll, close: vi.fn(), isDead: vi.fn(() => false) };
   return { connection: connection as unknown as RemoteUsageConnection, poll, close: connection.close, isDead: connection.isDead };
 }
@@ -22,7 +22,7 @@ function fakeConnection() {
 let clock: number;
 beforeEach(() => { vi.useFakeTimers(); clock = 1_000_000; resetRemoteAuthState(); });
 afterEach(() => vi.useRealTimers());
-const channels = (connect: ReturnType<typeof vi.fn>) => new RemoteProbeChannels(connect as never, () => clock);
+const channels = (connect: Mock<(environmentId: string, workspace: string) => Promise<RemoteUsageConnection>>) => new RemoteProbeChannels(connect as never, () => clock);
 
 describe('RemoteProbeChannels', () => {
   it('starts one reader per host however many sessions and polls use it, and asks for a resident one', async () => {
@@ -38,7 +38,7 @@ describe('RemoteProbeChannels', () => {
   });
 
   it('keeps Coder workspaces apart but shares SSH sessions of one environment', async () => {
-    const connect = vi.fn(async () => fakeConnection().connection);
+    const connect = vi.fn(async (_environmentId: string, _workspace: string) => fakeConnection().connection);
     const pool = channels(connect);
     await pool.acquire(coderA).call(request);
     await pool.acquire(coderB).call(request);
@@ -102,8 +102,8 @@ describe('RemoteProbeChannels', () => {
   it('keeps a live reader through error replies and slow requests, however often, while other sessions are served', async () => {
     const reader = fakeConnection();
     // Session A's request always errors; session B's always works; A is also sometimes slow.
-    reader.poll.mockImplementation(async (r: unknown) => {
-      if ((r as { sessionId: string }).sessionId === 'bad') throw new RemoteProbeRequestError('Invalid remote subagent reply', 'reply');
+    reader.poll.mockImplementation(async r => {
+      if (r.sessionId === 'bad') throw new RemoteProbeRequestError('Invalid remote subagent reply', 'reply');
       return reply;
     });
     const connect = vi.fn(async () => reader.connection);

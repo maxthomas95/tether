@@ -217,7 +217,7 @@ describe('Pip sidebar interactions', () => {
     await advance(PIP_COMMENT_COOLDOWN_MS);
     await state('running');
     await advance(6 * 60_000);
-    await state('waiting', 'input');
+    await state('waiting', 'idle');
     await advance(600);
     expect(comment).toHaveBeenLastCalledWith({ event: 'longTurn', sessionId: 'a' });
     expect(line()).toBe('Marathon done.');

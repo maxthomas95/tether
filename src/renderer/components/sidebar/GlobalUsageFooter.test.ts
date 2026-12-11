@@ -15,6 +15,8 @@ vi.mock('../../hooks/useUsage', () => ({ useUsage: () => hook.value }));
 
 import { GlobalUsageFooter } from './GlobalUsageFooter';
 
+type FooterProps = NonNullable<Parameters<typeof GlobalUsageFooter>[0]>;
+
 // Midday UTC, so the local and UTC calendar dates agree wherever the suite runs.
 const NOW = new Date('2026-03-11T12:00:00Z');
 const TODAY = '2026-03-11';
@@ -62,7 +64,7 @@ describe('GlobalUsageFooter', () => {
   it("shows today's cost, the week total and a seven-day sparkline ending today", async () => {
     setHook(usage([day(TODAY, 2.5), day('2026-03-09', 7.5), day('2026-02-20', 100)]));
     const onOpenHistory = vi.fn();
-    await view.render(React.createElement(GlobalUsageFooter, { onOpenHistory }));
+    await view.render(React.createElement<FooterProps>(GlobalUsageFooter, { onOpenHistory }));
 
     expect(values()).toEqual(['$2.50', '$10.00']);
     const bars = [...view.container.querySelectorAll<HTMLElement>('.global-usage-spark-bar')];
@@ -109,7 +111,7 @@ describe('GlobalUsageFooter', () => {
     ] as UsageInfo['byEnvironment'];
     setHook(usage([day(TODAY, 1)], { byEnvironment }));
     const environments = [{ id: 'env-1', name: 'Linux VM' }] as EnvironmentInfo[];
-    await view.render(React.createElement(GlobalUsageFooter, { environments }));
+    await view.render(React.createElement<FooterProps>(GlobalUsageFooter, { environments }));
 
     const title = footer().title;
     expect(title).toContain('By environment (all-time):');
@@ -146,7 +148,7 @@ describe('GlobalUsageFooter', () => {
     const onBudgetCrossed = vi.fn();
     const budget = { dailyUsd: 5, weeklyUsd: null };
     setHook(usage([day(TODAY, 6)]), { budget });
-    await view.render(React.createElement(GlobalUsageFooter, { onBudgetCrossed }));
+    await view.render(React.createElement<FooterProps>(GlobalUsageFooter, { onBudgetCrossed }));
     await act(async () => { await Promise.resolve(); });
 
     expect(onBudgetCrossed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ period: 'daily', cost: 6, threshold: 5 }));
@@ -158,7 +160,7 @@ describe('GlobalUsageFooter', () => {
     // A usage refresh in the same period, with the marker now stored, stays quiet.
     config.get.mockImplementation(async (name: string) => (name === markerKey ? period : null));
     setHook(usage([day(TODAY, 7)]), { budget });
-    await view.render(React.createElement(GlobalUsageFooter, { onBudgetCrossed }));
+    await view.render(React.createElement<FooterProps>(GlobalUsageFooter, { onBudgetCrossed }));
     await act(async () => { await Promise.resolve(); });
     expect(onBudgetCrossed).toHaveBeenCalledOnce();
   });
@@ -167,7 +169,7 @@ describe('GlobalUsageFooter', () => {
     const budget = { dailyUsd: 50, weeklyUsd: 5 };
     setHook(usage([day(TODAY, 6)]), { budget });
     const onBudgetCrossed = vi.fn(() => { throw new Error('toast failed'); });
-    await view.render(React.createElement(GlobalUsageFooter, { onBudgetCrossed }));
+    await view.render(React.createElement<FooterProps>(GlobalUsageFooter, { onBudgetCrossed }));
     await act(async () => { await Promise.resolve(); });
 
     expect(onBudgetCrossed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ period: 'weekly' }));

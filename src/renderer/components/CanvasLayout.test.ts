@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasState } from '../lib/canvas-layout';
+import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import { CanvasLayout } from './CanvasLayout';
 
 const paneProps: Array<Record<string, unknown>> = [];
@@ -46,8 +47,9 @@ afterEach(() => {
 describe('CanvasLayout terminal search forwarding', () => {
   it('passes search state to visible canvas panes', () => {
     const state: CanvasState = {
-      panels: [{ id: 'canvas-pane', sessionId: 'session-a', x: 0, y: 0, width: 500, height: 360 }],
+      panels: [{ id: 'canvas-pane', sessionId: 'session-a', x: 0, y: 0, width: 500, height: 360, z: 0 }],
       viewport: { x: 0, y: 0, width: 800, height: 600 },
+      initialized: true,
       focusedPaneId: 'canvas-pane',
       maximizedPaneId: null,
     };
@@ -56,8 +58,8 @@ describe('CanvasLayout terminal search forwarding', () => {
       state,
       dispatch: vi.fn(),
       termManager,
-      sessions: [{ id: 'session-a', label: 'Canvas', state: 'running', workingDir: '', createdAt: 0, updatedAt: 0 }],
-      environments: [{ id: 'local', name: 'Local', type: 'local' }],
+      sessions: [{ id: 'session-a', environmentId: null, label: 'Canvas', state: 'running', workingDir: '', createdAt: '' }] as SessionInfo[],
+      environments: [{ id: 'local', name: 'Local', type: 'local', config: {}, envVars: {}, sessionCount: 1 }] as EnvironmentInfo[],
       defaultFontSize: 14,
       onFontSizeDelta: vi.fn(),
       onRestartInPane: vi.fn(),
@@ -82,8 +84,8 @@ describe('CanvasLayout terminal search forwarding', () => {
       state,
       dispatch: vi.fn(),
       termManager,
-      sessions: [{ id: 'session-a', label: 'Canvas', state: 'running', workingDir: '', createdAt: 0, updatedAt: 0 }],
-      environments: [{ id: 'local', name: 'Local', type: 'local' }],
+      sessions: [{ id: 'session-a', environmentId: null, label: 'Canvas', state: 'running', workingDir: '', createdAt: '' }] as SessionInfo[],
+      environments: [{ id: 'local', name: 'Local', type: 'local', config: {}, envVars: {}, sessionCount: 1 }] as EnvironmentInfo[],
       defaultFontSize: 14,
       onFontSizeDelta: vi.fn(),
       onRestartInPane: vi.fn(),

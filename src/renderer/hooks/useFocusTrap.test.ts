@@ -13,7 +13,7 @@ import { useFocusTrap } from './useFocusTrap';
  * container holding the children passed in. Renders into a real (jsdom) DOM so
  * focus and keydown behave as in the browser.
  */
-function Dialog({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+function Dialog({ enabled, children }: { enabled: boolean; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, enabled);
   return createElement('div', { ref, 'data-testid': 'dialog' }, children);
