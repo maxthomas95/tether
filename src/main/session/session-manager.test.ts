@@ -1331,6 +1331,31 @@ describe('SessionManager', () => {
     });
   });
 
+  describe('shutdown', () => {
+    it('disposes sessions and waits for their PTYs to exit', async () => {
+      await manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks());
+      const transport = transportHarness.state.instances[0] as unknown as { dispose: ReturnType<typeof vi.fn>; waitForExit?: (ms: number) => Promise<boolean> };
+      const waitForExit = vi.fn(async () => true);
+      transport.waitForExit = waitForExit;
+
+      await expect(manager.shutdown(1500)).resolves.toBe(0);
+      expect(transport.dispose).toHaveBeenCalled();
+      expect(waitForExit).toHaveBeenCalledWith(1500);
+      expect(manager.listSessions()).toEqual([]);
+      await expect(manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks())).rejects.toThrow('Session manager is disposed');
+    });
+
+    it('reports PTYs that outlive the timeout and tolerates transports without waitForExit', async () => {
+      await manager.createSession({ workingDir: '/a', cliTool: 'custom' }, callbacks());
+      await manager.createSession({ workingDir: '/b', cliTool: 'custom' }, callbacks());
+      const [slow] = transportHarness.state.instances as unknown as Array<{ waitForExit?: (ms: number) => Promise<boolean> }>;
+      slow.waitForExit = vi.fn(async () => false);
+
+      await expect(manager.shutdown(10)).resolves.toBe(1);
+      await expect(manager.shutdown(10)).resolves.toBe(0);
+    });
+  });
+
   describe('forceKill', () => {
     async function createRunningSession(cb: ReturnType<typeof callbacks>) {
       await manager.createSession({

@@ -10,6 +10,9 @@ import { getLocalThemeCatalog } from '../themes/local-themes';
 export { SECRET_CONFIG_KEYS, isSecretConfigValue } from '../db/secret-storage';
 import { isSecretConfigValue } from '../db/secret-storage';
 
+const VAULT_CONFIG_KEY = /^vault(?:Enabled|Addr|Role|Mount|Namespace|Token|Identity)/;
+type ConfigEntry = readonly [key: string, value: string];
+
 export function encryptConfigValue(key: string, value: string): string {
   return isSecretConfigValue(key, value)
     ? encryptSecretForStorage(value, `setting ${key}`)
@@ -20,6 +23,47 @@ export function decryptConfigValue(key: string, value: string): string {
   return isSecretConfigValue(key, value)
     ? decryptSecretFromStorage(value, `setting ${key}`)
     : value;
+}
+
+function validateConfigEntry(key: unknown, value: unknown): ConfigEntry {
+  if (typeof key !== 'string' || key.length === 0 || typeof value !== 'string') {
+    throw new Error('Config keys must be non-empty strings and values must be strings');
+  }
+  if (VAULT_CONFIG_KEY.test(key)) throw new Error('Use Vault settings to change Vault configuration');
+  return [key, value];
+}
+
+function validateConfigEntries(values: unknown): ConfigEntry[] {
+  if (typeof values !== 'object' || values === null || Array.isArray(values)) {
+    throw new Error('Config batch must be a record of string values');
+  }
+  return Object.entries(values).map(([key, value]) => validateConfigEntry(key, value));
+}
+
+async function runConfigSideEffects(entries: ConfigEntry[]): Promise<void> {
+  if (entries.some(([key]) => key === PIP_SETTINGS_KEY)) cancelPipComments();
+
+  const themeEntry = entries.find(([key]) => key === 'theme');
+  if (!themeEntry) return;
+
+  // Forward theme changes to the docs window so it stays in sync.
+  const { getDocsWindow } = await import('../index');
+  const dw = getDocsWindow();
+  if (dw && !dw.isDestroyed()) {
+    const theme = getTheme(themeEntry[1]);
+    dw.setTitleBarOverlay({ ...theme.titlebar, height: 36 });
+    dw.webContents.send(IPC.DOCS_THEME_CHANGED, theme.name, getLocalThemeCatalog().themes);
+  }
+}
+
+async function saveConfigEntries(entries: ConfigEntry[]): Promise<void> {
+  // Encrypt every value before changing the database so encryption failures leave it untouched.
+  const encryptedEntries = entries.map(([key, value]) => [key, encryptConfigValue(key, value)] as const);
+  const { getDb, saveDb } = await import('../db/database');
+  const config = getDb().config;
+  for (const [key, value] of encryptedEntries) config[key] = value;
+  saveDb();
+  await runConfigSideEffects(entries);
 }
 
 export function registerConfigHandlers(ctx: HandlerContext): void {
@@ -36,21 +80,12 @@ export function registerConfigHandlers(ctx: HandlerContext): void {
   });
 
   ipc.handle(IPC.CONFIG_SET, async (_event, key: string, value: string) => {
-    if (/^vault(?:Enabled|Addr|Role|Mount|Namespace|Token|Identity)/.test(key)) throw new Error('Use Vault settings to change Vault configuration');
-    const { getDb, saveDb } = await import('../db/database');
-    getDb().config[key] = encryptConfigValue(key, value);
-    saveDb();
-    if (key === PIP_SETTINGS_KEY) cancelPipComments();
-    // Forward theme changes to the docs window so it stays in sync.
-    if (key === 'theme') {
-      const { getDocsWindow } = await import('../index');
-      const dw = getDocsWindow();
-      if (dw && !dw.isDestroyed()) {
-        const theme = getTheme(value);
-        dw.setTitleBarOverlay({ ...theme.titlebar, height: 36 });
-        dw.webContents.send(IPC.DOCS_THEME_CHANGED, theme.name, getLocalThemeCatalog().themes);
-      }
-    }
+    await saveConfigEntries([validateConfigEntry(key, value)]);
+  });
+
+  ipc.handle(IPC.CONFIG_SET_MANY, async (_event, values: Record<string, string>) => {
+    const entries = validateConfigEntries(values);
+    await saveConfigEntries(entries);
   });
 
   // === Default CLI flags (legacy flat + per-tool) ===

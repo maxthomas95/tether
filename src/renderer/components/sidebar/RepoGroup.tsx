@@ -13,6 +13,8 @@ interface RepoGroupProps {
   /** Local repo groups get a branch + uncommitted-change badge; SSH/Coder never do. */
   environmentType: EnvironmentType;
   sessions: SessionInfo[];
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   activeSessionId: string | null;
   /** Set of session ids currently visible in some pane (i.e. mounted and not
    *  hidden behind a maximize). Sessions outside this set get the
@@ -77,6 +79,8 @@ export function RepoGroup({
   environmentId,
   environmentType,
   sessions,
+  collapsed,
+  onToggleCollapsed,
   activeSessionId,
   visibleSessionIds,
   bangSuppressedIds,
@@ -110,7 +114,6 @@ export function RepoGroup({
   onOpenChildAgent,
   viewedChildAgent,
 }: RepoGroupProps) {
-  const [collapsed, setCollapsed] = useState(false);
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -194,8 +197,8 @@ export function RepoGroup({
     >
       <div
         className={headerClasses}
-        onClick={() => setCollapsed(c => !c)}
-        onKeyDown={onKeyActivate(() => setCollapsed(c => !c))}
+        onClick={onToggleCollapsed}
+        onKeyDown={onKeyActivate(onToggleCollapsed)}
         role="button"
         tabIndex={0}
         onContextMenu={handleContextMenu}

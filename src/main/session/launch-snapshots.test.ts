@@ -33,6 +33,7 @@ import {
   createLaunchSnapshot,
   persistLaunchSnapshot,
   prepareLaunchSnapshot,
+  pruneLaunchSnapshots,
   readLaunchIntent,
 } from './launch-snapshots';
 
@@ -124,6 +125,50 @@ describe('launch snapshots', () => {
     const intent = captureLaunchIntent({ workingDir: '/repo', env: {}, cliArgs: [], disabledInheritedFlags: [] });
     expect(intent).toBeNull();
     expect(createLaunchSnapshot(intent)).toBeUndefined();
+  });
+
+  it('keeps snapshots referenced by the saved workspace', () => {
+    getDb().launchSnapshots = {
+      workspace: { id: 'workspace', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+      orphan: { id: 'orphan', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    };
+    getDb().savedWorkspace = { sessions: [{ workingDir: '/repo', label: 'Saved', launchSnapshotId: 'workspace' }], activeIndex: 0 };
+
+    expect(pruneLaunchSnapshots()).toBe(1);
+    expect(getDb().launchSnapshots).toEqual({
+      workspace: { id: 'workspace', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    });
+  });
+
+  it('keeps snapshots referenced by recipe sessions', () => {
+    getDb().launchSnapshots = {
+      recipe: { id: 'recipe', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+      orphan: { id: 'orphan', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    };
+    getDb().workspaceRecipes = [{ sessions: [{ launchSnapshotId: 'recipe' }] }] as never;
+
+    expect(pruneLaunchSnapshots()).toBe(1);
+    expect(Object.keys(getDb().launchSnapshots)).toEqual(['recipe']);
+  });
+
+  it('removes all orphaned snapshots', () => {
+    getDb().launchSnapshots = {
+      first: { id: 'first', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+      second: { id: 'second', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    };
+
+    expect(pruneLaunchSnapshots()).toBe(2);
+    expect(getDb().launchSnapshots).toEqual({});
+  });
+
+  it('does not save when every snapshot is still referenced', () => {
+    getDb().launchSnapshots = {
+      workspace: { id: 'workspace', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    };
+    getDb().savedWorkspace = { sessions: [{ workingDir: '/repo', label: 'Saved', launchSnapshotId: 'workspace' }], activeIndex: 0 };
+
+    expect(pruneLaunchSnapshots()).toBe(0);
+    expect(fs.existsSync(path.join(electronState.userData, 'data.json'))).toBe(false);
   });
 
   it('rejects missing, plaintext, malformed, unsupported, decryption, deleted-profile, and keychain failures', () => {

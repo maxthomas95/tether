@@ -7,13 +7,15 @@ import { button, change, click, createView } from './visibility.test-helper';
 
 let view: ReturnType<typeof createView>;
 let saveFlags: ReturnType<typeof vi.fn>;
+let saveSettings: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   view = createView();
   saveFlags = vi.fn().mockResolvedValue(undefined);
+  saveSettings = vi.fn().mockResolvedValue(undefined);
   const list = () => Promise.resolve([]);
   window.electronAPI = {
     platform: 'win32',
-    config: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(undefined),
+    config: { get: vi.fn().mockResolvedValue(null), setMany: saveSettings,
       getDefaultEnvVars: async () => ({}), setDefaultEnvVars: vi.fn().mockResolvedValue(undefined),
       getDefaultCliFlagsPerTool: async () => ({ claude: ['--verbose'], codex: ['--model saved'], opencode: ['--pure'] }),
       setDefaultCliFlagsForTool: saveFlags },
@@ -62,5 +64,6 @@ describe('CLI settings navigation and persistence', () => {
     expect(saveFlags).toHaveBeenCalledWith('claude', ['--verbose']);
     expect(saveFlags).toHaveBeenCalledWith('codex', ['--model saved']);
     expect(saveFlags).toHaveBeenCalledWith('opencode', ['--pure', '--model provider/model']);
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: 'default-dark', uiDensity: 'comfortable' }));
   });
 });

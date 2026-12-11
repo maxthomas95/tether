@@ -618,6 +618,7 @@ export interface TetherAPI {
   config: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
+    setMany(values: Record<string, string>): Promise<void>;
     getDefaultEnvVars(): Promise<Record<string, string>>;
     setDefaultEnvVars(vars: Record<string, string>): Promise<void>;
     getDefaultCliFlags(): Promise<string[]>;

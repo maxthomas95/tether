@@ -30,6 +30,14 @@ export function saveDb(): void {
   // no-op in tests — data is in memory
 }
 
+export function scheduleSaveDb(): void {
+  // no-op in tests - data is in memory
+}
+
+export function flushPendingSave(): void {
+  // no-op in tests - data is in memory
+}
+
 export function closeDb(): void {
   data = createFreshDb();
 }
