@@ -26,7 +26,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode
 
 ## Architecture
 
-- **Main process:** Session Manager, Transport Adapters (Local/SSH/Coder), Session Registry (JSON), Status Detector, CLI Hook Bridge (Claude/Codex overlays), Notification Service, Vault client, Usage/Quota services, Update checker, Git providers (GitHub/ADO/Gitea), Claude/Codex/Copilot/OpenCode transcript readers, Helm MCP bridge, J.O.B.S. office integration (probe/launch + webhook bridge), Diagnostics export
+- **Main process:** Session Manager, Transport Adapters (Local/SSH/Coder), Session Registry (JSON), Status Detector, CLI Hook Bridge (Claude/Codex overlays), Notification Service, Vault client, Usage/Quota services, Update checker, Git providers (GitHub/ADO/Gitea), Claude/Codex/Copilot/OpenCode transcript readers, J.O.B.S. office integration (probe/launch + webhook bridge), Diagnostics export
 - **Renderer process:** React UI — grouped sidebar and read-only child viewers, single/split/Canvas terminals, workspace recipes, terminal search, settings/launch dialogs, first-run wizard, optional GIF/Pip panels
 - **Transport interface:** All adapters implement `SessionTransport` — the UI is environment-agnostic
 - **Data flow:** Keystroke → xterm.js → IPC → transport.write() → PTY stdin → CLI → PTY stdout → status detector (copy) + IPC → xterm.js → screen
@@ -143,7 +143,7 @@ npm test             # Vitest tests
 npm run test:packaging # Packaging helper tests
 ```
 
-Also run `npm run test:security` and the documented dependency gates when relevant. For packaging changes, run `npm run package` and `npm run verify:package`; releases also require `npm run make` and packaged runtime smoke. CI separately builds/audits Helm and audits root/runtime dependencies; see `.github/workflows/ci.yml` and `docs/DEPENDENCY_SECURITY.md`. Settings has ten sections, including CLI tools and Pip. See `src/docs/settings.md` for controls and save behavior.
+Also run `npm run test:security` and the documented dependency gates when relevant. For packaging changes, run `npm run package` and `npm run verify:package`; releases also require `npm run make` and packaged runtime smoke. CI separately audits root/runtime dependencies; see `.github/workflows/ci.yml` and `docs/DEPENDENCY_SECURITY.md`. Settings has ten sections, including CLI tools and Pip. See `src/docs/settings.md` for controls and save behavior.
 
 **Native packaging:** Forge uses pinned prebuilt node-pty binaries instead of rebuilding with unsupported Visual Studio toolchains. Windows local/Coder PTYs use bundled ConPTY DLL support so shutdown works with `RunAsNode` disabled. Keep the packaged verifier and real PTY startup/stop smoke green; app state remains JSON.
 
@@ -181,9 +181,6 @@ src/
       hook-service.ts                 # Hook overlay lifecycle manager
     notifications/
       notification-service.ts         # Desktop notification dispatch + preferences
-    helm/
-      bridge.ts                       # MCP spawn_session tool for helm sessions
-      integration.ts                  # MCP server lifecycle per helm-enabled session
     diagnostics/
       diagnostics-service.ts          # Scrubbed diagnostic bundle export
       scrub.ts                        # Sensitive-value redaction
@@ -336,7 +333,6 @@ src/
     vault.md
     git-providers.md
     usage-quota.md
-    helm.md
   docs-renderer/                      # Docs window renderer entry + styles
 ```
 

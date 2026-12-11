@@ -9,7 +9,6 @@ const sessionManagerMock = vi.hoisted(() => ({
   listSessions: vi.fn().mockReturnValue([]),
   stopSession: vi.fn(),
   renameSession: vi.fn(),
-  setHelmEnabled: vi.fn(),
   removeSession: vi.fn(),
   writeToSession: vi.fn(),
   resizeSession: vi.fn(),
@@ -17,7 +16,6 @@ const sessionManagerMock = vi.hoisted(() => ({
 }));
 const sessionExtras = vi.hoisted(() => ({
   findVaultRefInSession: vi.fn(),
-  setHelmChildCallbacks: vi.fn(),
 }));
 vi.mock('../session/session-manager', () => ({
   sessionManager: sessionManagerMock,
@@ -83,9 +81,8 @@ describe('session-handlers', () => {
     registerSessionHandlers(harness.ctx);
   });
 
-  it('registers a Helm child-callback bundle once', () => {
-    expect(sessionExtras.setHelmChildCallbacks).toHaveBeenCalledTimes(1);
-  });
+  /** The callback bundle the handler passed to the most recent createSession call. */
+  const lastCallbacks = () => sessionManagerMock.createSession.mock.calls.at(-1)?.[1];
 
   describe('SESSION_CREATE', () => {
     it('creates a session and returns toInfo()', async () => {
@@ -129,7 +126,7 @@ describe('session-handlers', () => {
       sessionManagerMock.createSession.mockResolvedValue(session);
       sessionManagerMock.getSession.mockReturnValue(session);
       await harness.invoke(IPC.SESSION_CREATE, { workingDir: '/repo', cliTool, environmentId: 'remote-env' });
-      sessionExtras.setHelmChildCallbacks.mock.calls[0][0].onExit('s1', { exitCode: 0 });
+      lastCallbacks().onExit('s1', { exitCode: 0 });
       expect(usageServiceMock.trackSession).not.toHaveBeenCalled();
       expect(usageServiceMock.untrackSession).not.toHaveBeenCalled();
     });
@@ -142,10 +139,12 @@ describe('session-handlers', () => {
       ['remote-env', 'ssh', false],
       ['remote-env', 'coder', false],
       ['missing-env', undefined, false],
-    ] as const)('only untracks local OpenCode usage (%s, %s)', (environmentId, type, local) => {
+    ] as const)('only untracks local OpenCode usage (%s, %s)', async (environmentId, type, local) => {
+      sessionManagerMock.createSession.mockResolvedValue(fakeSession());
+      await harness.invoke(IPC.SESSION_CREATE, { workingDir: '/repo' });
       environmentRepoMocks.getEnvironment.mockReturnValue(type ? { type } : undefined);
       sessionManagerMock.getSession.mockReturnValue(fakeSession({ cliTool: 'opencode', toolSessionId: 'oc-id', environmentId }));
-      sessionExtras.setHelmChildCallbacks.mock.calls[0][0].onExit('s1', { exitCode: 0 });
+      lastCallbacks().onExit('s1', { exitCode: 0 });
       if (local) expect(usageServiceMock.untrackSession).toHaveBeenCalledWith('oc-id');
       else expect(usageServiceMock.untrackSession).not.toHaveBeenCalled();
     });
@@ -188,15 +187,12 @@ describe('session-handlers', () => {
     ]);
   });
 
-  it('SESSION_STOP / REMOVE / SET_HELM forward sessionId to manager', async () => {
+  it('SESSION_STOP / REMOVE forward sessionId to manager', async () => {
     await harness.invoke(IPC.SESSION_STOP, 's1');
     expect(sessionManagerMock.stopSession).toHaveBeenCalledWith('s1');
 
     await harness.invoke(IPC.SESSION_REMOVE, 's3');
     expect(sessionManagerMock.removeSession).toHaveBeenCalledWith('s3');
-
-    await harness.invoke(IPC.SESSION_SET_HELM_ENABLED, 's4', true);
-    expect(sessionManagerMock.setHelmEnabled).toHaveBeenCalledWith('s4', true);
   });
 
   it('SESSION_RENAME updates the manager', async () => {

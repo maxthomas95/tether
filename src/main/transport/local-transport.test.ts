@@ -23,7 +23,7 @@ describe('LocalTransport', () => {
   it('runs maintenance argv without tokenizing or adding conversation flags', async () => {
     platform.set('linux');
     await new LocalTransport().start(baseOptions({ cliTool: 'claude', cliArgs: ['--verbose'],
-      toolSessionId: 'conversation', initialPrompt: 'agent prompt',
+      toolSessionId: 'conversation',
       command: { file: 'example-cli', args: ['--home', '/path with spaces', 'update'] } }));
     expect(ptySpawnSpy.mock.calls[0].slice(0, 2)).toEqual(['example-cli', ['--home', '/path with spaces', 'update']]);
   });
@@ -49,13 +49,13 @@ describe('LocalTransport', () => {
     expect(ptySpawnSpy.mock.calls[0][2].useConptyDll).toBe(true);
   });
 
-  it('on win32, preserves quoted prompts through a direct shim launch', async () => {
+  it('on win32, preserves quoted args through a direct shim launch', async () => {
     platform.set('win32');
-    const prompt = 'say "hello" & continue';
-    await new LocalTransport().start(baseOptions({ binaryName: 'tether-test-direct-shim', initialPrompt: prompt }));
+    const arg = '--note=say "hello" & continue';
+    await new LocalTransport().start(baseOptions({ binaryName: 'tether-test-direct-shim', cliArgs: [arg] }));
     const [file, args] = ptySpawnSpy.mock.calls[0];
     expect(file).toBe(process.execPath);
-    expect(args).toEqual(['C:\\tools\\node_modules\\tool\\bin\\tool.js', prompt]);
+    expect(args).toEqual(['C:\\tools\\node_modules\\tool\\bin\\tool.js', arg]);
     expect(file).not.toBe('cmd.exe');
   });
 
@@ -88,7 +88,7 @@ describe('LocalTransport', () => {
     platform.set('win32');
     await expect(new LocalTransport().start(baseOptions({
       binaryName: 'tether-test-missing-cli',
-      initialPrompt: 'foo"bar',
+      cliArgs: ['--note=foo"bar'],
     }))).rejects.toThrow(/double quotes/);
     expect(ptySpawnSpy).not.toHaveBeenCalled();
   });
@@ -117,16 +117,6 @@ describe('LocalTransport', () => {
     }));
     const [, args] = ptySpawnSpy.mock.calls[0];
     expect(args).toEqual(['--mcp-config=C:\\Users\\Max Thomas\\AppData\\config.json']);
-  });
-
-  it('appends initialPrompt as a single un-tokenized arg', async () => {
-    platform.set('linux');
-    await new LocalTransport().start(baseOptions({
-      cliArgs: ['--model', 'sonnet'],
-      initialPrompt: 'fix the bug in foo bar',
-    }));
-    const [, args] = ptySpawnSpy.mock.calls[0];
-    expect(args).toEqual(['--model', 'sonnet', 'fix the bug in foo bar']);
   });
 
   it('passes claudeSessionId through buildCliArgsForTool as --session-id', async () => {

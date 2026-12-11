@@ -279,9 +279,9 @@ describe('prefs persistence helpers', () => {
   });
 
   it('writePrefsToConfig does not pollute unrelated config keys', () => {
-    const cfg: Record<string, string> = { theme: 'mocha', allowHelm: 'true' };
+    const cfg: Record<string, string> = { theme: 'mocha', showResumeBadge: 'true' };
     writePrefsToConfig(cfg, DEFAULT_NOTIFICATION_PREFS);
     expect(cfg.theme).toBe('mocha');
-    expect(cfg.allowHelm).toBe('true');
+    expect(cfg.showResumeBadge).toBe('true');
   });
 });

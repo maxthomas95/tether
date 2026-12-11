@@ -31,10 +31,6 @@ interface SessionItemProps {
   onCliMaintenance?: () => void;
   /** When true, render a small ↻ marker for sessions launched via resume. */
   showResumeBadge?: boolean;
-  /** When true, render the "Enable/Disable Helm" context menu item (global Allow Helm is on). */
-  allowHelm?: boolean;
-  /** Called when the user toggles Helm on this session. */
-  onToggleHelm?: (enabled: boolean) => void;
   /** When provided, render the "Mute notifications" / "Unmute notifications" context-menu toggle. */
   onToggleNotificationsMuted?: (muted: boolean) => void;
   nested?: boolean;
@@ -70,7 +66,7 @@ const PREVIEW_HOVER_DELAY_MS = 350;
  */
 let activeReorderSource: { id: string; environmentId: string | null; workingDir: string } | null = null;
 
-export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove, onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, allowHelm, onToggleHelm, onToggleNotificationsMuted, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden, onFocusPane, getPreviewLines }: SessionItemProps) {
+export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove, onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden, onFocusPane, getPreviewLines }: SessionItemProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(session.label);
@@ -284,22 +280,6 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
                   ↻
                 </span>
               )}
-              {session.helmEnabled && allowHelm && (
-                <span
-                  title="Helm enabled — can dispatch child sessions"
-                  style={{ marginLeft: 6, opacity: 0.75, fontSize: 11 }}
-                >
-                  ⚓
-                </span>
-              )}
-              {session.parentSessionId && (
-                <span
-                  title="Dispatched by another session via Helm"
-                  style={{ marginLeft: 6, opacity: 0.75, fontSize: 11 }}
-                >
-                  🪝
-                </span>
-              )}
               {session.notificationsMuted && (
                 <span
                   title="Notifications muted"
@@ -380,18 +360,6 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
               onClick={() => { setShowMenu(false); onCliMaintenance(); }}
               onKeyDown={onKeyActivate(() => { setShowMenu(false); onCliMaintenance(); })}>
               Check / update CLI…
-            </div>
-          )}
-          {allowHelm && onToggleHelm && (
-            <div
-              className="context-menu-item"
-              role="menuitem"
-              tabIndex={0}
-              onClick={() => { setShowMenu(false); onToggleHelm(!session.helmEnabled); }}
-              onKeyDown={onKeyActivate(() => { setShowMenu(false); onToggleHelm(!session.helmEnabled); })}
-              title={session.helmEnabled ? 'Restart session to unwire the Helm MCP' : 'Restart session to wire the Helm MCP'}
-            >
-              {session.helmEnabled ? 'Disable Helm' : 'Enable Helm'}
             </div>
           )}
           {onToggleNotificationsMuted && (

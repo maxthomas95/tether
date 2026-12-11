@@ -26,10 +26,6 @@ export interface SavedSession {
   claudeSessionId?: string;
   /** Source repo path when this session was created as a managed worktree. */
   worktreeOf?: string;
-  /** When true, re-wire the Helm MCP on next launch of this session. */
-  helmEnabled?: boolean;
-  /** Parent Helm session id for dispatched children — drives the 🪝 badge. */
-  parentSessionId?: string;
   /** Opaque id for main-only encrypted launch intent. */
   launchSnapshotId?: string;
   /** Renderer recovery metadata: retry this entry on the next app launch. */

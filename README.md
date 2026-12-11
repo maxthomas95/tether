@@ -39,7 +39,7 @@ Download the [latest stable Windows release](https://github.com/maxthomas95/teth
 - **Setup installer** — `Tether-x.y.z-Setup.exe` (recommended)
 - **Portable zip** — `Tether-x.y.z-portable.zip` (no install required)
 
-Windows builds are currently unsigned. Install and authenticate your chosen CLI separately. The app includes its Electron runtime; optional CLI hooks, Helm, and automatic J.O.B.S. launch also need standalone Node.js on PATH. Building from source requires Node 24. Linux and macOS desktop builds are planned after 1.0.
+Windows builds are currently unsigned. Install and authenticate your chosen CLI separately. The app includes its Electron runtime; optional CLI hooks and automatic J.O.B.S. launch also need standalone Node.js on PATH. Building from source requires Node 24. Linux and macOS desktop builds are planned after 1.0.
 
 ## Core Principle
 
@@ -121,7 +121,6 @@ Tether gives you a **single window** with a sidebar to manage it all — while e
 - **CLI maintenance** — check and update installed Claude Code, Codex CLI, and OpenCode tools on local, SSH, or Coder targets through temporary terminals
 - **Optional sidebar companions** — local GIF panel and Pip pet, off by default. Pip's local reactions use status metadata; generated Codex or Claude quips and submitted-prompt sharing have separate opt-ins, with adjustable hourly limits, in **Settings → Pip**
 - **J.O.B.S. Office** — optional external office view, off for new setups, with separate connection, remote-session sharing and automatic-launch controls
-- **Helm** *(opt-in, personal-experimental)* — designate a session as "helm" so it can dispatch pre-briefed child sessions through the `tether-helm` MCP, including spawning Coder workspaces. Off by default behind a two-level gate. Not on the 1.0 roadmap.
 
 > Features marked **experimental** are already useful, but may still have bugs, rough edges, or missing behavior. We label them clearly and keep iterating until they are stable.
 
@@ -148,7 +147,7 @@ npx npm@10.9.4 ci # Node 24; install locked dependencies
 npm run start     # launch in dev mode (Electron Forge + Vite)
 ```
 
-Use Node 24 and npm 10.9.4, matching CI. Run `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:packaging`, and `npm run test:security` before submitting application changes. Packaging changes also need `npm run package` and `npm run verify:package`; `npm run make` produces the installer and portable zip. The Helm package has its own build and audit in CI. See [dependency security checks](docs/DEPENDENCY_SECURITY.md) for the integrity-checked build-only backport and strict runtime/Helm audits.
+Use Node 24 and npm 10.9.4, matching CI. Run `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:packaging`, and `npm run test:security` before submitting application changes. Packaging changes also need `npm run package` and `npm run verify:package`; `npm run make` produces the installer and portable zip. See [dependency security checks](docs/DEPENDENCY_SECURITY.md) for the integrity-checked build-only backport and strict runtime audits.
 
 Use `npm run test:coverage` to generate application coverage and a local HTML report. CI publishes the report to SonarQube Cloud; see [coverage and Sonar setup](docs/SONAR.md) for scope and configuration.
 
@@ -183,17 +182,17 @@ Tether runs as a desktop client; outbound network traffic is intentionally minim
 | Configured J.O.B.S. server (default `localhost:8780`) | Opted-in health probes, Office view, and separately enabled remote-session narration. | `src/main/jobs/` |
 | Provider endpoints used by the local Codex CLI or Claude Code, whichever you choose | Optional Pip AI quips; submitted-prompt excerpts require separate consent for the chosen backend. | `src/main/pip/`, `src/main/codex/pip-comment-client.ts`, `src/main/claude/pip-comment-client.ts` |
 
-Launch update checks, pricing refresh, and subscription quota are on by default. Disable launch checks in **Settings → General** and quota in **Usage**. Pricing refresh has no toggle and falls back to the bundled snapshot when unavailable. J.O.B.S. is off for new setups; saved integrations keep their previous behavior. Webhooks, Helm, GIFs, Pip, AI quips and prompt sharing require configuration or opt-in. Manual update checks and configured GitHub providers can still contact GitHub when launch checks are off. Each CLI also makes its own network requests.
+Launch update checks, pricing refresh, and subscription quota are on by default. Disable launch checks in **Settings → General** and quota in **Usage**. Pricing refresh has no toggle and falls back to the bundled snapshot when unavailable. J.O.B.S. is off for new setups; saved integrations keep their previous behavior. Webhooks, GIFs, Pip, AI quips and prompt sharing require configuration or opt-in. Manual update checks and configured GitHub providers can still contact GitHub when launch checks are off. Each CLI also makes its own network requests.
 
 Remote usage returns usage fields rather than full messages. Child rows also read task metadata; opening their viewer fetches that child's transcript into memory. Disabling **Show subagents in sidebar** stops child reads. See [usage privacy](src/docs/usage-quota.md#privacy) and [Pip consent](src/docs/settings.md#optional-ai-quips). Review diagnostics before sharing them.
 
 ## Documentation
 
-User-facing docs ship inside Tether — open **Help → Documentation**, or click any `(?)` icon in a dialog to jump to the relevant section. Source markdown is in [`src/docs/`](src/docs/) (Getting Started, Sessions, Environments, Vault, Git Providers, Usage & Quota, Helm, Keyboard Shortcuts, Settings).
+User-facing docs ship inside Tether — open **Help → Documentation**, or click any `(?)` icon in a dialog to jump to the relevant section. Source markdown is in [`src/docs/`](src/docs/) (Getting Started, Sessions, Environments, Vault, Git Providers, Usage & Quota, Keyboard Shortcuts, Settings).
 
 Contributor / design docs:
 
-The [documentation index](docs/README.md) links user, contributor and release guidance, including the Helm package README and historical specifications.
+The [documentation index](docs/README.md) links user, contributor and release guidance, including historical specifications.
 
 | | |
 |---|---|

@@ -268,8 +268,6 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const [cliTool, setCliTool] = useState<CliToolId>('claude');
   const [customBinary, setCustomBinary] = useState('');
   const [vaultEnabled, setVaultEnabled] = useState(false);
-  const [allowHelm, setAllowHelm] = useState(false);
-  const [helmEnabled, setHelmEnabled] = useState(false);
 
   // Worktree state (local tab only)
   const [dirIsRepo, setDirIsRepo] = useState(false);
@@ -355,7 +353,6 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     }).catch(() => {});
     window.electronAPI.gitProvider.list().then(setGitProviders).catch(() => {});
     window.electronAPI.vault.status().then(s => setVaultEnabled(s.loggedIn)).catch(() => {});
-    window.electronAPI.config.get?.('allowHelm')?.then(v => setAllowHelm(v === 'true')).catch(() => {});
     window.electronAPI.config.get?.('defaultCliTool')?.then(value => {
       if (isCliToolId(value)) setCliTool(value);
     }).catch(() => {});
@@ -699,7 +696,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const launchRequest = (workingDir: string, sessionLabel: string, extra: Partial<CreateSessionOptions> = {}): CreateSessionOptions =>
     buildLaunchRequest({
       workingDir, label: sessionLabel, environmentId: envId, env: sessionEnvVars, cliArgs: sessionCliFlags,
-      disabledFlags, profileId, cliTool, customBinary, helmEnabled,
+      disabledFlags, profileId, cliTool, customBinary,
     }, extra);
 
   /** Returns the new worktree's directory, or null (with the error shown) when it could not be created. */
@@ -944,7 +941,6 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     setCreateProgress('');
     setCliTool('claude');
     setCustomBinary('');
-    setHelmEnabled(false);
     onClose();
   };
 
@@ -1071,24 +1067,6 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
               />
               <span className="form-hint">
                 Name or path of the CLI binary to run.
-              </span>
-            </div>
-          )}
-
-          {allowHelm && cliTool === 'claude' && (
-            <div className="form-group">
-              <label className="form-radio-label">
-                <input
-                  type="checkbox"
-                  checked={helmEnabled}
-                  onChange={e => setHelmEnabled(e.target.checked)}
-                />
-                <span>Enable Helm</span>
-                <span className="settings-tag settings-tag--experimental">Experimental</span>
-              </label>
-              <span className="form-hint">
-                Wires the <code>tether-helm</code> MCP into this session so Claude can
-                dispatch child sessions. Only affects sessions at spawn time.
               </span>
             </div>
           )}

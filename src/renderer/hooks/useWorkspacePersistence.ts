@@ -85,8 +85,6 @@ export function useWorkspacePersistence(
       toolSessionId: session.toolSessionId || session.claudeSessionId,
       claudeSessionId: session.claudeSessionId,
       worktreeOf: session.worktreeOf,
-      helmEnabled: session.helmEnabled,
-      parentSessionId: session.parentSessionId,
       launchSnapshotId: session.launchSnapshotId,
     }));
     // Current sessions stay first so Canvas session indices retain their meaning.

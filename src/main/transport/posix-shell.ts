@@ -43,7 +43,6 @@ export function buildRemoteCliCommand(options: {
   cliTool?: CliToolId;
   cliArgs?: string[];
   env?: Record<string, string>;
-  initialPrompt?: string;
   toolSessionId?: string | null;
   resumeToolSessionId?: string | null;
   claudeSessionId?: string | null;
@@ -67,9 +66,6 @@ export function buildRemoteCliCommand(options: {
   if ((options.cliTool || 'claude') === 'claude' && resumeToolSessionId && UUID_RE.test(resumeToolSessionId)
     && argv[resumeFlagAt] === '--resume' && argv[resumeFlagAt + 1] === resumeToolSessionId) {
     words[resumeFlagAt] = claudeResumeFlag(resumeToolSessionId, options.env);
-  }
-  if (options.initialPrompt) {
-    words.push(quotePosixShellArg(options.initialPrompt));
   }
   return words.join(' ');
 }

@@ -22,7 +22,7 @@ notifications link to a release page; users download and install the build.
 
 Current Windows installer and portable builds are unsigned. Release notes state
 this explicitly. Packaging verifies ASAR contents, sandboxed preloads, native
-PTY resources, and the external hook/Helm resources; runtime smoke checks remain
+PTY resources, and the external hook resources; runtime smoke checks remain
 necessary. See [Releasing](RELEASE.md) and [dependency security](docs/DEPENDENCY_SECURITY.md)
 for gates and the time-limited build-only mitigation.
 
@@ -72,7 +72,7 @@ whether you want credit before an advisory or release note is published.
 
 This policy covers Tether's desktop app, Electron IPC and renderer boundaries,
 local/SSH/Coder transports, credential handling and Vault integration, update
-and packaging paths, and the bundled Helm MCP server. Dependency vulnerabilities
+and packaging paths. Dependency vulnerabilities
 that affect Tether are also welcome reports.
 
 Tether launches external CLI tools using the permissions of the selected local

@@ -3,7 +3,7 @@ import { buildLaunchRequest, relaunchRequest, withLegacyClaudeResume, type Launc
 
 const blankForm: LaunchFormValues = {
   workingDir: '/repo', label: 'api', environmentId: '', env: {}, cliArgs: [],
-  disabledFlags: new Set(), profileId: null, cliTool: 'claude', customBinary: 'leftover-cli', helmEnabled: false,
+  disabledFlags: new Set(), profileId: null, cliTool: 'claude', customBinary: 'leftover-cli',
 };
 
 describe('buildLaunchRequest', () => {
@@ -11,7 +11,7 @@ describe('buildLaunchRequest', () => {
     expect(buildLaunchRequest(blankForm)).toEqual({
       workingDir: '/repo', label: 'api', cliTool: 'claude',
       environmentId: undefined, env: undefined, cliArgs: undefined, disabledInheritedFlags: undefined,
-      profileId: undefined, customCliBinary: undefined, helmEnabled: undefined,
+      profileId: undefined, customCliBinary: undefined,
     });
   });
 
@@ -19,13 +19,13 @@ describe('buildLaunchRequest', () => {
     const request = buildLaunchRequest({
       ...blankForm, environmentId: 'env-1', env: { API_KEY: 'vault://kv/app#key' }, cliArgs: ['--verbose'],
       disabledFlags: new Set(['--dangerously-skip-permissions']), profileId: 'profile-1', cliTool: 'custom',
-      customBinary: 'my-cli', helmEnabled: true,
+      customBinary: 'my-cli',
     });
 
     expect(request).toMatchObject({
       environmentId: 'env-1', env: { API_KEY: 'vault://kv/app#key' }, cliArgs: ['--verbose'],
       disabledInheritedFlags: ['--dangerously-skip-permissions'], profileId: 'profile-1',
-      cliTool: 'custom', customCliBinary: 'my-cli', helmEnabled: true,
+      cliTool: 'custom', customCliBinary: 'my-cli',
     });
   });
 
@@ -42,13 +42,13 @@ describe('buildLaunchRequest', () => {
 describe('relaunchRequest', () => {
   const source = {
     workingDir: '/repo', environmentId: 'env-1', cliTool: 'codex' as const, customCliBinary: undefined,
-    helmEnabled: true, launchSnapshotId: 'snapshot-1',
+    launchSnapshotId: 'snapshot-1',
   };
 
   it('reuses the saved launch settings rather than restating them', () => {
     expect(relaunchRequest(source, { label: 'api (2)' })).toEqual({
       workingDir: '/repo', environmentId: 'env-1', cliTool: 'codex', customCliBinary: undefined,
-      helmEnabled: true, launchSnapshotId: 'snapshot-1', label: 'api (2)',
+      launchSnapshotId: 'snapshot-1', label: 'api (2)',
     });
   });
 

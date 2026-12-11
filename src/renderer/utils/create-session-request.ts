@@ -11,7 +11,6 @@ export interface LaunchFormValues {
   profileId: string | null;
   cliTool: CliToolId;
   customBinary: string;
-  helmEnabled: boolean;
 }
 
 /**
@@ -29,7 +28,6 @@ export function buildLaunchRequest(form: LaunchFormValues, extra: Partial<Create
     profileId: form.profileId || undefined,
     cliTool: form.cliTool,
     customCliBinary: form.cliTool === 'custom' ? form.customBinary : undefined,
-    helmEnabled: form.helmEnabled || undefined,
     ...extra,
   };
 }
@@ -40,7 +38,7 @@ export function buildLaunchRequest(form: LaunchFormValues, extra: Partial<Create
  * under an API-key or model profile is not relaunched under the defaults.
  */
 export function relaunchRequest(
-  source: Pick<SessionInfo, 'workingDir' | 'environmentId' | 'cliTool' | 'customCliBinary' | 'helmEnabled' | 'launchSnapshotId'>,
+  source: Pick<SessionInfo, 'workingDir' | 'environmentId' | 'cliTool' | 'customCliBinary' | 'launchSnapshotId'>,
   extra: Partial<CreateSessionOptions> = {},
 ): CreateSessionOptions {
   return {
@@ -48,7 +46,6 @@ export function relaunchRequest(
     environmentId: source.environmentId || undefined,
     cliTool: source.cliTool,
     customCliBinary: source.customCliBinary,
-    helmEnabled: source.helmEnabled,
     launchSnapshotId: source.launchSnapshotId,
     ...extra,
   };

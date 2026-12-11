@@ -10,7 +10,6 @@ import settingsMd from '../docs/settings.md?raw';
 import vaultMd from '../docs/vault.md?raw';
 import gitProvidersMd from '../docs/git-providers.md?raw';
 import usageQuotaMd from '../docs/usage-quota.md?raw';
-import helmMd from '../docs/helm.md?raw';
 
 // Self-hosted fonts — same identity as the main renderer (Phase 1 UX refresh).
 import '@fontsource/ibm-plex-sans/400.css';
@@ -61,7 +60,6 @@ const pages: DocPage[] = [
   { id: 'usage-quota',        title: 'Usage & Quota',      html: renderMarkdown(usageQuotaMd) },
   { id: 'vault',              title: 'Vault',              html: renderMarkdown(vaultMd) },
   { id: 'git-providers',      title: 'Git Providers',      html: renderMarkdown(gitProvidersMd) },
-  { id: 'helm',               title: 'Helm',               html: renderMarkdown(helmMd) },
 ];
 
 let currentPage = pages[0];

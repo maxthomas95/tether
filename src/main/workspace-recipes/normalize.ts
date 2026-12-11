@@ -59,10 +59,6 @@ export function normalizeRecipeSession(value: unknown): WorkspaceRecipeSession {
   } else if (Object.prototype.hasOwnProperty.call(input, 'customCliBinary') && input.customCliBinary !== undefined) {
     throw new Error('Recipe session custom binary is invalid');
   }
-  if (Object.prototype.hasOwnProperty.call(input, 'helmEnabled')) {
-    if (typeof input.helmEnabled !== 'boolean') throw new Error('Recipe session Helm flag is invalid');
-    if (input.helmEnabled) out.helmEnabled = true;
-  }
   if (Object.prototype.hasOwnProperty.call(input, 'launchSnapshotId')) {
     if (typeof input.launchSnapshotId !== 'string' || !input.launchSnapshotId) throw new Error('Recipe session launch settings are invalid');
     out.launchSnapshotId = input.launchSnapshotId;

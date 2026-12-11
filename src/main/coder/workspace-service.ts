@@ -147,8 +147,7 @@ export async function listCoderTemplates(environmentId: string): Promise<CoderTe
 /**
  * Fetch the Coder deployment URL and a short-lived session token so we can
  * call REST endpoints that have no CLI equivalent (e.g. rich-parameters).
- * Shared by the renderer IPC layer and the Helm MCP bridge — both need auth
- * to introspect template parameters before creating a workspace.
+ * Used to introspect template parameters before creating a workspace.
  */
 function getCoderAuth(binaryPath: string): Promise<{ url: string; token: string }> {
   return new Promise((resolve, reject) => {
@@ -228,9 +227,7 @@ function buildCommandForLog(binaryPath: string, args: string[]): string {
 
 /**
  * Fetch the rich parameters for a template version — the set of knobs a caller
- * must supply (or accept defaults for) when creating a workspace. Previously
- * inlined in the renderer IPC handler; lifted here so the Helm MCP bridge can
- * expose the same data to a leader CLI without duplicating the REST plumbing.
+ * must supply (or accept defaults for) when creating a workspace.
  */
 export async function getCoderTemplateParams(
   environmentId: string,
@@ -450,8 +447,7 @@ export async function createCoderWorkspace(
       if (aborted) return;
       if (exitCode !== 0) {
         // Build a single-line error that survives the error.message round-trip
-        // through the Helm bridge and the MCP client. Include the exit code,
-        // the invocation, and a bounded tail of the cleaned output — the
+        // to the renderer. Include the exit code, the invocation, and a bounded tail of the cleaned output — the
         // heuristic "first matching line" was losing context whenever the
         // Coder CLI split the error across lines or wrapped the path in
         // escape sequences the old regex didn't strip.

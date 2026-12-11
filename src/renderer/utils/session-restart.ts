@@ -12,7 +12,6 @@ export function buildSessionRestartOptions(session: SessionInfo): CreateSessionO
     cliTool: session.cliTool,
     customCliBinary: session.customCliBinary || undefined,
     worktreeOf: session.worktreeOf,
-    helmEnabled: session.helmEnabled,
     launchSnapshotId: session.launchSnapshotId,
     resumeToolSessionId: toolSupportsResume(cliTool) ? nativeId : undefined,
   };

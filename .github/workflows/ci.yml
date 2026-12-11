@@ -115,24 +115,6 @@ jobs:
       - run: npm run audit:security
       - run: npm audit --omit=dev --audit-level=high
 
-  helm:
-    name: helm build · audit
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mcp-servers/tether-helm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: mcp-servers/tether-helm/package-lock.json
-      - run: npm i -g npm@10.9.4 --ignore-scripts
-      - run: npm ci --ignore-scripts
-      - run: npm run build
-      - run: npm audit --audit-level=high
-
   package:
     name: windows package + verify
     runs-on: windows-latest

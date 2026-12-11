@@ -5,7 +5,7 @@ Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **Fil
 - [General](#general) — session restore and update checks
 - [Appearance](#appearance) — theme previews, UI font, and interface density
 - [Terminal](#terminal) — terminal font, cursor shape, and scrollback
-- [Sessions](#sessions) — launch profiles, default env vars, Helm and status hooks
+- [Sessions](#sessions) — launch profiles, default env vars and status hooks
 - [CLI tools](#cli-tools) — Claude, Codex, OpenCode and Copilot launch defaults, updates and native controls
 - [Notifications](#notifications) — desktop notification triggers and suppression
 - [Shortcuts](#shortcuts) — keyboard shortcut customization
@@ -164,13 +164,9 @@ When the xterm.js cursor is visible, pick its shape (block / underline / bar) an
 
 ## Sessions
 
-Launch profiles and default environment variables appear first. CLI defaults and per-tool controls are under **CLI tools**. Expand **Advanced session options** for Helm and CLI status hooks. These options keep their existing opt-in behavior.
+Launch profiles and default environment variables appear first. CLI defaults and per-tool controls are under **CLI tools**. Expand **Advanced session options** for CLI status hooks.
 
 Pane layout is not a setting in this dialog. Pick **Single pane**, **Up to 2 panes**, **Up to 4 panes**, or **Canvas** from the title bar's **Layout** control; see [split panes](getting-started.md#split-panes).
-
-### Allow Helm
-
-Unlocks the per-session "Enable Helm" toggle, which lets a designated Claude session dispatch pre-briefed child sessions via the `tether-helm` MCP. Leave off unless you're specifically using this. See [Helm](helm.md).
 
 ### CLI hooks
 
