@@ -1,6 +1,8 @@
 # Usage & Quota
 
-Tether reads local CLI metadata and sanitized Claude Code/Codex usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code and Codex costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. A model newer than the table is priced from the newest listed version of the same family, and a model from a family the table does not know uses a default rate, so very new models can be approximate until the table refreshes. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
+Tether reads local CLI metadata and sanitized Claude Code/Codex usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code and Codex costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
+
+For API-equivalent estimates, a listed table price is **exact**. Tether labels a newer version priced from its newest listed family member, a prefix fallback, or a default fallback as **approximate**. Claude's zero-token synthetic records count as exact (their price is zero). The pane cost label says `API equivalent (approx. pricing)` when a session includes an approximate or unpriced model; the inspector lists those model IDs, and the usage ledger marks them beside the model name. CLI-reported costs do not receive a pricing label because Tether did not price them. Usage recorded before Tether 0.8 has no pricing label until the session records new usage.
 
 ## How It Works
 

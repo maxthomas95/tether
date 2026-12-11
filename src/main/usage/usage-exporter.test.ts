@@ -57,7 +57,7 @@ describe('serializeUsageCsv', () => {
     const csv = serializeUsageCsv([]);
     const lines = csv.split('\r\n').filter(l => l.length > 0);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toBe('sessionId,cliTool,workingDir,firstMessageAt,lastMessageAt,messageCount,currentModel,currentReasoningEffort,contextWindowTokens,contextUsedTokens,observedAt,dayTiming,inputTokens,outputTokens,reasoningTokens,cacheCreationTokens,cacheReadTokens,totalCost');
+    expect(lines[0]).toBe('sessionId,cliTool,workingDir,firstMessageAt,lastMessageAt,messageCount,currentModel,currentReasoningEffort,contextWindowTokens,contextUsedTokens,observedAt,dayTiming,inputTokens,outputTokens,reasoningTokens,cacheCreationTokens,cacheReadTokens,totalCost,pricing_basis');
   });
 
   it('serializes a single session with all numeric fields', () => {
@@ -65,7 +65,7 @@ describe('serializeUsageCsv', () => {
     const lines = csv.split('\r\n');
     expect(lines[0]).toMatch(/^sessionId,/);
     expect(lines[1]).toBe(
-      'sess-1,claude,C:\\repo\\tether,2026-05-09T08:00:00.000Z,2026-05-09T09:30:00.000Z,4,claude-sonnet-4-5,,,,,event,100,200,0,50,25,1.25',
+      'sess-1,claude,C:\\repo\\tether,2026-05-09T08:00:00.000Z,2026-05-09T09:30:00.000Z,4,claude-sonnet-4-5,,,,,event,100,200,0,50,25,1.25,',
     );
     // Trailing CRLF after last row
     expect(csv.endsWith('\r\n')).toBe(true);
@@ -98,6 +98,15 @@ describe('serializeUsageCsv', () => {
     expect(lines[1]).toMatch(/^newer,/);
     expect(lines[2]).toMatch(/^older,/);
   });
+
+  it('lists models with approximate or unavailable pricing', () => {
+    const csv = serializeUsageCsv([makeSession({ models: [
+      { model: 'exact', pricingBasis: 'exact', inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 1 },
+      { model: 'approx', pricingBasis: 'approximate', inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 1 },
+      { model: 'none', pricingBasis: 'unpriced', inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
+    ] })]);
+    expect(csv).toContain(',approximate: approx; unpriced: none');
+  });
 });
 
 describe('serializeUsageJson', () => {
@@ -128,7 +137,7 @@ describe('serializeUsageJson', () => {
   it('preserves the full per-model breakdown', () => {
     const session = makeSession({
       models: [
-        { model: 'claude-sonnet-4-5', inputTokens: 50, outputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0.50 },
+        { model: 'claude-sonnet-4-5', pricingBasis: 'exact', inputTokens: 50, outputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0.50 },
         { model: 'claude-opus-4-7', inputTokens: 50, outputTokens: 100, cacheCreationTokens: 50, cacheReadTokens: 25, cost: 0.75 },
       ],
     });
@@ -136,6 +145,7 @@ describe('serializeUsageJson', () => {
     const parsed = JSON.parse(out);
     expect(parsed.sessions[0].models).toHaveLength(2);
     expect(parsed.sessions[0].models[1].model).toBe('claude-opus-4-7');
+    expect(parsed.sessions[0].models[0].pricingBasis).toBe('exact');
   });
 
   it('emits valid JSON for the empty case', () => {

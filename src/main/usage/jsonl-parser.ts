@@ -1,8 +1,10 @@
 import * as fs from 'node:fs';
-import { calculateMessageCost } from './model-pricing';
+import { calculateMessageCost, getModelPricingBasis } from './model-pricing';
+import type { UsagePricingBasis } from '../../shared/types';
 
 export interface ParsedMessage {
   model: string;
+  pricingBasis: UsagePricingBasis;
   inputTokens: number;
   outputTokens: number;
   reasoningTokens?: number;
@@ -127,6 +129,7 @@ export function parseClaudeUsageText(text: string, startOffset = 0): ParseResult
 
     messages.push({
       model,
+      pricingBasis: getModelPricingBasis(model),
       inputTokens,
       outputTokens,
       cacheCreation5m: cacheCreate5m,

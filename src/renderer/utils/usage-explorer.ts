@@ -1,4 +1,4 @@
-import type { CliToolId, EnvironmentInfo, SessionInfo, SessionUsage, UsageInfo, UsageModelBreakdown } from '../../shared/types';
+import { mergeUsagePricingBasis, type CliToolId, type EnvironmentInfo, type SessionInfo, type SessionUsage, type UsageInfo, type UsageModelBreakdown } from '../../shared/types';
 
 export type UsageDatePreset = 'today' | '7d' | '30d' | 'all' | 'custom';
 export type UsageSortKey = 'lastActivity' | 'cost' | 'tokens' | 'messages' | 'session';
@@ -50,6 +50,7 @@ export interface UsageExplorerDailyRow extends UsageExplorerTotals {
 
 export interface UsageExplorerModelRow extends UsageExplorerTotals {
   model: string;
+  pricingBasis?: NonNullable<UsageModelBreakdown['pricingBasis']>;
 }
 
 export interface UsageExplorerSessionRow extends UsageExplorerTotals {
@@ -219,6 +220,7 @@ function modelRows(models: ReadonlyArray<UsageModelBreakdown>): UsageExplorerMod
     row.cacheCreationTokens += model.cacheCreationTokens;
     row.cacheReadTokens += model.cacheReadTokens;
     row.reasoningTokens += model.reasoningTokens ?? 0;
+    row.pricingBasis = mergeUsagePricingBasis(row.pricingBasis, model.pricingBasis);
     rows.set(model.model, row);
   }
   for (const row of rows.values()) {

@@ -19,6 +19,7 @@ const CSV_COLUMNS = [
   'cacheCreationTokens',
   'cacheReadTokens',
   'totalCost',
+  'pricing_basis',
 ] as const;
 
 /**
@@ -38,6 +39,13 @@ function csvField(value: string | number | null | undefined): string {
 
 function csvRow(values: ReadonlyArray<string | number | null | undefined>): string {
   return values.map(csvField).join(',');
+}
+
+function pricingBasisLabel(session: SessionUsage): string {
+  return session.models
+    .filter(model => model.pricingBasis === 'approximate' || model.pricingBasis === 'unpriced')
+    .map(model => `${model.pricingBasis}: ${model.model}`)
+    .join('; ');
 }
 
 function sessionToCsvValues(s: SessionUsage & { workingDir: string }): Array<string | number | null | undefined> {
@@ -60,12 +68,14 @@ function sessionToCsvValues(s: SessionUsage & { workingDir: string }): Array<str
     s.cacheCreationTokens,
     s.cacheReadTokens,
     s.totalCost,
+    pricingBasisLabel(s),
   ];
 }
 
 /**
  * Serialize per-session usage as RFC 4180 CSV. One row per session with
- * totals; the full model breakdown is only available in the JSON export.
+ * totals and the models with approximate or unavailable API pricing. The full
+ * model breakdown is available in the JSON export.
  * `workingDir` is included on the SessionUsage by the exporter wrapper —
  * the in-memory shape doesn't carry it, so the caller must enrich.
  */

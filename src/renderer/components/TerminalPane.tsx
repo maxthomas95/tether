@@ -32,6 +32,7 @@ interface TerminalPaneProps {
   onFontSizeDelta: (sessionId: string, delta: number) => void;
   isBroadcastTarget: boolean;
   isBroadcastActive: boolean;
+  broadcastTargetCount: number;
   onToggleBroadcastTarget: (paneId: string) => void;
   isSearchOpen: boolean;
   searchFocusRequest: number;
@@ -62,6 +63,7 @@ export function TerminalPane({
   onFontSizeDelta,
   isBroadcastTarget,
   isBroadcastActive,
+  broadcastTargetCount,
   onToggleBroadcastTarget,
   isSearchOpen,
   searchFocusRequest,
@@ -250,7 +252,6 @@ export function TerminalPane({
           {headerPath && <span className="terminal-pane-path">{headerPath}</span>}
         </span>
         {!isPlaceholder && <span className="terminal-pane-environment" title={environmentLabel}>{environmentLabel}</span>}
-        {isBroadcastTarget && <span className="terminal-pane-broadcast-label">{isBroadcastActive ? 'Broadcasting' : 'Broadcast selected'}</span>}
         {sessionId && (
           <button
             type="button"
@@ -274,6 +275,14 @@ export function TerminalPane({
           >
             <Icon name="broadcast" />
           </button>
+        )}
+        {isBroadcastTarget && (
+          <span
+            className="terminal-pane-broadcast-label"
+            aria-label={isBroadcastActive ? `Broadcast to ${broadcastTargetCount} sessions` : 'Broadcast selected'}
+          >
+            {isBroadcastActive ? `Broadcast to ${broadcastTargetCount}` : 'Broadcast selected'}
+          </span>
         )}
         <button
           className="terminal-pane-header-btn"
