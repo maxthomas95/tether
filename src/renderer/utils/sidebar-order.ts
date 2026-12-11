@@ -64,10 +64,14 @@ export function groupByWorkingDir(sessions: SessionInfo[]): [string, SessionInfo
   return Array.from(byDir.entries());
 }
 
+/** Stable identity for a repo group within its environment. */
+export function repoGroupKey(environmentId: string, workingDir: string): string {
+  return JSON.stringify([environmentId, workingDir]);
+}
+
 /**
  * Every session in the order the sidebar lists them from top to bottom:
- * environments, then repo groups, then sessions. Collapsed groups still
- * count, so a session's position does not change when a group is folded.
+ * environments, then repo groups, then sessions.
  */
 export function sidebarSessionOrder(
   environments: Pick<EnvironmentInfo, 'id' | 'type'>[],
@@ -92,4 +96,45 @@ export function sidebarSessionOrder(
     }
   }
   return ordered;
+}
+
+/**
+ * Removes sessions hidden by a collapsed environment or repo group, while
+ * retaining the sidebar's established ordering for the visible rows.
+ */
+export function visibleSidebarSessions(
+  orderedSessions: SessionInfo[],
+  environments: Pick<EnvironmentInfo, 'id' | 'type'>[],
+  collapsedEnvironmentIds: ReadonlySet<string>,
+  collapsedRepoGroupKeys: ReadonlySet<string>,
+): SessionInfo[] {
+  const localEnvironment = environments.find(environment => environment.type === 'local');
+  return orderedSessions.filter(session => {
+    const environmentId = session.environmentId ?? localEnvironment?.id;
+    if (!environmentId || collapsedEnvironmentIds.has(environmentId)) return false;
+    return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, session.workingDir));
+  });
+}
+
+/** Returns a copy of the set with the key added, or removed if present. */
+export function toggleSetMember(set: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+export interface SidebarPositionInputs {
+  environments: Pick<EnvironmentInfo, 'id' | 'type'>[];
+  sessions: SessionInfo[];
+  repoGroupPrefs: RepoGroupPref[];
+  sessionOrderPrefs: SessionOrderPref[];
+  collapsedEnvironmentIds: ReadonlySet<string>;
+  collapsedRepoGroupKeys: ReadonlySet<string>;
+}
+
+/** The session at a visible sidebar position (Ctrl+1..9), skipping collapsed groups. */
+export function visibleSessionAt(inputs: SidebarPositionInputs, index: number): SessionInfo | undefined {
+  const ordered = sidebarSessionOrder(inputs.environments, inputs.sessions, inputs.repoGroupPrefs, inputs.sessionOrderPrefs);
+  return visibleSidebarSessions(ordered, inputs.environments, inputs.collapsedEnvironmentIds, inputs.collapsedRepoGroupKeys)[index];
 }

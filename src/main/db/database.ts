@@ -200,6 +200,7 @@ export interface EnvironmentRow {
 }
 
 let data: DbData | null = null;
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let dbPath: string | null = null;
 const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'copilot', 'opencode', 'custom'];
 
@@ -417,12 +418,33 @@ export function getDb(): DbData {
 }
 
 export function saveDb(): void {
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
   if (data) {
     atomicWriteFileSync(getDbPath(), JSON.stringify(data, null, 2));
   }
 }
 
+export function scheduleSaveDb(delayMs = 1_000): void {
+  if (!data || pendingSaveTimer) return;
+  pendingSaveTimer = setTimeout(() => {
+    pendingSaveTimer = null;
+    saveDb();
+  }, delayMs);
+  pendingSaveTimer.unref?.();
+}
+
+export function flushPendingSave(): void {
+  if (pendingSaveTimer) saveDb();
+}
+
 export function closeDb(): void {
-  saveDb();
+  if (pendingSaveTimer) {
+    flushPendingSave();
+  } else {
+    saveDb();
+  }
   data = null;
 }

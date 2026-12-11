@@ -126,3 +126,44 @@ export function persistLaunchSnapshot(row: LaunchSnapshotRow): void {
   getDb().launchSnapshots[row.id] = row;
   saveDb();
 }
+
+function addSnapshotReferences(value: unknown, references: Set<string>): boolean {
+  if (!Array.isArray(value)) return false;
+  for (const session of value) {
+    if (!session || typeof session !== 'object' || Array.isArray(session)) return false;
+    const snapshotId = (session as Record<string, unknown>).launchSnapshotId;
+    if (snapshotId === undefined) continue;
+    if (typeof snapshotId !== 'string' || !snapshotId) return false;
+    references.add(snapshotId);
+  }
+  return true;
+}
+
+/** Removes launch settings no longer referenced by saved workspace or recipes. */
+export function pruneLaunchSnapshots(): number {
+  const db = getDb();
+  const references = new Set<string>();
+  const savedWorkspace = db.savedWorkspace as unknown;
+
+  if (savedWorkspace !== null) {
+    if (!savedWorkspace || typeof savedWorkspace !== 'object' || Array.isArray(savedWorkspace)) return 0;
+    if (!addSnapshotReferences((savedWorkspace as Record<string, unknown>).sessions, references)) return 0;
+  }
+
+  const recipes = db.workspaceRecipes as unknown;
+  if (!Array.isArray(recipes)) return 0;
+  for (const recipe of recipes) {
+    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) return 0;
+    if (!addSnapshotReferences((recipe as Record<string, unknown>).sessions, references)) return 0;
+  }
+
+  let removed = 0;
+  for (const snapshotId of Object.keys(db.launchSnapshots)) {
+    if (!references.has(snapshotId)) {
+      delete db.launchSnapshots[snapshotId];
+      removed++;
+    }
+  }
+  if (removed > 0) saveDb();
+  return removed;
+}

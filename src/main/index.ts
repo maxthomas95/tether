@@ -22,6 +22,7 @@ import { loadLocalThemes } from './themes/local-themes';
 import { IPC } from '../shared/constants';
 import { createLogger, closeLogger } from './logger';
 import { countSessionsInFlight, shouldConfirmQuit } from './quit-guard';
+import { pruneLaunchSnapshots } from './session/launch-snapshots';
 
 // Install global error handlers before anything else so that errors thrown
 // during startup (vault resolution, SSH init, etc.) are captured and logged
@@ -208,6 +209,10 @@ const createWindow = () => {
   loadLocalThemes();
   // Initialize persistence
   const db = getDb();
+  const prunedLaunchSnapshots = pruneLaunchSnapshots();
+  if (prunedLaunchSnapshots > 0) {
+    log.info('Pruned unreferenced launch snapshots', { count: prunedLaunchSnapshots });
+  }
   ensureDefaultLocalEnvironment();
 
   // Read the saved theme synchronously so we can paint the window chrome
