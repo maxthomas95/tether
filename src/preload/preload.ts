@@ -115,6 +115,7 @@ const api: TetherAPI = {
   config: {
     get: (key: string): Promise<string | null> => ipcRenderer.invoke(IPC.CONFIG_GET, key),
     set: (key: string, value: string): Promise<void> => ipcRenderer.invoke(IPC.CONFIG_SET, key, value),
+    setMany: (values: Record<string, string>): Promise<void> => ipcRenderer.invoke(IPC.CONFIG_SET_MANY, values),
     getDefaultEnvVars: (): Promise<Record<string, string>> => ipcRenderer.invoke(IPC.CONFIG_GET_DEFAULT_ENV_VARS),
     setDefaultEnvVars: (vars: Record<string, string>): Promise<void> => ipcRenderer.invoke(IPC.CONFIG_SET_DEFAULT_ENV_VARS, vars),
     getDefaultCliFlags: (): Promise<string[]> => ipcRenderer.invoke(IPC.CONFIG_GET_DEFAULT_CLI_FLAGS),

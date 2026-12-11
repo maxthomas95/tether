@@ -43,6 +43,7 @@ export const IPC = {
   SCAN_REPOS_DIR: 'scan:repos-dir',
   CONFIG_GET: 'config:get',
   CONFIG_SET: 'config:set',
+  CONFIG_SET_MANY: 'config:set-many',
   CONFIG_GET_DEFAULT_ENV_VARS: 'config:get-default-env-vars',
   CONFIG_SET_DEFAULT_ENV_VARS: 'config:set-default-env-vars',
   CONFIG_GET_DEFAULT_CLI_FLAGS: 'config:get-default-cli-flags',
