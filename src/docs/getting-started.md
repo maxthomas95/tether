@@ -4,7 +4,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, GitHub Copil
 
 ## First Launch
 
-Download the stable Windows installer or portable zip from [GitHub Releases](https://github.com/maxthomas95/tether/releases/latest). Extract a portable build before running `Tether.exe`. Builds are currently unsigned. Install and sign in to your chosen CLI separately; Tether includes its desktop runtime. Optional local hooks and automatic J.O.B.S. launch also need standalone Node.js on PATH.
+Download the stable Windows installer or portable zip from [GitHub Releases](https://github.com/maxthomas95/tether/releases/latest). Extract a portable build before running `Tether.exe`. Builds are currently unsigned. Install and sign in to your chosen CLI separately; Tether includes its desktop runtime. Optional local hooks also need standalone Node.js on PATH.
 
 The Setup Wizard runs on first launch and walks you through:
 
@@ -75,7 +75,6 @@ Along the bottom of the sidebar, from top to bottom:
 - Today's [cost and 7-day usage sparkline](usage-quota.md#global-usage-footer)
 - [Subscription quota](usage-quota.md#quota-tracking) status (if you've enabled it)
 - [Vault](vault.md) auth and expiry status
-- The J.O.B.S. office pill, when that [integration](settings.md#integrations) is set up
 - A **waiting** pill with the number of sessions waiting on you (click it to jump to the next one; see [Attention queue](sessions.md#attention-queue)), beside the **Settings** button
 
 ### Terminal Panel

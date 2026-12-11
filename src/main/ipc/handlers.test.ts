@@ -22,7 +22,6 @@ vi.mock('./usage-handlers', () => ({ registerUsageHandlers: registered.record('u
 vi.mock('./ssh-handlers', () => ({ registerSshHandlers: registered.record('ssh') }));
 vi.mock('./keybindings-handlers', () => ({ registerKeybindingsHandlers: registered.record('keybindings') }));
 vi.mock('./notifications-handlers', () => ({ registerNotificationsHandlers: registered.record('notifications') }));
-vi.mock('./jobs-handlers', () => ({ registerJobsHandlers: registered.record('jobs') }));
 vi.mock('./codex-handlers', () => ({ registerCodexHandlers: registered.record('codex') }));
 vi.mock('./pip-handlers', () => ({ registerPipHandlers: registered.record('pip') }));
 vi.mock('./gif-panel-handlers', () => ({ registerGifPanelHandlers: registered.record('gif-panel') }));

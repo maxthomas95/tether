@@ -67,7 +67,7 @@ import {
 import { readLastLines } from './utils/terminal-preview';
 import type { LayoutNode } from '../shared/layout-types';
 import { relaunchRequest, withLegacyClaudeResume } from './utils/create-session-request';
-import type { SessionInfo, SessionState, EnvironmentInfo, EnvironmentType, LaunchProfileInfo, CreateSessionOptions, UpdateCheckResult, RepoGroupPref, SessionOrderPref, HostVerifyRequest, JobsStatus } from '../shared/types';
+import type { SessionInfo, SessionState, EnvironmentInfo, EnvironmentType, LaunchProfileInfo, CreateSessionOptions, UpdateCheckResult, RepoGroupPref, SessionOrderPref, HostVerifyRequest } from '../shared/types';
 import {
   DEFAULT_KEYBINDINGS,
   resolveBindings,
@@ -86,8 +86,6 @@ import { useChildAgentViewer } from './hooks/useChildAgentViewer';
 import { countRunningChildren } from './utils/child-agents';
 import { useEnvironmentActions } from './hooks/useEnvironmentActions';
 import { ChildAgentViewer } from './components/ChildAgentViewer';
-import { OfficePane } from './components/OfficePane';
-import { JobsOfficePill } from './components/sidebar/JobsOfficePill';
 import { GifPanel } from './components/sidebar/GifPanel';
 import { useGifPanelSettings } from './hooks/useGifPanelSettings';
 import { PipPanel } from './components/sidebar/PipPanel';
@@ -119,7 +117,7 @@ export function App() {
   const [envDialogOpen, setEnvDialogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [maintenanceTarget, setMaintenanceTarget] = useState<{ environmentId?: string; sessionId?: string } | null>(null);
-  const [settingsInitialSection, setSettingsInitialSection] = useState<'integrations' | 'pip' | undefined>();
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'pip' | undefined>();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   /**
    * Sessions whose current waiting cycle the user has already acknowledged
@@ -146,10 +144,6 @@ export function App() {
   const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
   const [setupWizardOpen, setSetupWizardOpen] = useState(false);
   const [hostVerifyRequest, setHostVerifyRequest] = useState<HostVerifyRequest | null>(null);
-  // J.O.B.S. office integration: detection status from the main process, plus
-  // whether the Office pane is currently shown over the terminal area.
-  const [jobsStatus, setJobsStatus] = useState<JobsStatus | null>(null);
-  const [officeOpen, setOfficeOpen] = useState(false);
   const [showResumeBadge, setShowResumeBadge] = useState(false);
   const [enableResumePicker, setEnableResumePicker] = useState(true);
   // The title bar's Layout control is the only place this changes. 1 means a single pane.
@@ -1890,18 +1884,6 @@ export function App() {
     return cleanup;
   }, []);
 
-  // Track JOBS detection. The pane auto-closes if the office server goes away
-  // so the user is never left staring at a dead webview.
-  useEffect(() => {
-    let cancelled = false;
-    window.electronAPI.jobs.getStatus().then(s => { if (!cancelled) setJobsStatus(s); }).catch(() => {});
-    const unsub = window.electronAPI.jobs.onStatusChange(s => {
-      setJobsStatus(s);
-      if (!s.detected) setOfficeOpen(false);
-    });
-    return () => { cancelled = true; unsub(); };
-  }, []);
-
   const menus: MenuDef[] = useMemo(() => [
     {
       label: 'File',
@@ -1941,9 +1923,6 @@ export function App() {
         { label: 'Toggle Sidebar', shortcut: formatChord(resolvedBindings['sidebar.toggle']) || undefined, onClick: () => setSidebarVisible(v => !v) },
         { label: 'GIF Panel', checked: gifPanel.settings?.enabled ?? false, disabled: !gifPanel.settings, onClick: () => { void gifPanel.toggle(); setSidebarVisible(true); } },
         { label: 'Pip Sidebar Pet', checked: pip.settings?.enabled ?? false, disabled: !pip.settings || pip.busy, onClick: () => { void pip.toggle(); setSidebarVisible(true); } },
-        ...(jobsStatus?.detected ? [
-          { label: 'J.O.B.S. Office', checked: officeOpen, onClick: () => setOfficeOpen(v => !v) },
-        ] : []),
         { separator: true },
         ...themeList.map(t => ({
           label: t.label,
@@ -1966,7 +1945,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, jobsStatus?.detected, officeOpen, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget]);
 
   return (
     <div className="app-layout" data-density={uiDensity}>
@@ -2154,8 +2133,6 @@ export function App() {
         />
         <QuotaFooter onQuotaLow={notifyCodexQuotaLow} confirm={confirmDialog} onCodexReset={notifyCodexReset} />
         <VaultStatusPill onAuthError={notifyVaultAuthError} />
-        <JobsOfficePill status={jobsStatus} active={officeOpen} onToggle={() => setOfficeOpen(v => !v)}
-          onConfigure={() => { setSettingsInitialSection('integrations'); setSettingsOpen(true); }} />
         <SidebarUtilities
           waitingCount={waitingCount}
           nextWaitingShortcut={formatChord(resolvedBindings['session.nextWaiting'])}
@@ -2230,14 +2207,6 @@ export function App() {
               onResume={handleWelcomeResume}
             />
           </div>
-        )}
-        {officeOpen && jobsStatus?.detected && (
-          <OfficePane
-            onConfigure={() => { setSettingsInitialSection('integrations'); setSettingsOpen(true); }}
-            url={jobsStatus.url}
-            version={jobsStatus.version}
-            onClose={() => setOfficeOpen(false)}
-          />
         )}
       </main>
       {viewedChildAgent && <ChildAgentViewer

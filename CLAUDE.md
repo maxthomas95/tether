@@ -4,7 +4,7 @@
 
 Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode. It provides a single unified interface to manage multiple agentic CLI sessions across local, SSH, and Coder workspace environments — preserving the exact native terminal experience via raw PTY piping into xterm.js.
 
-**Status:** The `0.7.x` stable line graduates the soaked `0.6.x` beta train; Windows 1.0 polish continues. Local/SSH/Coder sessions, conversation recovery, split/Canvas layouts, workspace recipes, encrypted launch snapshots, local/remote Claude/Codex usage, local native OpenCode/legacy Crush usage, child-agent viewers, CLI maintenance, optional Pip/GIF/J.O.B.S. integrations, and stable/beta update notifications are implemented. See `CHANGELOG.md` for release scope and `ROADMAP.md` for remaining work.
+**Status:** The `0.7.x` stable line graduates the soaked `0.6.x` beta train; Windows 1.0 polish continues. Local/SSH/Coder sessions, conversation recovery, split/Canvas layouts, workspace recipes, encrypted launch snapshots, local/remote Claude/Codex usage, local native OpenCode/legacy Crush usage, child-agent viewers, CLI maintenance, optional Pip/GIF integrations, and stable/beta update notifications are implemented. See `CHANGELOG.md` for release scope and `ROADMAP.md` for remaining work.
 
 ## Core Principle
 
@@ -26,7 +26,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode
 
 ## Architecture
 
-- **Main process:** Session Manager, Transport Adapters (Local/SSH/Coder), Session Registry (JSON), Status Detector, CLI Hook Bridge (Claude/Codex overlays), Notification Service, Vault client, Usage/Quota services, Update checker, Git providers (GitHub/ADO/Gitea), Claude/Codex/Copilot/OpenCode transcript readers, J.O.B.S. office integration (probe/launch + webhook bridge), Diagnostics export
+- **Main process:** Session Manager, Transport Adapters (Local/SSH/Coder), Session Registry (JSON), Status Detector, CLI Hook Bridge (Claude/Codex overlays), Notification Service, Vault client, Usage/Quota services, Update checker, Git providers (GitHub/ADO/Gitea), Claude/Codex/Copilot/OpenCode transcript readers, Diagnostics export
 - **Renderer process:** React UI — grouped sidebar and read-only child viewers, single/split/Canvas terminals, workspace recipes, terminal search, settings/launch dialogs, first-run wizard, optional GIF/Pip panels
 - **Transport interface:** All adapters implement `SessionTransport` — the UI is environment-agnostic
 - **Data flow:** Keystroke → xterm.js → IPC → transport.write() → PTY stdin → CLI → PTY stdout → status detector (copy) + IPC → xterm.js → screen
@@ -240,9 +240,6 @@ src/
       model-pricing.ts                # Per-model token pricing
       pricing-fetcher.ts              # Daily LiteLLM pricing JSON refresh
     quota/quota-service.ts            # Subscription quota tracking
-    jobs/
-      jobs-service.ts                 # J.O.B.S. office probe + optional launcher
-      jobs-bridge.ts                  # Narrate SSH/Coder sessions to JOBS webhooks
     update/update-checker.ts          # GitHub Releases poll for app updates
     git/
       git-service.ts                  # Local repo + clone helpers

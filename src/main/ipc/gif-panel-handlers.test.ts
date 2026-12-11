@@ -16,15 +16,6 @@ const mocks = vi.hoisted(() => ({
     getLibrary: vi.fn(() => []),
     readImage: vi.fn(),
   },
-  jobs: {
-    status: { detected: true },
-    listener: (() => {}) as (status: unknown) => void,
-    refresh: vi.fn(),
-    getStatus: vi.fn(),
-    read: vi.fn(() => ({ enabled: true })),
-    save: vi.fn(),
-    disable: vi.fn(),
-  },
 }));
 
 vi.mock('electron', () => ({ ...makeElectronMockBase(registry), dialog: { showOpenDialog: mocks.showOpenDialog } }));
@@ -43,20 +34,8 @@ vi.mock('../gif-panel/gif-panel-service', () => ({
     readImage = mocks.gif.readImage;
   },
 }));
-vi.mock('../jobs/jobs-service', () => ({
-  jobsService: {
-    refresh: mocks.jobs.refresh,
-    getStatus: mocks.jobs.getStatus,
-    onStatusChange: (listener: (status: unknown) => void) => { mocks.jobs.listener = listener; },
-  },
-}));
-vi.mock('../jobs/jobs-config', () => ({
-  readJobsConfig: mocks.jobs.read, saveJobsConfig: mocks.jobs.save, disableJobsConfig: mocks.jobs.disable,
-}));
-
 import { IPC } from '../../shared/constants';
 import { registerGifPanelHandlers } from './gif-panel-handlers';
-import { registerJobsHandlers } from './jobs-handlers';
 
 const harness = createHarness(registry);
 
@@ -64,8 +43,6 @@ beforeEach(() => {
   harness.reset();
   vi.clearAllMocks();
   mocks.db.config = {};
-  mocks.jobs.refresh.mockResolvedValue(mocks.jobs.status);
-  mocks.jobs.getStatus.mockReturnValue(mocks.jobs.status);
 });
 
 describe('GIF panel handlers', () => {
@@ -136,40 +113,5 @@ describe('GIF panel handlers', () => {
       }
     }
     expect(mocks.gif.getSettings).not.toHaveBeenCalled();
-  });
-});
-
-describe('J.O.B.S. handlers', () => {
-  beforeEach(() => registerJobsHandlers(harness.ctx));
-
-  it('reads settings and status without probing', async () => {
-    expect(await harness.invoke(IPC.JOBS_GET_SETTINGS)).toEqual({ enabled: true });
-    expect(await harness.invoke(IPC.JOBS_GET_STATUS)).toBe(mocks.jobs.status);
-    expect(mocks.jobs.refresh).not.toHaveBeenCalled();
-  });
-
-  it('saves settings and answers with the refreshed status', async () => {
-    const settings = { enabled: true, url: 'http://localhost:4000' };
-
-    expect(await harness.invoke(IPC.JOBS_SAVE_SETTINGS, settings)).toBe(mocks.jobs.status);
-
-    expect(mocks.jobs.save).toHaveBeenCalledWith(settings);
-    expect(mocks.jobs.refresh).toHaveBeenCalledOnce();
-  });
-
-  it('distinguishes disabling the integration from removing its settings', async () => {
-    await harness.invoke(IPC.JOBS_DISABLE);
-    expect(mocks.jobs.disable).toHaveBeenLastCalledWith();
-
-    await harness.invoke(IPC.JOBS_REMOVE);
-    expect(mocks.jobs.disable).toHaveBeenLastCalledWith(true);
-
-    await harness.invoke(IPC.JOBS_REFRESH);
-    expect(mocks.jobs.refresh).toHaveBeenCalledTimes(3);
-  });
-
-  it('pushes status changes to the renderer', () => {
-    mocks.jobs.listener({ detected: false });
-    expect(harness.send).toHaveBeenCalledWith(IPC.JOBS_STATUS_UPDATED, { detected: false });
   });
 });

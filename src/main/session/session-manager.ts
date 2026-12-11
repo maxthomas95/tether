@@ -337,8 +337,8 @@ async function createTransport(environmentId?: string): Promise<SessionTransport
 }
 
 /**
- * Passive lifecycle taps for cross-cutting integrations (currently the
- * J.O.B.S. office bridge). Unlike SessionCallbacks (one bundle per session,
+ * Passive lifecycle taps for cross-cutting integrations (outbound webhooks,
+ * child-agent trackers). Unlike SessionCallbacks (one bundle per session,
  * wired to IPC), observers are global, optional, and must never affect the
  * session flow — every notification is wrapped in try/catch.
  */

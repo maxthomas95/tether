@@ -39,7 +39,7 @@ Download the [latest stable Windows release](https://github.com/maxthomas95/teth
 - **Setup installer** — `Tether-x.y.z-Setup.exe` (recommended)
 - **Portable zip** — `Tether-x.y.z-portable.zip` (no install required)
 
-Windows builds are currently unsigned. Install and authenticate your chosen CLI separately. The app includes its Electron runtime; optional CLI hooks and automatic J.O.B.S. launch also need standalone Node.js on PATH. Building from source requires Node 24. Linux and macOS desktop builds are planned after 1.0.
+Windows builds are currently unsigned. Install and authenticate your chosen CLI separately. The app includes its Electron runtime; optional CLI hooks also need standalone Node.js on PATH. Building from source requires Node 24. Linux and macOS desktop builds are planned after 1.0.
 
 ## Core Principle
 
@@ -120,7 +120,6 @@ Tether gives you a **single window** with a sidebar to manage it all — while e
 - **Diagnostics export** — one-click bundle of scrubbed `data.json` (SSH passwords, tokens, sensitive env-var values redacted) plus rotated logs, for triaging support issues
 - **CLI maintenance** — check and update installed Claude Code, Codex CLI, and OpenCode tools on local, SSH, or Coder targets through temporary terminals
 - **Optional sidebar companions** — local GIF panel and Pip pet, off by default. Pip's local reactions use status metadata; generated Codex or Claude quips and submitted-prompt sharing have separate opt-ins, with adjustable hourly limits, in **Settings → Pip**
-- **J.O.B.S. Office** — optional external office view, off for new setups, with separate connection, remote-session sharing and automatic-launch controls
 
 > Features marked **experimental** are already useful, but may still have bugs, rough edges, or missing behavior. We label them clearly and keep iterating until they are stable.
 
@@ -179,10 +178,9 @@ Tether runs as a desktop client; outbound network traffic is intentionally minim
 | `api.anthropic.com`, `platform.claude.com`; provider endpoints used by Codex | Enabled subscription quota polling, Claude OAuth refresh, and explicit Codex account actions through the installed CLI. | `src/main/quota/quota-service.ts`, `src/main/codex/` |
 | Configured Git provider and clone hosts | Repository browsing, creation, and cloning through GitHub, Azure DevOps, or Gitea. | `src/main/git/` |
 | Configured webhook endpoint | Optional session-state notifications. A blank URL disables them. | `src/main/notifications/` |
-| Configured J.O.B.S. server (default `localhost:8780`) | Opted-in health probes, Office view, and separately enabled remote-session narration. | `src/main/jobs/` |
 | Provider endpoints used by the local Codex CLI or Claude Code, whichever you choose | Optional Pip AI quips; submitted-prompt excerpts require separate consent for the chosen backend. | `src/main/pip/`, `src/main/codex/pip-comment-client.ts`, `src/main/claude/pip-comment-client.ts` |
 
-Launch update checks, pricing refresh, and subscription quota are on by default. Disable launch checks in **Settings → General** and quota in **Usage**. Pricing refresh has no toggle and falls back to the bundled snapshot when unavailable. J.O.B.S. is off for new setups; saved integrations keep their previous behavior. Webhooks, GIFs, Pip, AI quips and prompt sharing require configuration or opt-in. Manual update checks and configured GitHub providers can still contact GitHub when launch checks are off. Each CLI also makes its own network requests.
+Launch update checks, pricing refresh, and subscription quota are on by default. Disable launch checks in **Settings → General** and quota in **Usage**. Pricing refresh has no toggle and falls back to the bundled snapshot when unavailable. Webhooks, GIFs, Pip, AI quips and prompt sharing require configuration or opt-in. Manual update checks and configured GitHub providers can still contact GitHub when launch checks are off. Each CLI also makes its own network requests.
 
 Remote usage returns usage fields rather than full messages. Child rows also read task metadata; opening their viewer fetches that child's transcript into memory. Disabling **Show subagents in sidebar** stops child reads. See [usage privacy](src/docs/usage-quota.md#privacy) and [Pip consent](src/docs/settings.md#optional-ai-quips). Review diagnostics before sharing them.
 

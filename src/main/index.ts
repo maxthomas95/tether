@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import path from 'node:path';
 import { createTrustedIpc } from './ipc/trusted-ipc';
-import { isAllowedAppNavigation, hardenOfficeGuest } from './window-security';
+import { isAllowedAppNavigation } from './window-security';
 import squirrelStartup from 'electron-squirrel-startup';
 import { installProcessGuards } from './process-guards';
 import { registerIpcHandlers } from './ipc/handlers';
@@ -14,8 +14,6 @@ import { getDb, closeDb, saveDb } from './db/database';
 import { ensureDefaultLocalEnvironment } from './db/environment-repo';
 import { startHookService, stopHookService } from './cli-config/hook-service';
 import { stopRemoteHookService, hasLiveRemoteAgents } from './cli-config/remote/remote-hook-service';
-import { jobsService } from './jobs/jobs-service';
-import { jobsBridge } from './jobs/jobs-bridge';
 import { createNotificationService, readPrefsFromConfig } from './notifications/notification-service';
 import { createOutboundWebhookService } from './notifications/outbound-webhook-service';
 import { getLoaderTheme, DEFAULT_LOADER_THEME } from '../shared/loader-themes';
@@ -238,14 +236,10 @@ const createWindow = () => {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // Required for the J.O.B.S. Office pane (<webview> guest page). The
-      // guest has no preload and no node integration — it's a plain web page.
-      webviewTag: true,
     },
   });
 
   hardenNavigation(mainWindow, path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`), MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  hardenOfficeGuest(mainWindow);
 
   let revealed = false;
   let revealFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -291,13 +285,6 @@ const createWindow = () => {
       } else {
         quotaService.start();
       }
-    }, 5_000);
-
-    // Probe for a J.O.B.S. office (and narrate remote sessions into it).
-    // Fully passive when nothing is configured/running — one failed fetch/min.
-    setTimeout(() => {
-      jobsService.start();
-      jobsBridge.start();
     }, 5_000);
   };
 
@@ -455,9 +442,7 @@ if (!gotTheLock) {
       });
       return;
     }
-    jobsBridge.dispose();
     outboundWebhookService.dispose();
-    jobsService.dispose();
     usageService.dispose();
     quotaService.dispose();
     sessionManager.dispose();

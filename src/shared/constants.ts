@@ -142,14 +142,6 @@ export const IPC = {
   NOTIFICATIONS_SET_PREFS: 'notifications:set-prefs',
   SESSION_SET_NOTIFICATIONS_MUTED: 'session:set-notifications-muted',
 
-  // J.O.B.S. office integration
-  JOBS_GET_STATUS: 'jobs:get-status',
-  JOBS_GET_SETTINGS: 'jobs:get-settings',
-  JOBS_SAVE_SETTINGS: 'jobs:save-settings',
-  JOBS_DISABLE: 'jobs:disable',
-  JOBS_REMOVE: 'jobs:remove',
-  JOBS_REFRESH: 'jobs:refresh',
-
   // Local GIF panel
   GIF_PANEL_GET_SETTINGS: 'gif-panel:get-settings',
   GIF_PANEL_UPDATE_SETTINGS: 'gif-panel:update-settings',
@@ -173,7 +165,6 @@ export const IPC = {
   SESSION_UPDATED: 'session:updated',
   SUBAGENTS_UPDATED: 'subagents:updated',
   GIT_CLONE_PROGRESS: 'git:clone-progress',
-  JOBS_STATUS_UPDATED: 'jobs:status-updated',
   VAULT_STATUS_CHANGED: 'vault:status-changed',
   VAULT_EXPIRY_WARNING: 'vault:expiry-warning',
   /**

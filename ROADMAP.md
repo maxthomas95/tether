@@ -9,8 +9,8 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 - **Workspaces:** single/split/Canvas layouts, keyboard navigation, broadcast input in splits, terminal search, session search, attention queue, recent projects, encrypted launch restore, and named workspace recipes.
 - **Remote work:** SSH/Coder conversation recovery, Claude/Codex usage collection, SSH status-hook opt-in, secure echo-off launch configuration, and remote Claude child-agent viewers.
 - **CLI integration:** shared per-tool settings, guided launch controls, native version/update terminals, Codex account/quota inspection, optional trusted local lifecycle hooks, and local `codex exec` child rows.
-- **Interface:** eleven themes, bundled fonts and previews, independent UI density, stable attention controls, optional GIF panel and Pip, and explicit J.O.B.S. connection/sharing controls.
-- **Reliability and security:** encrypted credential migration and launch snapshots, sandboxed preloads/Office view, authenticated hook bridges, hardened clipboard/link handling, packaged Windows ConPTY shutdown, and enforced CI/package/security checks.
+- **Interface:** eleven themes, bundled fonts and previews, independent UI density, stable attention controls, and optional GIF panel and Pip.
+- **Reliability and security:** encrypted credential migration and launch snapshots, sandboxed preloads, authenticated hook bridges, hardened clipboard/link handling, packaged Windows ConPTY shutdown, and enforced CI/package/security checks.
 - **Documentation:** reconcile README, architecture, transport guidance, release/contributor docs, shipped help, and the public site's copy with the implemented release.
 
 ## Before Windows 1.0

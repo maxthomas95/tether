@@ -53,7 +53,7 @@ describe('database', () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-db-'));
     tempDirs.push(userData);
     const original = {
-      config: { jobsToken: 'jobs-fixture', theme: 'mocha', vaultToken: 'already-encrypted', vaultTokenExpiresAt: '2026-10-02T18:00:00Z' },
+      config: { 'notifications.webhook.token': 'webhook-fixture', theme: 'mocha', vaultToken: 'already-encrypted', vaultTokenExpiresAt: '2026-10-02T18:00:00Z' },
       defaultEnvVars: { CONNECTION_STRING: 'Password=fixture', REF: 'vault://secret/x#k' },
       environments: [{ id: 'e', config: JSON.stringify({ host: 'host', password: 'ssh-fixture' }), env_vars: '{"REGION":"west"}' }],
       launchProfiles: [{ id: 'p', env_vars: '{"OPAQUE":"profile-fixture"}', cli_flags: '[]' }],
@@ -63,7 +63,7 @@ describe('database', () => {
     const db = await loadDatabaseWithUserData(userData);
     const loaded = db.getDb();
     const stored = fs.readFileSync(path.join(userData, 'data.json'), 'utf8');
-    for (const secret of ['jobs-fixture', 'Password=fixture', 'ssh-fixture', 'profile-fixture', 'git-fixture']) expect(stored).not.toContain(secret);
+    for (const secret of ['webhook-fixture', 'Password=fixture', 'ssh-fixture', 'profile-fixture', 'git-fixture']) expect(stored).not.toContain(secret);
     const { decryptEnvVarsRecord } = await import('./secret-storage');
     expect(decryptEnvVarsRecord(loaded.defaultEnvVars)).toEqual(original.defaultEnvVars);
     expect(JSON.parse(loaded.environments[0].config).passwordEncrypted).toBe(true);
@@ -72,6 +72,16 @@ describe('database', () => {
     expect(loaded.config.theme).toBe('mocha');
     db.closeDb(); db.getDb();
     expect(fs.readFileSync(path.join(userData, 'data.json'), 'utf8')).toBe(stored);
+  });
+
+  it('drops settings of the removed J.O.B.S. integration on load', async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-db-'));
+    tempDirs.push(userData);
+    fs.writeFileSync(path.join(userData, 'data.json'), JSON.stringify({
+      config: { theme: 'mocha', jobsEnabled: 'auto', jobsUrl: 'http://localhost:8780', jobsToken: 'tether-safe:v1:blob', jobsPath: '/jobs' },
+    }));
+    const db = await loadDatabaseWithUserData(userData);
+    expect(db.getDb().config).toEqual({ theme: 'mocha' });
   });
 
   it.each(['unavailable', 'failure'])('preserves a valid database without a plaintext backup if encryption is %s', async mode => {

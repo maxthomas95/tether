@@ -329,6 +329,15 @@ function emptyDbData(): DbData {
   };
 }
 
+/** Config keys of removed integrations (J.O.B.S.), dropped on load so stale settings and tokens don't linger. */
+const RETIRED_CONFIG_KEYS = ['jobsEnabled', 'jobsUrl', 'jobsToken', 'jobsPath', 'jobsShareRemoteSessions', 'jobsAutoLaunch'];
+
+function withoutRetiredConfig(config: unknown): Record<string, string> {
+  const out = { ...((config as Record<string, string>) || {}) };
+  for (const key of RETIRED_CONFIG_KEYS) delete out[key];
+  return out;
+}
+
 function migrateLoadedDb(loaded: Record<string, unknown>): DbData {
   const envs = ((loaded.environments as Record<string, unknown>[]) || []).map((e) => ({
     ...e,
@@ -352,7 +361,7 @@ function migrateLoadedDb(loaded: Record<string, unknown>): DbData {
     environments: envs,
     sessions: [],
     launchProfiles: normalizeLaunchProfiles(loaded.launchProfiles),
-    config: (loaded.config as Record<string, string>) || {},
+    config: withoutRetiredConfig(loaded.config),
     defaultEnvVars: (loaded.defaultEnvVars as Record<string, string>) || {},
     defaultCliFlags: flatFlags,
     defaultCliFlagsPerTool: perTool,
