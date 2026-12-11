@@ -10,6 +10,7 @@ const transportHarness = vi.hoisted(() => {
       onData: ReturnType<typeof vi.fn<(callback: (data: string) => void) => void>>;
       onExit: ReturnType<typeof vi.fn<(callback: (info: TransportExitInfo) => void) => void>>;
       kill: ReturnType<typeof vi.fn<() => void>>;
+      stop: ReturnType<typeof vi.fn<() => Promise<void>>>;
     }>,
     startImpl: vi.fn<(options: TransportStartOptions) => Promise<void>>(async () => undefined),
   };

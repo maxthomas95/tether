@@ -289,7 +289,7 @@ describe('Coder environment and template handling', () => {
   it('explains a spawn failure with the command and a PATH hint, without parameter values', async () => {
     cli({});
     spawn.mockImplementation(() => { throw new Error('File not found: '); });
-    const error = await createCoderWorkspace(createOptions).catch((e: Error) => e);
+    const error = await createCoderWorkspace(createOptions).then(() => { throw new Error('expected rejection'); }, (e: Error) => e);
     expect(error.message).toContain('coder create spawn failed: File not found:');
     expect(error.message).toContain('"coder" is not on the Electron main process PATH');
     expect(error.message).not.toContain('fixture-secret');
