@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { VaultStatus } from '../../../shared/types';
 import { onKeyActivate } from '../../utils/a11y';
 

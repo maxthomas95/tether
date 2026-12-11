@@ -6,7 +6,7 @@ import type { SessionTransport } from '../transport/types';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
-import { getEnvironment, listEnvironments } from '../db/environment-repo';
+import { getEnvironment } from '../db/environment-repo';
 import { getProfile } from '../db/profile-repo';
 import { decryptEnvVarsRecord } from '../db/secret-storage';
 import { isVaultRef, resolveAll } from '../vault/vault-resolver';
