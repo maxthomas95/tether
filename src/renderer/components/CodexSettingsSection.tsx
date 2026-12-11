@@ -170,7 +170,6 @@ export function CodexSettingsSection({
             onChange={e => onCodexLifecycleHooksEnabledChange(e.target.checked)}
           />
           <span>Track Codex lifecycle hooks</span>
-          <span className="settings-tag settings-tag--experimental">Experimental</span>
         </label>
         <p className="form-hint">
           Requires the global CLI hooks setting. Takes effect after the next Tether launch and keeps your existing Codex hooks. Review native Codex hooks before trusting any command they run.

@@ -1897,7 +1897,6 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           <div className="form-group">
             <div className="form-label settings-section-label" style={{ fontSize: 14, marginBottom: 8 }}>
               <span>Usage Quota</span>
-              <span className="settings-tag settings-tag--experimental">Experimental</span>
             </div>
             <label className="form-radio-label">
               <input

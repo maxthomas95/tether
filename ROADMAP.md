@@ -20,7 +20,6 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 - Continue exercising fresh setup, upgrades from the previous stable, workspace restore, recipes, session duplication, Stop/restart, and clean shutdown in packaged builds.
 - Validate ordinary typing, multiline input, clipboard, search, resize, focus, and mixed-CLI broadcast across the supported terminal modes. Do not treat a focused shortcut test as complete input coverage.
 - Exercise live SSH/Coder recovery with present/missing history, concurrent conversations, sudo, unavailable remote Node, and connection loss. Automated fixtures do not establish every live-host behavior.
-- Retain experimental labels for split/Canvas layouts and lifecycle visibility until their limits are deliberately reviewed.
 
 ### Keep status and usage trustworthy
 

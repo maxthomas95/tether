@@ -121,8 +121,6 @@ Tether gives you a **single window** with a sidebar to manage it all — while e
 - **CLI maintenance** — check and update installed Claude Code, Codex CLI, and OpenCode tools on local, SSH, or Coder targets through temporary terminals
 - **Optional sidebar companions** — local GIF panel and Pip pet, off by default. Pip's local reactions use status metadata; generated Codex or Claude quips and submitted-prompt sharing have separate opt-ins, with adjustable hourly limits, in **Settings → Pip**
 
-> Features marked **experimental** are already useful, but may still have bugs, rough edges, or missing behavior. We label them clearly and keep iterating until they are stable.
-
 ### Supported CLI tools
 
 Tether is a dumb-pipe PTY multiplexer for interactive coding CLIs. You can select a CLI tool per session:
