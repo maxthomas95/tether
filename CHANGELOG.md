@@ -22,8 +22,6 @@ Beta release for testing the changes since `0.7.1-beta.1`, available on the Beta
 - Build the Windows packages with Electron Forge 8 and move installer tooling off vulnerable `glob` and `cross-spawn` releases (#346, #351, #352).
 - Upgrade to ESLint 10, jsdom 31 and current npm/action versions (#350, #354-#357, #362-#364, #366). Update CodeQL, Sonar and dependency-review actions (#344, #347).
 - Reorder the in-app help to match the app, and refresh the README, architecture notes and the tethercli.app site (#342, #359).
-- Refresh the bundled pricing snapshot used for offline API-cost estimates.
-
 ---
 
 ## [0.7.1-beta.1] - 2026-11-12
