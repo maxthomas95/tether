@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tether — Session Multiplexer for Agentic CLI Tools</title>
-<meta name="description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, and more across local, SSH, and Coder workspaces with raw PTY fidelity.">
+<meta name="description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, OpenCode, and more across local, SSH, and Coder workspaces with raw PTY fidelity.">
 <meta property="og:title" content="Tether — Session Multiplexer for Agentic CLI Tools">
-<meta property="og:description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, and more across local, SSH, and Coder workspaces.">
+<meta property="og:description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, OpenCode, and more across local, SSH, and Coder workspaces.">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0DFFFF">
@@ -859,6 +859,69 @@
     line-height: 1.6;
   }
 
+  .channels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 300px));
+    gap: 16px;
+    justify-content: center;
+    margin-bottom: 20px;
+    text-align: left;
+  }
+
+  .channel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  .channel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .channel-name {
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .channel-tag,
+  .channel-date {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .channel-tag.grad-text {
+    font-weight: 500;
+  }
+
+  .channel-date {
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .channel-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    flex: 1;
+    margin-bottom: 10px;
+  }
+
+  .channel .btn {
+    text-align: center;
+  }
+
+  @media (max-width: 640px) {
+    .channels { grid-template-columns: minmax(0, 360px); }
+  }
+
   .download-buttons {
     display: flex;
     gap: 12px;
@@ -982,7 +1045,7 @@
     </div>
     <p class="hero-tagline">Session multiplexer for agentic CLI tools</p>
     <p class="hero-desc">
-      One window for <strong>every AI coding session</strong>. Manage Claude Code, Codex, and more across local, SSH, and Coder workspaces &mdash; with raw PTY fidelity that never touches your output.
+      One window for <strong>every AI coding session</strong>. Manage Claude Code, Codex, OpenCode, and more across local, SSH, and Coder workspaces &mdash; with raw PTY fidelity that never touches your output.
     </p>
     <output class="typed-line" aria-label="terminal typing animation"></output>
     <div class="hero-actions">
@@ -1100,7 +1163,7 @@
     <div class="section-label grad-text">Capabilities</div>
     <h2 class="section-title">Everything shipped</h2>
     <div class="section-desc">
-      Not a roadmap &mdash; these are all in the current release.
+      Not a roadmap &mdash; all of it is in a stable or beta release you can download today.
     </div>
     <div class="features">
       <div class="feature wide stagger">
@@ -1115,14 +1178,14 @@
           <div class="feature-icon">&#x1F4CA;</div>
           <div class="feature-title">Cost Tracking</div>
         </div>
-        <div class="feature-body">Local and SSH/Coder Claude/Codex usage estimates, filtered history, daily trends, budgets, and CSV/JSON export. API-equivalent costs, separate from subscription quota. OpenCode covers supported local Crush databases; Copilot has no cost reader.</div>
+        <div class="feature-body">Local and SSH/Coder Claude/Codex usage estimates, filtered history, daily trends, budgets, and CSV/JSON export. API-equivalent costs, separate from subscription quota. Local OpenCode usage is read from its own database with CLI-reported costs; Copilot has no cost reader.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
           <div class="feature-icon">&#x2B1C;</div>
           <div class="feature-title">Splits, Canvas & Recipes</div>
         </div>
-        <div class="feature-body">Split up to four panes with keyboard focus, swap and broadcast, or arrange movable panels on an experimental Canvas. Save named workspace recipes and reopen selected sessions with edited paths or environments.</div>
+        <div class="feature-body">Split up to four panes with keyboard focus, swap and broadcast, or arrange movable, resizable panels on a Canvas. Save named workspace recipes and reopen selected sessions with edited paths or environments.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
@@ -1164,7 +1227,7 @@
           <div class="feature-icon">&#x21B3;</div>
           <div class="feature-title">Read-Only Child Viewers</div>
         </div>
-        <div class="feature-body">Inspect Claude subagents locally, over SSH or in Coder with model, timing and token metadata. Open a child to read its transcript. Trusted local Codex lifecycle hooks also reveal Claude-launched codex exec runs.</div>
+        <div class="feature-body">Inspect Claude subagents locally, over SSH or in Coder with model, timing and token metadata. Open a child to read its transcript in a docked panel that follows a running agent. Trusted local Codex lifecycle hooks also reveal Claude-launched codex exec runs.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
@@ -1292,12 +1355,12 @@
       </div>
       <div class="cli-card stagger">
         <div class="cli-name">Copilot CLI</div>
-        <div class="cli-desc">PTY + status detection. Cost blocked on upstream.</div>
-        <div class="cli-level partial">PTY</div>
+        <div class="cli-desc">Local resume and transcripts. No cost reader.</div>
+        <div class="cli-level partial">PARTIAL</div>
       </div>
       <div class="cli-card stagger">
         <div class="cli-name">OpenCode</div>
-        <div class="cli-desc">Resume, local Crush usage only</div>
+        <div class="cli-desc">Resume, transcripts, local cost tracking</div>
         <div class="cli-level full">SUPPORTED</div>
       </div>
       <div class="cli-card stagger">
@@ -1312,7 +1375,7 @@
   <section class="section reveal">
     <div class="section-label grad-text">Themes</div>
     <h2 class="section-title">11 palettes, full xterm support</h2>
-    <div class="section-desc">Catppuccin Mocha, Macchiato, Frapp&eacute; and Latte; Brass; Tether Dark and Light; Nord; Gruvbox Dark and Light; Harbor. A selection is shown below.</div>
+    <div class="section-desc">Catppuccin Mocha, Macchiato, Frapp&eacute; and Latte; Brass; Tether Dark and Light; Nord; Gruvbox Dark and Light; Harbor. Add your own as local JSON theme packs. A selection is shown below.</div>
     <div class="theme-row" style="margin-top: 32px;">
       <div class="theme-swatch stagger" style="background: #1e1e2e;">
         <div class="swatch-bar" style="background: #181825; border: 1px solid #585b70;">
@@ -1384,14 +1447,33 @@
   <section class="section download reveal" id="download">
     <img src="logo.png" alt="Tether logo" style="width: 72px; height: 72px; margin-bottom: 20px; filter: drop-shadow(0 0 24px rgba(13, 255, 255, 0.2));">
     <div class="download-title">Get <span class="grad-text">Tether</span></div>
-    <div class="download-version grad-text" id="version-badge">Stable Windows release</div>
     <div class="download-note">
       Free and open source. Windows only for now &mdash; macOS and Linux are post-1.0.<br>
       Install and sign in to your chosen CLI separately. Desktop runtime included; optional hooks and Helm need standalone Node.js.<br>
       Windows builds are currently unsigned. Building from source uses Node.js 24 and npm 10.9.4.
     </div>
+    <div class="channels">
+      <div class="channel">
+        <div class="channel-head">
+          <span class="channel-name">Stable</span>
+          <span class="channel-tag grad-text" id="stable-version">Latest release</span>
+        </div>
+        <div class="channel-date" id="stable-date">&nbsp;</div>
+        <div class="channel-desc">Soaked, numbered releases. The default update channel in the app.</div>
+        <a href="https://github.com/maxthomas95/tether/releases/latest" class="btn btn-grad" id="stable-link">Download stable</a>
+      </div>
+      <div class="channel" id="beta-channel">
+        <div class="channel-head">
+          <span class="channel-name">Beta</span>
+          <span class="channel-tag" id="beta-version">Pre-releases</span>
+        </div>
+        <div class="channel-date" id="beta-date">&nbsp;</div>
+        <div class="channel-desc" id="beta-desc">Newest features and fixes before they graduate to stable. Switch to it in Settings &rarr; General &rarr; Update channel.</div>
+        <a href="https://github.com/maxthomas95/tether/releases" class="btn btn-ghost" id="beta-link">Download beta</a>
+      </div>
+    </div>
     <div class="download-buttons">
-      <a href="https://github.com/maxthomas95/tether/releases/latest" class="btn btn-grad">Download for Windows</a>
+      <a href="https://github.com/maxthomas95/tether/releases" class="btn btn-ghost">All releases</a>
       <a href="https://github.com/maxthomas95/tether" class="btn btn-ghost">View on GitHub</a>
     </div>
     <div class="download-meta">MIT License &middot; Electron + React + xterm.js</div>
@@ -1451,7 +1533,7 @@
         <div class="tf-card tf-tether is-current" role="group" aria-label="Tether — you are here">
           <span class="tf-where">On the PC</span>
           <span class="tf-name">Tether <span class="tf-here">You're here</span></span>
-          <span class="tf-desc">Desktop session multiplexer for Claude Code, Codex, and other agent CLIs — local, SSH, and Coder, in one window.</span>
+          <span class="tf-desc">Desktop session multiplexer for Claude Code, Codex, OpenCode, and other agent CLIs — local, SSH, and Coder, in one window.</span>
           <span class="tf-go tf-go-muted">You're viewing this</span>
         </div>
         <div class="tf-card tf-gocard" role="group" aria-label="Tether Go — coming soon">
@@ -1563,15 +1645,37 @@ document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
   setTimeout(cycle, 600);
 })();
 
-// Fetch latest release version from GitHub API
+// Fill the stable and beta release cards from the GitHub API.
+// Without JS, or if the API fails, the links fall back to /releases/latest and /releases.
 (function() {
   const repo = 'maxthomas95/tether';
-  const badge = document.getElementById('version-badge');
-  fetch('https://api.github.com/repos/' + repo + '/releases/latest')
+  const byId = function(id) { return document.getElementById(id); };
+  const fmtDate = function(iso) {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  };
+  const fill = function(prefix, release) {
+    byId(prefix + '-version').textContent = release.tag_name;
+    byId(prefix + '-date').textContent = 'Released ' + fmtDate(release.published_at);
+    byId(prefix + '-link').href = release.html_url;
+    byId(prefix + '-link').textContent = 'Download ' + release.tag_name;
+  };
+  fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30')
     .then(function(r) { return r.ok ? r.json() : null; })
-    .then(function(data) {
-      if (data && data.tag_name) {
-        badge.textContent = data.tag_name;
+    .then(function(list) {
+      if (!Array.isArray(list)) return;
+      const published = list.filter(function(r) { return !r.draft; });
+      const stable = published.find(function(r) { return !r.prerelease; });
+      const beta = published.find(function(r) { return r.prerelease; });
+      if (stable) fill('stable', stable);
+      if (beta && (!stable || new Date(beta.published_at) > new Date(stable.published_at))) {
+        fill('beta', beta);
+      } else if (stable) {
+        // No beta newer than stable: the beta channel currently serves the stable build.
+        byId('beta-version').textContent = stable.tag_name;
+        byId('beta-desc').textContent = 'No beta is ahead of stable right now, so the beta channel is on the stable build. New betas appear here first.';
+        byId('beta-link').href = 'https://github.com/' + repo + '/releases';
+        byId('beta-link').textContent = 'All releases';
       }
     })
     .catch(function() {});
