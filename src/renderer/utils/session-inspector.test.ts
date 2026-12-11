@@ -252,4 +252,19 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage collection ava
     expect(vm.costSourceLabel).toBe('API equivalent');
     expect(vm.rows).toContainEqual({ label: 'Cost Basis', value: 'API-equivalent estimate; not a subscription invoice' });
   });
+
+  it('labels approximate and unpriced API models in the pane and inspector', () => {
+    const vm = view({
+      ...baseUsage,
+      models: [
+        { ...baseUsage.models[0], model: 'gpt-new', pricingBasis: 'approximate' },
+        { ...baseUsage.models[0], model: '<synthetic>', pricingBasis: 'unpriced' },
+      ],
+    });
+    expect(vm.costSourceLabel).toBe('API equivalent (approx. pricing)');
+    expect(vm.rows).toContainEqual({
+      label: 'Cost Basis',
+      value: 'API-equivalent estimate; approximate or unpriced models: gpt-new, <synthetic>; not a subscription invoice',
+    });
+  });
 });

@@ -186,6 +186,7 @@ describe('usage-service helpers', () => {
     }, [
       {
         model: 'gpt-5.6-sol',
+        pricingBasis: 'exact',
         inputTokens: 100,
         outputTokens: 20,
         reasoningTokens: 5,
@@ -197,6 +198,7 @@ describe('usage-service helpers', () => {
       },
       {
         model: 'gpt-5.6-sol',
+        pricingBasis: 'approximate',
         inputTokens: 200,
         outputTokens: 30,
         reasoningTokens: 7,
@@ -212,6 +214,7 @@ describe('usage-service helpers', () => {
     expect(usage.outputTokens).toBe(50);
     expect(usage.reasoningTokens).toBe(12);
     expect(usage.currentModel).toBe('gpt-5.6-sol');
+    expect(usage.models[0].pricingBasis).toBe('approximate');
     expect(usage.lastMessageAt).toBe('2026-05-09T00:01:00.000Z');
     expect(usage.daily?.map(d => d.date)).toEqual(['2026-05-09', '2026-05-08']);
     expect(usage.daily?.[0]).toMatchObject({
@@ -223,6 +226,19 @@ describe('usage-service helpers', () => {
       totalCost: 0.02,
       messageCount: 1,
     });
+  });
+
+  it('keeps unpriced as the most cautious basis when model totals merge', () => {
+    const usage = mergeMessages({
+      sessionId: 's1', cliTool: 'claude', inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0,
+      cacheReadTokens: 0, totalCost: 0, models: [], daily: [], messageCount: 0,
+      firstMessageAt: null, lastMessageAt: null, parsedByteOffset: 0,
+    }, [
+      { model: 'unknown', pricingBasis: 'exact', inputTokens: 1, outputTokens: 1, cacheCreation5m: 0, cacheCreation1h: 0, cacheReadTokens: 0, timestamp: '2026-05-08T00:00:00Z', cost: 1 },
+      { model: 'unknown', pricingBasis: 'unpriced', inputTokens: 1, outputTokens: 1, cacheCreation5m: 0, cacheCreation1h: 0, cacheReadTokens: 0, timestamp: '2026-05-08T00:01:00Z', cost: 0 },
+    ], 1);
+    expect(usage.models[0].pricingBasis).toBe('unpriced');
+    expect(usage.daily?.[0].models[0].pricingBasis).toBe('unpriced');
   });
 
   it('keeps unavailable historical totals as legacy all-time usage without date buckets', () => {

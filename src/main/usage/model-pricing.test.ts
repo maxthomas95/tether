@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const logMocks = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn() }));
 vi.mock('../logger', () => ({ createLogger: () => logMocks }));
 
-import { getModelPricing, getModelPricingSource, loadPrices } from './model-pricing';
+import { getModelPricing, getModelPricingBasis, getModelPricingSource, loadPrices } from './model-pricing';
 
 interface Rates { input: number; output: number; cacheRead?: number }
 
@@ -113,6 +113,18 @@ describe('getModelPricing', () => {
     expect(getModelPricing('  ')).toEqual({ inputPerMTok: 0, outputPerMTok: 0 });
     expect(logMocks.warn).not.toHaveBeenCalled();
     expect(siblingLogs()).toEqual([]);
+  });
+
+  it('maps pricing sources to the user-facing basis', () => {
+    load({
+      'claude-fable-5': entry({ input: 10, output: 50 }),
+      'claude-fable-5-1': entry({ input: 11, output: 55 }),
+    });
+    expect(getModelPricingBasis('claude-fable-5')).toBe('exact');
+    expect(getModelPricingBasis('claude-fable-5-2')).toBe('approximate');
+    expect(getModelPricingBasis('claude-haiku-9')).toBe('approximate');
+    expect(getModelPricingBasis('unknown-model')).toBe('approximate');
+    expect(getModelPricingBasis('<synthetic>')).toBe('exact');
   });
 
   it('logs a sibling fallback once per model', () => {

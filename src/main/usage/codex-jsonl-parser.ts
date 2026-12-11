@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { calculateMessageCost } from './model-pricing';
+import { calculateMessageCost, getModelPricingBasis } from './model-pricing';
 import type { ParsedMessage } from './jsonl-parser';
 
 export interface CodexParseInput {
@@ -321,7 +321,7 @@ function usageMessage(usage: CodexTokenUsageCounters, currentModel: string | nul
   const cacheCreation5m = usage.cacheWriteInputTokens ?? 0;
   const inputTokens = Math.max(0, usage.inputTokens - cacheReadTokens - cacheCreation5m);
   return {
-    model, inputTokens, outputTokens: usage.outputTokens,
+    model, pricingBasis: getModelPricingBasis(model), inputTokens, outputTokens: usage.outputTokens,
     reasoningTokens: usage.reasoningOutputTokens,
     cacheCreation5m, cacheCreation1h: 0, cacheReadTokens, timestamp,
     cost: calculateMessageCost(model, inputTokens, usage.outputTokens, cacheCreation5m, 0, cacheReadTokens),

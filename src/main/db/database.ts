@@ -134,6 +134,7 @@ export interface PersistedSessionUsage {
   totalCost: number;
   models: Array<{
     model: string;
+    pricingBasis?: import('../../shared/types').UsagePricingBasis;
     inputTokens: number;
     outputTokens: number;
     reasoningTokens?: number;
@@ -152,6 +153,7 @@ export interface PersistedSessionUsage {
     messageCount: number;
     models: Array<{
       model: string;
+      pricingBasis?: import('../../shared/types').UsagePricingBasis;
       inputTokens: number;
       outputTokens: number;
       reasoningTokens?: number;

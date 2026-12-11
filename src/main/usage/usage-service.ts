@@ -11,6 +11,7 @@ import { NativeOpenCodeUsageSource, openCodeUsageContext, type OpenCodeUsageCont
 import { getDb, saveDb, type PersistedSessionUsage } from '../db/database';
 import { aggregateByEnvironment } from './env-aggregator';
 import { aggregateByCliTool } from './cli-tool-aggregator';
+import { mergeUsagePricingBasis } from '../../shared/types';
 import type {
   SessionUsage,
   UsageModelBreakdown,
@@ -184,6 +185,7 @@ function cloneDailyUsage(day: SessionDailyUsage): SessionDailyUsage {
 
 function addMessageToBreakdown(modelMap: Map<string, UsageModelBreakdown>, msg: ParsedMessage): void {
   const mb = modelMap.get(msg.model) || emptyModelBreakdown(msg.model);
+  mb.pricingBasis = mergeUsagePricingBasis(mb.pricingBasis, msg.pricingBasis);
   mb.inputTokens += msg.inputTokens;
   mb.outputTokens += msg.outputTokens;
   mb.reasoningTokens = (mb.reasoningTokens ?? 0) + (msg.reasoningTokens ?? 0);

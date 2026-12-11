@@ -112,7 +112,19 @@ export function buildInspectorViewModel(args: {
   const usageAvailable = usage !== null;
   const messageCount = usage?.messageCount ?? null;
   const costLabel = usageAvailable ? formatCost(usage.totalCost) : 'Unknown';
-  const costSourceLabel = args.usage?.costSource === 'reported' ? 'CLI reported' : 'API equivalent';
+  const cliReportedCost = args.usage?.costSource === 'reported';
+  const nonExactPricingModels = cliReportedCost
+    ? []
+    : (usage?.models ?? []).filter(model => model.pricingBasis === 'approximate' || model.pricingBasis === 'unpriced');
+  let costSourceLabel = 'API equivalent';
+  let costBasis = 'API-equivalent estimate; not a subscription invoice';
+  if (cliReportedCost) {
+    costSourceLabel = 'CLI reported';
+    costBasis = 'CLI reported; not a subscription invoice';
+  } else if (nonExactPricingModels.length > 0) {
+    costSourceLabel = 'API equivalent (approx. pricing)';
+    costBasis = `API-equivalent estimate; approximate or unpriced models: ${nonExactPricingModels.map(model => model.model).join(', ')}; not a subscription invoice`;
+  }
   const hookHealth = describeHookHealth(session, environment, config);
   const activity = session?.activity;
   const cliTool = session?.cliTool ?? args.usage?.cliTool ?? 'claude';
@@ -153,9 +165,7 @@ export function buildInspectorViewModel(args: {
 
   rows.push(
     { label: 'Cost', value: costLabel, muted: !usageAvailable },
-    { label: 'Cost Basis', value: args.usage?.costSource === 'reported'
-      ? 'CLI reported; not a subscription invoice'
-      : 'API-equivalent estimate; not a subscription invoice' },
+    { label: 'Cost Basis', value: costBasis },
     { label: 'Messages', value: messageCount === null ? 'Unknown' : String(messageCount), muted: messageCount === null },
     { label: 'Input Tokens', value: formatTokens(usage?.inputTokens), muted: usage?.inputTokens === null || usage?.inputTokens === undefined },
     { label: 'Output Tokens', value: formatTokens(usage?.outputTokens), muted: usage?.outputTokens === null || usage?.outputTokens === undefined },

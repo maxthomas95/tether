@@ -10,6 +10,7 @@ import {
   projectDisplayName,
   type UsageDatePreset,
   type UsageExplorerFilters,
+  type UsageExplorerModelRow,
   type UsageExplorerSessionRow,
   type UsageSortDirection,
   type UsageSortKey,
@@ -111,6 +112,16 @@ function SessionRow({ row, expanded, onToggle }: SessionRowProps) {
   const contextTitle = row.currentModel || row.currentReasoningEffort
     ? `Latest observation${row.currentModel ? `: ${row.currentModel}` : ''}${row.currentReasoningEffort ? `, ${row.currentReasoningEffort}` : ''}`
     : 'Latest observation';
+  const pricingLabel = (basis: UsageExplorerModelRow['pricingBasis']): string => {
+    if (basis === 'approximate') return ' (approx.)';
+    if (basis === 'unpriced') return ' (unpriced)';
+    return '';
+  };
+  const pricingTitle = (basis: UsageExplorerModelRow['pricingBasis']): string | undefined => {
+    if (basis === 'approximate') return 'Priced using an approximate API rate';
+    if (basis === 'unpriced') return 'No API price was available for this model';
+    return undefined;
+  };
   return (
     <React.Fragment>
       <tr
@@ -177,7 +188,9 @@ function SessionRow({ row, expanded, onToggle }: SessionRowProps) {
               <tbody>
                 {row.models.map(model => (
                   <tr key={model.model}>
-                    <td>{model.model}</td>
+                    <td title={pricingTitle(model.pricingBasis)}>
+                      {model.model}{pricingLabel(model.pricingBasis)}
+                    </td>
                     <td>{formatTokens(model.inputTokens)}</td>
                     <td>{formatTokens(model.outputTokens)}</td>
                     <td>{formatTokens(model.cacheCreationTokens)}</td>
