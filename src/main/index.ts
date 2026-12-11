@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import path from 'node:path';
 import { createTrustedIpc } from './ipc/trusted-ipc';
-import { isAllowedAppNavigation } from './window-security';
+import { hardenNavigation } from './window-security';
 import squirrelStartup from 'electron-squirrel-startup';
 import { installProcessGuards } from './process-guards';
 import { registerIpcHandlers } from './ipc/handlers';
@@ -66,27 +66,8 @@ function buildDocsQuery(themeName: string, target?: DocsOpenTarget): string {
   return parts.join('&');
 }
 
-function openExternalWebUrl(url: string): void {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      shell.openExternal(url).catch(() => undefined);
-    }
-  } catch {
-    // Ignore malformed navigation attempts.
-  }
-}
-
-function hardenNavigation(win: BrowserWindow, htmlFile: string, devServerUrl?: string): void {
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalWebUrl(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (event, url) => {
-    if (isAllowedAppNavigation(url, htmlFile, devServerUrl)) return;
-    event.preventDefault();
-    openExternalWebUrl(url);
-  });
+function hardenWindow(win: BrowserWindow, htmlFile: string, devServerUrl?: string): void {
+  hardenNavigation(win.webContents, htmlFile, devServerUrl, url => shell.openExternal(url));
 }
 
 function needsQuitConfirmation(): boolean {
@@ -183,7 +164,7 @@ function createDocsWindow(target?: DocsOpenTarget): void {
     },
   });
 
-  hardenNavigation(docsWindow, path.join(__dirname, `../renderer/${DOCS_WINDOW_VITE_NAME}/docs-window.html`), DOCS_WINDOW_VITE_DEV_SERVER_URL ? new URL('docs-window.html', DOCS_WINDOW_VITE_DEV_SERVER_URL + '/').href : undefined);
+  hardenWindow(docsWindow, path.join(__dirname, `../renderer/${DOCS_WINDOW_VITE_NAME}/docs-window.html`), DOCS_WINDOW_VITE_DEV_SERVER_URL ? new URL('docs-window.html', DOCS_WINDOW_VITE_DEV_SERVER_URL + '/').href : undefined);
 
   docsWindow.once('ready-to-show', () => {
     docsWindow?.show();
@@ -244,7 +225,7 @@ const createWindow = () => {
     },
   });
 
-  hardenNavigation(mainWindow, path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`), MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  hardenWindow(mainWindow, path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`), MAIN_WINDOW_VITE_DEV_SERVER_URL);
 
   let revealed = false;
   let revealFallbackTimer: ReturnType<typeof setTimeout> | null = null;
