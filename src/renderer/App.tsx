@@ -76,7 +76,12 @@ import {
   type KeybindingAction,
   type KeybindingOverrides,
 } from '../shared/keybindings';
-import { getBroadcastSessionIds, pruneBroadcastPaneIds } from './lib/broadcast-targets';
+import {
+  getBroadcastSessionIds,
+  getDistinctBroadcastEnvironmentIds,
+  pruneBroadcastPaneIds,
+  wouldAddingSessionCrossBroadcastEnvironments,
+} from './lib/broadcast-targets';
 import type { MenuDef } from './components/MenuBar';
 import { WelcomePane } from './components/WelcomePane';
 import { Icon } from './components/Icon';
@@ -1706,6 +1711,20 @@ export function App() {
     [layoutState.root, broadcastPaneIds, sessions],
   );
   const broadcastActive = !canvasEnabled && broadcastSessionIds.length > 1;
+  // A session with no environment runs on the local one; compare them as equal.
+  const localEnvironmentId = useMemo(
+    () => environments.find(environment => environment.type === 'local')?.id ?? null,
+    [environments],
+  );
+  const broadcastTargetEnvironmentIds = useMemo(() => {
+    const sessionsById = new Map(sessions.map(session => [session.id, session]));
+    return getDistinctBroadcastEnvironmentIds(
+      broadcastSessionIds.flatMap(sessionId => {
+        const session = sessionsById.get(sessionId);
+        return session ? [{ environmentId: session.environmentId ?? localEnvironmentId }] : [];
+      }),
+    );
+  }, [broadcastSessionIds, sessions, localEnvironmentId]);
 
   useEffect(() => {
     termManager.setBroadcastTargets(broadcastActive ? broadcastSessionIds : []);
@@ -1722,17 +1741,41 @@ export function App() {
     });
   }, [currentLeafCount, enablePaneSplitting, layoutState.root, sessions, canvasEnabled]);
 
-  const handleToggleBroadcastTarget = useCallback((paneId: string) => {
-    setBroadcastPaneIds(prev => {
-      const next = new Set(prev);
-      if (next.has(paneId)) {
+  const handleToggleBroadcastTarget = useCallback(async (paneId: string) => {
+    if (broadcastPaneIds.has(paneId)) {
+      setBroadcastPaneIds(prev => {
+        const next = new Set(prev);
         next.delete(paneId);
-      } else {
-        next.add(paneId);
-      }
-      return next;
-    });
-  }, []);
+        return next;
+      });
+      return;
+    }
+
+    const sessionId = layoutState.root ? findLeaf(layoutState.root, paneId)?.sessionId : null;
+    const session = sessionId ? sessions.find(candidate => candidate.id === sessionId) : undefined;
+    if (!session) return;
+
+    const sessionEnvironmentId = session.environmentId ?? localEnvironmentId;
+    if (wouldAddingSessionCrossBroadcastEnvironments(broadcastTargetEnvironmentIds, { environmentId: sessionEnvironmentId })) {
+      const environmentName = (environmentId: string | null) => {
+        if (environmentId === null) return environments.find(environment => environment.type === 'local')?.name ?? 'Local';
+        return environments.find(environment => environment.id === environmentId)?.name ?? 'Unknown environment';
+      };
+      const environmentNames = Array.from(new Set([
+        ...broadcastTargetEnvironmentIds,
+        sessionEnvironmentId,
+      ].map(environmentName)));
+      const result = await confirmDialog({
+        title: 'Broadcast across environments?',
+        message: `Input will be sent to sessions on different machines: ${environmentNames.join(', ')}.\n\nContinue?`,
+        confirmLabel: 'Broadcast input',
+        cancelLabel: 'Cancel',
+      });
+      if (!result.confirmed) return;
+    }
+
+    setBroadcastPaneIds(prev => new Set(prev).add(paneId));
+  }, [broadcastPaneIds, broadcastTargetEnvironmentIds, confirmDialog, environments, layoutState.root, localEnvironmentId, sessions]);
 
   const handleClearBroadcastTargets = useCallback(() => {
     setBroadcastPaneIds(prev => prev.size === 0 ? prev : new Set());
@@ -2192,6 +2235,7 @@ export function App() {
             onFontSizeDelta={handleSessionFontSizeChange}
             broadcastPaneIds={broadcastPaneIds}
             broadcastActive={broadcastActive}
+            broadcastTargetCount={broadcastSessionIds.length}
             onToggleBroadcastTarget={handleToggleBroadcastTarget}
             searchPaneId={terminalSearchPaneId}
             searchFocusRequest={terminalSearchFocusRequest}

@@ -31,6 +31,7 @@ interface SplitLayoutProps {
   onFontSizeDelta: (sessionId: string, delta: number) => void;
   broadcastPaneIds: ReadonlySet<string>;
   broadcastActive: boolean;
+  broadcastTargetCount: number;
   onToggleBroadcastTarget: (paneId: string) => void;
   searchPaneId: string | null;
   searchFocusRequest: number;
@@ -58,6 +59,7 @@ export function SplitLayout({
   onFontSizeDelta,
   broadcastPaneIds,
   broadcastActive,
+  broadcastTargetCount,
   onToggleBroadcastTarget,
   searchPaneId,
   searchFocusRequest,
@@ -88,6 +90,7 @@ export function SplitLayout({
         onFontSizeDelta={onFontSizeDelta}
         isBroadcastTarget={broadcastPaneIds.has(node.id)}
         isBroadcastActive={broadcastActive}
+        broadcastTargetCount={broadcastTargetCount}
         onToggleBroadcastTarget={onToggleBroadcastTarget}
         isSearchOpen={searchPaneId === node.id}
         searchFocusRequest={searchPaneId === node.id ? searchFocusRequest : 0}
@@ -125,6 +128,7 @@ export function SplitLayout({
       onFontSizeDelta={onFontSizeDelta}
       broadcastPaneIds={broadcastPaneIds}
       broadcastActive={broadcastActive}
+      broadcastTargetCount={broadcastTargetCount}
       onToggleBroadcastTarget={onToggleBroadcastTarget}
       searchProps={searchProps}
       onRestartInPane={onRestartInPane}
@@ -151,6 +155,7 @@ interface SplitContainerProps {
   onFontSizeDelta: (sessionId: string, delta: number) => void;
   broadcastPaneIds: ReadonlySet<string>;
   broadcastActive: boolean;
+  broadcastTargetCount: number;
   onToggleBroadcastTarget: (paneId: string) => void;
   searchProps: TerminalSearchForwardingProps;
   onRestartInPane?: (paneId: string, sessionId: string) => void;
@@ -175,6 +180,7 @@ function SplitContainer({
   onFontSizeDelta,
   broadcastPaneIds,
   broadcastActive,
+  broadcastTargetCount,
   onToggleBroadcastTarget,
   searchProps,
   onRestartInPane,
@@ -198,6 +204,7 @@ function SplitContainer({
     onFontSizeDelta,
     broadcastPaneIds,
     broadcastActive,
+    broadcastTargetCount,
     onToggleBroadcastTarget,
     ...searchProps,
     onRestartInPane,

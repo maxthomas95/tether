@@ -3030,10 +3030,22 @@ input[type="password"].form-input {
 .terminal-pane-title { color: var(--text-primary); font-weight: 500; }
 .terminal-pane-path { margin-left: var(--space-2); color: var(--text-muted); }
 .terminal-pane-environment { max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-xs); }
-.terminal-pane-broadcast-label { color: var(--status-waiting); font-size: var(--text-2xs); white-space: nowrap; }
+.terminal-pane-broadcast-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-color);
+  border-radius: var(--control-radius);
+  background: var(--bg-tertiary);
+  color: var(--status-waiting);
+  font-size: var(--text-2xs);
+  line-height: 1;
+  white-space: nowrap;
+}
 .terminal-pane { container-type: inline-size; }
 @container (max-width: 520px) {
-  .terminal-pane-path, .terminal-pane-broadcast-label { display: none; }
+  .terminal-pane-path { display: none; }
 }
 
 .terminal-pane-header-btn {
