@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tether — Session Multiplexer for Agentic CLI Tools</title>
-<meta name="description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, and more across local, SSH, and Coder workspaces with raw PTY fidelity.">
+<meta name="description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, OpenCode, and more across local, SSH, and Coder workspaces with raw PTY fidelity.">
 <meta property="og:title" content="Tether — Session Multiplexer for Agentic CLI Tools">
-<meta property="og:description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, and more across local, SSH, and Coder workspaces.">
+<meta property="og:description" content="One window for every AI coding session. Manage Claude Code, Codex CLI, OpenCode, and more across local, SSH, and Coder workspaces.">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0DFFFF">
@@ -982,7 +982,7 @@
     </div>
     <p class="hero-tagline">Session multiplexer for agentic CLI tools</p>
     <p class="hero-desc">
-      One window for <strong>every AI coding session</strong>. Manage Claude Code, Codex, and more across local, SSH, and Coder workspaces &mdash; with raw PTY fidelity that never touches your output.
+      One window for <strong>every AI coding session</strong>. Manage Claude Code, Codex, OpenCode, and more across local, SSH, and Coder workspaces &mdash; with raw PTY fidelity that never touches your output.
     </p>
     <output class="typed-line" aria-label="terminal typing animation"></output>
     <div class="hero-actions">
@@ -1115,14 +1115,14 @@
           <div class="feature-icon">&#x1F4CA;</div>
           <div class="feature-title">Cost Tracking</div>
         </div>
-        <div class="feature-body">Local and SSH/Coder Claude/Codex usage estimates, filtered history, daily trends, budgets, and CSV/JSON export. API-equivalent costs, separate from subscription quota. OpenCode covers supported local Crush databases; Copilot has no cost reader.</div>
+        <div class="feature-body">Local and SSH/Coder Claude/Codex usage estimates, filtered history, daily trends, budgets, and CSV/JSON export. API-equivalent costs, separate from subscription quota. Local OpenCode usage is read from its own database with CLI-reported costs; Copilot has no cost reader.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
           <div class="feature-icon">&#x2B1C;</div>
           <div class="feature-title">Splits, Canvas & Recipes</div>
         </div>
-        <div class="feature-body">Split up to four panes with keyboard focus, swap and broadcast, or arrange movable panels on an experimental Canvas. Save named workspace recipes and reopen selected sessions with edited paths or environments.</div>
+        <div class="feature-body">Split up to four panes with keyboard focus, swap and broadcast, or arrange movable, resizable panels on a Canvas. Save named workspace recipes and reopen selected sessions with edited paths or environments.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
@@ -1164,7 +1164,7 @@
           <div class="feature-icon">&#x21B3;</div>
           <div class="feature-title">Read-Only Child Viewers</div>
         </div>
-        <div class="feature-body">Inspect Claude subagents locally, over SSH or in Coder with model, timing and token metadata. Open a child to read its transcript. Trusted local Codex lifecycle hooks also reveal Claude-launched codex exec runs.</div>
+        <div class="feature-body">Inspect Claude subagents locally, over SSH or in Coder with model, timing and token metadata. Open a child to read its transcript in a docked panel that follows a running agent. Trusted local Codex lifecycle hooks also reveal Claude-launched codex exec runs.</div>
       </div>
       <div class="feature stagger">
         <div class="feature-header">
@@ -1292,12 +1292,12 @@
       </div>
       <div class="cli-card stagger">
         <div class="cli-name">Copilot CLI</div>
-        <div class="cli-desc">PTY + status detection. Cost blocked on upstream.</div>
-        <div class="cli-level partial">PTY</div>
+        <div class="cli-desc">Local resume and transcripts. No cost reader.</div>
+        <div class="cli-level partial">PARTIAL</div>
       </div>
       <div class="cli-card stagger">
         <div class="cli-name">OpenCode</div>
-        <div class="cli-desc">Resume, local Crush usage only</div>
+        <div class="cli-desc">Resume, transcripts, local cost tracking</div>
         <div class="cli-level full">SUPPORTED</div>
       </div>
       <div class="cli-card stagger">
@@ -1312,7 +1312,7 @@
   <section class="section reveal">
     <div class="section-label grad-text">Themes</div>
     <h2 class="section-title">11 palettes, full xterm support</h2>
-    <div class="section-desc">Catppuccin Mocha, Macchiato, Frapp&eacute; and Latte; Brass; Tether Dark and Light; Nord; Gruvbox Dark and Light; Harbor. A selection is shown below.</div>
+    <div class="section-desc">Catppuccin Mocha, Macchiato, Frapp&eacute; and Latte; Brass; Tether Dark and Light; Nord; Gruvbox Dark and Light; Harbor. Add your own as local JSON theme packs. A selection is shown below.</div>
     <div class="theme-row" style="margin-top: 32px;">
       <div class="theme-swatch stagger" style="background: #1e1e2e;">
         <div class="swatch-bar" style="background: #181825; border: 1px solid #585b70;">
@@ -1451,7 +1451,7 @@
         <div class="tf-card tf-tether is-current" role="group" aria-label="Tether — you are here">
           <span class="tf-where">On the PC</span>
           <span class="tf-name">Tether <span class="tf-here">You're here</span></span>
-          <span class="tf-desc">Desktop session multiplexer for Claude Code, Codex, and other agent CLIs — local, SSH, and Coder, in one window.</span>
+          <span class="tf-desc">Desktop session multiplexer for Claude Code, Codex, OpenCode, and other agent CLIs — local, SSH, and Coder, in one window.</span>
           <span class="tf-go tf-go-muted">You're viewing this</span>
         </div>
         <div class="tf-card tf-gocard" role="group" aria-label="Tether Go — coming soon">
