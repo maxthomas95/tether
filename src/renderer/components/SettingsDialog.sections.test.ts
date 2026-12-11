@@ -55,6 +55,7 @@ function makeApi() {
     config: {
       get: vi.fn(async (key: string) => config[key] ?? null),
       set: vi.fn().mockResolvedValue(undefined),
+      setMany: vi.fn().mockResolvedValue(undefined),
       getDefaultEnvVars: vi.fn().mockResolvedValue({ A: '1' }),
       setDefaultEnvVars: vi.fn().mockResolvedValue(undefined),
       getDefaultCliFlagsPerTool: vi.fn().mockResolvedValue({}),
@@ -135,7 +136,10 @@ async function key(target: EventTarget, keyName: string) {
   await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })); });
 }
 function savedConfig(): Record<string, unknown> {
-  return Object.fromEntries(api.config.set.mock.calls.map(([k, v]) => [k, v]));
+  return {
+    ...Object.fromEntries(api.config.set.mock.calls.map(([k, v]) => [k, v])),
+    ...Object.assign({}, ...api.config.setMany.mock.calls.map(([values]) => values)),
+  };
 }
 
 describe('loading and saving', () => {

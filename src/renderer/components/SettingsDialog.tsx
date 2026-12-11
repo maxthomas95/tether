@@ -351,44 +351,46 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     setSaving(true);
     setSaveError('');
     try {
+      await window.electronAPI.config.setMany({
+        restoreOnLaunch: restoreOnLaunch ? 'true' : 'false',
+        resumePreviousChats: resumePreviousChats ? 'true' : 'false',
+        showResumeBadge: showResumeBadge ? 'true' : 'false',
+        showSubagentsInSidebar: showSubagents ? 'true' : 'false',
+        enableResumePicker: enableResumePicker ? 'true' : 'false',
+        updateCheckEnabled: updateCheckEnabled ? 'true' : 'false',
+        confirmQuitWithActiveSessions: confirmQuitWithActiveSessions ? 'true' : 'false',
+        updateChannel,
+        quotaEnabled: quotaEnabled ? 'true' : 'false',
+        codexQuotaWarningPercent: String(parsePercentSetting(String(codexQuotaWarningPercent))),
+        usageStripEnabled: usageStripEnabled ? 'true' : 'false',
+        globalUsageEnabled: globalUsageEnabled ? 'true' : 'false',
+        cliToolBreakdownEnabled: cliToolBreakdownEnabled ? 'true' : 'false',
+        'usageBudget.dailyUsd': dailyBudgetUsd.trim(),
+        'usageBudget.weeklyUsd': weeklyBudgetUsd.trim(),
+        hideTerminalCursor: hideTerminalCursor ? 'true' : 'false',
+        terminalCursorStyle,
+        terminalCursorBlink: terminalCursorBlink ? 'true' : 'false',
+        // Write the literal string the read-side compares against. Default-off,
+        // opt-in semantics live on the read side: only the exact string 'true'
+        // enables CLI hooks. Missing key / any other value counts as disabled.
+        cliHooksEnabled: cliHooksEnabled ? 'true' : 'false',
+        codexLifecycleHooksEnabled: codexLifecycleHooksEnabled ? 'true' : 'false',
+        terminalFontSize: String(terminalFontSize),
+        terminalScrollback: String(terminalScrollback),
+        terminalFontFamily,
+        uiFontFamily,
+        defaultCliTool,
+        defaultCustomCliBinary: defaultCliTool === 'custom' ? defaultCustomCliBinary.trim() : '',
+        uiDensity,
+        theme: currentTheme,
+      });
       await window.electronAPI.config.setDefaultEnvVars?.(envVars);
-      await window.electronAPI.config.set?.('restoreOnLaunch', restoreOnLaunch ? 'true' : 'false');
-      await window.electronAPI.config.set?.('resumePreviousChats', resumePreviousChats ? 'true' : 'false');
-      await window.electronAPI.config.set?.('showResumeBadge', showResumeBadge ? 'true' : 'false');
-      await window.electronAPI.config.set?.('showSubagentsInSidebar', showSubagents ? 'true' : 'false');
-      await window.electronAPI.config.set?.('enableResumePicker', enableResumePicker ? 'true' : 'false');
-      await window.electronAPI.config.set?.('updateCheckEnabled', updateCheckEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('confirmQuitWithActiveSessions', confirmQuitWithActiveSessions ? 'true' : 'false');
-      await window.electronAPI.config.set?.('updateChannel', updateChannel);
-      await window.electronAPI.config.set?.('quotaEnabled', quotaEnabled ? 'true' : 'false');
       await window.electronAPI.quota.setEnabled(quotaEnabled);
-      await window.electronAPI.config.set?.('codexQuotaWarningPercent', String(parsePercentSetting(String(codexQuotaWarningPercent))));
-      await window.electronAPI.config.set?.('usageStripEnabled', usageStripEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('globalUsageEnabled', globalUsageEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('cliToolBreakdownEnabled', cliToolBreakdownEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('usageBudget.dailyUsd', dailyBudgetUsd.trim());
-      await window.electronAPI.config.set?.('usageBudget.weeklyUsd', weeklyBudgetUsd.trim());
-      await window.electronAPI.config.set?.('hideTerminalCursor', hideTerminalCursor ? 'true' : 'false');
-      await window.electronAPI.config.set?.('terminalCursorStyle', terminalCursorStyle);
-      await window.electronAPI.config.set?.('terminalCursorBlink', terminalCursorBlink ? 'true' : 'false');
-      // Write the literal string the read-side compares against. Default-off,
-      // opt-in semantics live on the read side: only the exact string 'true'
-      // enables CLI hooks. Missing key / any other value counts as disabled.
-      await window.electronAPI.config.set?.('cliHooksEnabled', cliHooksEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('codexLifecycleHooksEnabled', codexLifecycleHooksEnabled ? 'true' : 'false');
-      await window.electronAPI.config.set?.('terminalFontSize', String(terminalFontSize));
-      await window.electronAPI.config.set?.('terminalScrollback', String(terminalScrollback));
-      await window.electronAPI.config.set?.('terminalFontFamily', terminalFontFamily);
-      await window.electronAPI.config.set?.('uiFontFamily', uiFontFamily);
-      await window.electronAPI.config.set?.('defaultCliTool', defaultCliTool);
-      await window.electronAPI.config.set?.('defaultCustomCliBinary', defaultCliTool === 'custom' ? defaultCustomCliBinary.trim() : '');
       for (const toolId of FLAG_TOOLS) {
         await window.electronAPI.config.setDefaultCliFlagsForTool?.(toolId, cliFlagsPerTool[toolId] || []);
       }
       await window.electronAPI.vault.setConfig(vaultConfig);
       await window.electronAPI.notifications.setPrefs(notificationPrefs);
-      await window.electronAPI.config.set('uiDensity', uiDensity);
-      await window.electronAPI.config.set('theme', currentTheme);
       window.dispatchEvent(new CustomEvent('tether:settings-changed'));
       setSectionQuery('');
       onClose();
