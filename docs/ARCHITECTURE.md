@@ -121,7 +121,7 @@ Vault login uses browser OIDC. The token is cached encrypted in `data.json` alon
 
 ## Settings and User Interface
 
-Settings has nine searchable sections: General, Appearance, Terminal, Sessions, Notifications, Shortcuts, Integrations, CLI tools, and Usage.
+Settings has ten searchable sections: General, Appearance, Terminal, Sessions, CLI tools, Notifications, Shortcuts, Integrations, Usage, and Pip.
 
 Most settings apply on **Save**. Theme changes preview and revert on Cancel. Actions with their own persistence paths (shortcuts, profiles/providers, known-host revocation, Vault auth/migration, and font resets) apply immediately. CLI status-hook changes require a Tether restart.
 
@@ -129,7 +129,7 @@ Eleven themes and independent UI/terminal font settings are defined in the rende
 
 The title bar's Layout control picks a single pane, a maximum of 2 or 4 split panes, or Canvas. Layout and session selection stay in the renderer. Keyboard defaults live in `src/shared/keybindings.ts`. Broadcast input is selected from pane headers and only fans out from a selected pane when at least two live targets are selected.
 
-Canvas is an independent experimental layout with movable/resizable panels, panning, keyboard navigation, and persisted geometry. Offscreen panels detach their views and retain their terminal buffers. Entering Canvas clears broadcast targets. Terminal search reads the focused pane's scrollback without sending CLI input.
+Canvas is an independent layout with movable/resizable panels, panning, keyboard navigation, and persisted geometry. Offscreen panels detach their views and retain their terminal buffers. Entering Canvas clears broadcast targets. Terminal search reads the focused pane's scrollback without sending CLI input.
 
 CLI tools settings provide per-tool defaults and guided launch options. `src/main/cli-maintenance/` runs explicit version/update commands in temporary terminals on local, SSH, or Coder targets; those terminals do not install hooks, collect usage, or become saved conversations.
 

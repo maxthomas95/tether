@@ -189,7 +189,6 @@ src/
       atomic-write.ts                 # tmp → fsync → rename atomic writes
       secret-storage.ts               # Electron safeStorage-backed secret encryption
       environment-repo.ts             # Environment CRUD
-      session-repo.ts                 # Session CRUD
       profile-repo.ts                 # Launch profile CRUD
       git-provider-repo.ts            # Git provider creds CRUD
       known-hosts-repo.ts             # SSH known_hosts persistence
