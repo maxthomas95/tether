@@ -115,3 +115,26 @@ export function visibleSidebarSessions(
     return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, session.workingDir));
   });
 }
+
+/** Returns a copy of the set with the key added, or removed if present. */
+export function toggleSetMember(set: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+export interface SidebarPositionInputs {
+  environments: Pick<EnvironmentInfo, 'id' | 'type'>[];
+  sessions: SessionInfo[];
+  repoGroupPrefs: RepoGroupPref[];
+  sessionOrderPrefs: SessionOrderPref[];
+  collapsedEnvironmentIds: ReadonlySet<string>;
+  collapsedRepoGroupKeys: ReadonlySet<string>;
+}
+
+/** The session at a visible sidebar position (Ctrl+1..9), skipping collapsed groups. */
+export function visibleSessionAt(inputs: SidebarPositionInputs, index: number): SessionInfo | undefined {
+  const ordered = sidebarSessionOrder(inputs.environments, inputs.sessions, inputs.repoGroupPrefs, inputs.sessionOrderPrefs);
+  return visibleSidebarSessions(ordered, inputs.environments, inputs.collapsedEnvironmentIds, inputs.collapsedRepoGroupKeys)[index];
+}

@@ -60,7 +60,7 @@ import { buildSessionRestartOptions } from './utils/session-restart';
 import { selectNextWaiting } from './utils/attention-queue';
 import { isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { repoGroupKey, sidebarSessionOrder, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions } from './utils/sidebar-order';
+import { repoGroupKey, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -325,12 +325,12 @@ export function App() {
   // What the sidebar is currently built from, read at keypress time so the
   // switch-by-position shortcut does not rebuild the shortcut map on every
   // session state change.
-  const sidebarOrderInputsRef = useRef({
-    environments, sessions, repoGroupPrefs, sessionOrderPrefs, collapsedGroups, collapsedRepoGroupKeys,
-  });
-  sidebarOrderInputsRef.current = {
-    environments, sessions, repoGroupPrefs, sessionOrderPrefs, collapsedGroups, collapsedRepoGroupKeys,
+  const sidebarPositionInputs = {
+    environments, sessions, repoGroupPrefs, sessionOrderPrefs,
+    collapsedEnvironmentIds: collapsedGroups, collapsedRepoGroupKeys,
   };
+  const sidebarOrderInputsRef = useRef(sidebarPositionInputs);
+  sidebarOrderInputsRef.current = sidebarPositionInputs;
 
   // Derive activeSessionId from focused pane
   const focusedLeaf = layoutState.focusedPaneId && layoutState.root
@@ -1347,13 +1347,7 @@ export function App() {
   }, []);
 
   const toggleRepoGroup = useCallback((environmentId: string, workingDir: string) => {
-    const key = repoGroupKey(environmentId, workingDir);
-    setCollapsedRepoGroupKeys(previous => {
-      const next = new Set(previous);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setCollapsedRepoGroupKeys(previous => toggleSetMember(previous, repoGroupKey(environmentId, workingDir)));
   }, []);
 
   // Bridge desktop notification clicks → in-app session focus. The notification
@@ -1632,16 +1626,7 @@ export function App() {
     onZoomReset: () => setWindowZoom(0),
     // Nth session in sidebar order, opened the same way a Ctrl+P pick is.
     onSwitchSession: (index: number) => {
-      const {
-        environments: envs, sessions: all, repoGroupPrefs: groupPrefs, sessionOrderPrefs: orderPrefs,
-        collapsedGroups: collapsedEnvironmentIds, collapsedRepoGroupKeys: collapsedRepoGroups,
-      } = sidebarOrderInputsRef.current;
-      const target = visibleSidebarSessions(
-        sidebarSessionOrder(envs, all, groupPrefs, orderPrefs),
-        envs,
-        collapsedEnvironmentIds,
-        collapsedRepoGroups,
-      )[index];
+      const target = visibleSessionAt(sidebarOrderInputsRef.current, index);
       if (target) handleActivateFromSearch(target.id);
     },
     onNextSession: () => {
