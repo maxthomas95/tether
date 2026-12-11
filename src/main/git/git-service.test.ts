@@ -353,3 +353,151 @@ describe('gitBranchStatus', () => {
   });
 });
 
+
+describe('git command outcomes', () => {
+  beforeEach(() => {
+    vi.stubGlobal('process', { ...process, platform: 'win32' });
+    spawnMock.mockReset();
+    existsSyncMock.mockReset();
+    mkdirSyncMock.mockReset();
+    existsSyncMock.mockReturnValue(false);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function spawned() {
+    const proc = fakeProc();
+    spawnMock.mockReturnValue(proc);
+    return proc;
+  }
+  const stderr = (proc: ReturnType<typeof fakeProc>, text: string) => proc.stderr.emit('data', Buffer.from(text));
+  const url = 'https://github.com/example/repo.git';
+
+  it('reports clone progress by phase and finishes at 100%', async () => {
+    const proc = spawned();
+    const onProgress = vi.fn();
+    const promise = gitClone({ url, destination: 'C:/repo/out', onProgress });
+    stderr(proc, 'Cloning into \'out\'...\n');
+    stderr(proc, 'remote: Counting objects:  40% (4/10)\r');
+    stderr(proc, 'remote: Compressing objects: 50% (5/10)\r');
+    stderr(proc, 'Receiving objects:  75% (75/100)\r');
+    stderr(proc, 'Resolving deltas: 100% (3/3)\n');
+    proc.emit('close', 0);
+    await promise;
+    expect(onProgress.mock.calls.map(([info]) => [info.phase, info.percent])).toEqual([
+      ['counting', 40], ['compressing', 50], ['receiving', 75], ['resolving', 100], ['done', 100],
+    ]);
+  });
+
+  it('surfaces git\'s own clone error, or the exit code when git said nothing', async () => {
+    let proc = spawned();
+    const onProgress = vi.fn();
+    let promise = gitClone({ url, destination: 'C:/repo/out', onProgress });
+    stderr(proc, 'fatal: repository not found\n');
+    proc.emit('close', 128);
+    await expect(promise).rejects.toThrow('fatal: repository not found');
+    expect(onProgress).toHaveBeenLastCalledWith({ phase: 'error', percent: 0, message: 'fatal: repository not found' });
+
+    proc = spawned();
+    promise = gitClone({ url, destination: 'C:/repo/out' });
+    proc.emit('close', 1);
+    await expect(promise).rejects.toThrow('git clone exited with code 1');
+  });
+
+  it('fails the clone when git cannot start, and never clones over an existing folder', async () => {
+    const proc = spawned();
+    const onProgress = vi.fn();
+    const promise = gitClone({ url, destination: 'C:/repo/out', onProgress });
+    proc.emit('error', new Error('spawn git ENOENT'));
+    await expect(promise).rejects.toThrow('spawn git ENOENT');
+    expect(onProgress).toHaveBeenCalledWith({ phase: 'error', percent: 0, message: 'spawn git ENOENT' });
+
+    spawnMock.mockClear();
+    existsSyncMock.mockReturnValue(true);
+    await expect(gitClone({ url, destination: 'C:/repo/out' })).rejects.toThrow('Destination already exists: C:\\repo\\out');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('creates a missing folder for git init and reports init failures', async () => {
+    let proc = spawned();
+    let promise = gitInit('C:/repo/new');
+    proc.emit('close', 0);
+    await expect(promise).resolves.toBe('C:\\repo\\new');
+    expect(mkdirSyncMock).toHaveBeenCalledWith('C:\\repo\\new', { recursive: true });
+
+    existsSyncMock.mockReturnValue(true);
+    mkdirSyncMock.mockClear();
+    proc = spawned();
+    promise = gitInit('C:/repo/new');
+    stderr(proc, 'fatal: cannot mkdir .git\n');
+    proc.emit('close', 128);
+    await expect(promise).rejects.toThrow('fatal: cannot mkdir .git');
+    expect(mkdirSyncMock).not.toHaveBeenCalled();
+
+    proc = spawned();
+    promise = gitInit('C:/repo/new');
+    proc.emit('close', 2);
+    await expect(promise).rejects.toThrow('git init exited with code 2');
+  });
+
+  it('creates a folder and initializes git in it when asked', async () => {
+    let proc = spawned();
+    let promise = createFolder({ path: 'C:/repo/fresh', initGit: true });
+    proc.emit('close', 0);
+    await expect(promise).resolves.toBe('C:\\repo\\fresh');
+    expect(spawnMock).toHaveBeenCalledWith(gitExecutable, ['init', '--', 'C:\\repo\\fresh'], expect.anything());
+
+    proc = spawned();
+    promise = createFolder({ path: 'C:/repo/fresh', initGit: true });
+    proc.emit('close', 1);
+    await expect(promise).rejects.toThrow('git init exited with code 1');
+  });
+
+  it('does not reuse an existing folder and reports folder creation errors', async () => {
+    existsSyncMock.mockReturnValue(true);
+    await expect(createFolder({ path: 'C:/repo/taken', initGit: false })).rejects.toThrow('Folder already exists: C:\\repo\\taken');
+    existsSyncMock.mockReturnValue(false);
+    mkdirSyncMock.mockImplementationOnce(() => { throw new Error('EPERM'); });
+    await expect(createFolder({ path: 'C:/repo/locked', initGit: true })).rejects.toThrow('EPERM');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses worktree and remote changes outside a git repository', async () => {
+    await expect(gitWorktreeAdd({ sourceRepo: 'C:/plain', worktreePath: 'C:/wt', branch: 'b' })).rejects.toThrow('Not a git repository: C:\\plain');
+    await expect(gitWorktreeRemove({ sourceRepo: 'C:/plain', worktreePath: 'C:/wt' })).rejects.toThrow('Not a git repository: C:\\plain');
+    await expect(gitRemoteAdd('C:/plain', 'origin', url)).rejects.toThrow('Not a git repository: C:\\plain');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('never adds a worktree over an existing path, and treats removing a gone worktree as done', async () => {
+    existsSyncMock.mockReturnValue(true);
+    await expect(gitWorktreeAdd({ sourceRepo: 'C:/repo', worktreePath: 'C:/wt', branch: 'b' })).rejects.toThrow('Worktree path already exists: C:\\wt');
+    existsSyncMock.mockImplementation((p: string) => p.endsWith('.git'));
+    await expect(gitWorktreeRemove({ sourceRepo: 'C:/repo', worktreePath: 'C:/wt' })).resolves.toBeUndefined();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('removes without --force unless asked, and surfaces worktree and remote errors', async () => {
+    existsSyncMock.mockImplementation((p: string) => p.endsWith('.git') || p === 'C:\\wt');
+    let proc = spawned();
+    const remove = gitWorktreeRemove({ sourceRepo: 'C:/repo', worktreePath: 'C:/wt' });
+    stderr(proc, 'fatal: contains modified files\n');
+    proc.emit('close', 128);
+    await expect(remove).rejects.toThrow('fatal: contains modified files');
+    expect(spawnMock.mock.calls[0][1]).toEqual(['worktree', 'remove', '--', 'C:\\wt']);
+
+    existsSyncMock.mockImplementation((p: string) => p.endsWith('.git'));
+    proc = spawned();
+    const add = gitWorktreeAdd({ sourceRepo: 'C:/repo', worktreePath: 'C:/wt', branch: 'b' });
+    proc.emit('close', 255);
+    await expect(add).rejects.toThrow('git worktree add exited with code 255');
+
+    proc = spawned();
+    const remote = gitRemoteAdd('C:/repo', 'origin', url);
+    stderr(proc, 'error: remote origin already exists.\n');
+    proc.emit('close', 3);
+    await expect(remote).rejects.toThrow('error: remote origin already exists.');
+
+    await expect(gitRemoteAdd('C:/repo', '--mirror', url)).rejects.toThrow('Git remote name is invalid');
+    await expect(gitRemoteAdd('C:/repo', '  ', url)).rejects.toThrow('Git remote name is invalid');
+  });
+});

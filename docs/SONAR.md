@@ -9,6 +9,11 @@ Run `npm run test:coverage` locally and open `coverage/index.html` to inspect
 coverage. The suite includes untested application TS/TSX files in its baseline;
 tests, test helpers, mocks, and declaration files are excluded. Build scripts are
 outside this coverage suite but remain statically analyzed.
+Sonar also leaves two files out of its coverage figure: the Electron entry point
+`src/main/index.ts` and the native `node-pty` loader. Neither can load outside
+Electron, and both only wire up code that is tested elsewhere. Keep logic out of
+them: move anything worth testing into a module (as `window-security.ts` does for
+navigation hardening). Don't exclude a file just because it is untested.
 There is no local coverage threshold. Keep the coverage provider version aligned
 with Vitest when upgrading them.
 
