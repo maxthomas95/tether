@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   db: { usageSummaries: [] as PersistedSessionUsage[] }, save: vi.fn(), command: vi.fn(), read: vi.fn(), crush: vi.fn(),
 }));
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
-vi.mock('../db/database', () => ({ getDb: () => mocks.db, saveDb: mocks.save }));
+vi.mock('../db/database', () => ({ getDb: () => mocks.db, saveDb: mocks.save, scheduleSaveDb: mocks.save }));
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: vi.fn(), scanAllTranscripts: () => [], readTranscriptCwd: () => null }));
 vi.mock('../codex/transcripts', () => ({ scanAllCodexTranscripts: () => [] }));

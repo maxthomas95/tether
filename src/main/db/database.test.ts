@@ -33,6 +33,7 @@ async function loadDatabaseWithUserData(userData: string) {
 
 describe('database', () => {
   afterEach(async () => {
+    vi.useRealTimers();
     try {
       const { closeLogger } = await import('../logger');
       closeLogger();
@@ -140,5 +141,37 @@ describe('database', () => {
       savedWorkspace: { sessions: [{ workingDir: '/repo', label: 'Restored' }], activeIndex: 0 },
       usageSummaries: [{ sessionId: 'usage-1' }],
     });
+  });
+
+  it('coalesces scheduled saves and lets immediate or flushed saves win', async () => {
+    vi.useFakeTimers();
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-db-'));
+    tempDirs.push(userData);
+    const db = await loadDatabaseWithUserData(userData);
+    const dbPath = path.join(userData, 'data.json');
+
+    db.getDb().config.phase = 'first';
+    db.scheduleSaveDb();
+    db.getDb().config.phase = 'coalesced';
+    db.scheduleSaveDb();
+    vi.advanceTimersByTime(999);
+    expect(fs.existsSync(dbPath)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).config.phase).toBe('coalesced');
+
+    db.getDb().config.phase = 'immediate';
+    db.scheduleSaveDb();
+    db.saveDb();
+    db.getDb().config.phase = 'after-immediate';
+    vi.advanceTimersByTime(1_000);
+    expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).config.phase).toBe('immediate');
+
+    db.getDb().config.phase = 'pending';
+    db.scheduleSaveDb();
+    db.getDb().config.phase = 'flushed';
+    db.flushPendingSave();
+    db.getDb().config.phase = 'after-flush';
+    vi.advanceTimersByTime(1_000);
+    expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).config.phase).toBe('flushed');
   });
 });
