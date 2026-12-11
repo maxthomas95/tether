@@ -1211,6 +1211,24 @@ export class SessionManager {
     }
   }
 
+  /**
+   * Quit-time teardown: dispose every session, then wait (bounded) for the
+   * killed PTY processes to really exit. Quitting while native ConPTY
+   * teardown is still in flight can crash the process on exit.
+   * Returns the number of transports that did not exit in time.
+   */
+  async shutdown(timeoutMs: number): Promise<number> {
+    if (this.disposed) return 0;
+    const transports = [...this.sessions.values()]
+      .map(session => session.transport)
+      .filter((transport): transport is NonNullable<typeof transport> => !!transport);
+    this.dispose();
+    const results = await Promise.all(transports.map(transport => transport.waitForExit?.(timeoutMs) ?? Promise.resolve(true)));
+    const pending = results.filter(exited => !exited).length;
+    if (pending > 0) log.warn('PTY processes still running at quit', { pending, timeoutMs });
+    return pending;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

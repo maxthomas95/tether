@@ -1,6 +1,7 @@
 // node-pty is imported lazily (via pty-loader) to avoid crashing the main
 // process at startup if the native binary has an ABI mismatch.
 import type { SessionTransport, TransportStartOptions, TransportExitInfo } from './types';
+import { ExitWaiter } from './exit-waiter';
 import { createLogger } from '../logger';
 import { buildCliArgsForTool } from '../../shared/cli-tools';
 import { loadPty } from './pty-loader';
@@ -22,6 +23,7 @@ interface IPty {
 
 export class LocalTransport implements SessionTransport {
   private ptyProcess: IPty | null = null;
+  private readonly exitWaiter = new ExitWaiter();
   private dataCallbacks: Array<(data: string) => void> = [];
   private exitCallbacks: Array<(info: TransportExitInfo) => void> = [];
   private _connected = false;
@@ -84,6 +86,7 @@ export class LocalTransport implements SessionTransport {
         COLORTERM: 'truecolor',
       } as Record<string, string>,
     });
+    this.exitWaiter.arm();
 
     this._connected = true;
 
@@ -94,6 +97,7 @@ export class LocalTransport implements SessionTransport {
     });
 
     this.ptyProcess.onExit(({ exitCode, signal }) => {
+      this.exitWaiter.markExited();
       this._connected = false;
       this.ptyProcess = null;
       const info: TransportExitInfo = { exitCode, signal: signal?.toString() };
@@ -129,6 +133,10 @@ export class LocalTransport implements SessionTransport {
 
   onData(callback: (data: string) => void): void {
     this.dataCallbacks.push(callback);
+  }
+
+  waitForExit(timeoutMs: number): Promise<boolean> {
+    return this.exitWaiter.wait(timeoutMs);
   }
 
   onExit(callback: (exitInfo: TransportExitInfo) => void): void {
