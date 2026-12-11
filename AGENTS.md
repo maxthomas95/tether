@@ -120,7 +120,6 @@ npm test
 npm run lint
 npx tsc --noEmit
 npm audit --audit-level=high
-npm run test:security
 npm run audit:security
 npm audit --omit=dev --audit-level=high
 ```

@@ -71,7 +71,6 @@ npm run typecheck
 npm run lint
 npm test
 npm run test:packaging
-npm run test:security
 ```
 
 Use `npm run test:coverage` when checking coverage; CI runs it and publishes the
@@ -87,12 +86,9 @@ npm run audit:security
 npm audit --omit=dev --audit-level=high
 ```
 
-The raw root audit reports the temporary build-only `braces` finding even with
-the backport installed. `audit:security` is CI's integrity-checked gate for that
-specific mitigation; all other high/critical findings fail. Runtime audits
-remain strict. Read [dependency security](docs/DEPENDENCY_SECURITY.md)
-for scope, expiry, and removal requirements; never use `audit fix --force` to
-silence a release gate.
+`audit:security` fails on any high or critical finding in the full dependency
+tree; the runtime audit stays strict. Read [dependency security](docs/DEPENDENCY_SECURITY.md)
+for the override policy; never use `audit fix --force` to silence a release gate.
 
 For packaging changes, also run:
 
