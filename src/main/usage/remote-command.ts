@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { gzipSync } from 'node:zlib';
 import { quotePosixShellArg as q } from '../../shared/shell-quote';
 import { getEnvironment } from '../db/environment-repo';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
@@ -8,7 +9,11 @@ import { connectSshControl } from '../cli-config/remote/ssh-control-connection';
 import { REMOTE_USAGE_PROBE } from './remote-probe';
 import { RemoteAuthError, authGeneration, isRemoteAuthFailed, markRemoteAuthFailed, serialiseElevatedConnect } from './remote-auth-state';
 import {
-  validateSubagentReply,
+  validateChildReply,
+  type RemoteChildReply,
+  type RemoteChildRequest,
+  type RemoteCodexExecReply,
+  type RemoteCodexExecRequest,
   type RemoteSubagentReply,
   type RemoteSubagentRequest,
   type RemoteUsageReply,
@@ -37,6 +42,8 @@ export class RemoteProbeRequestError extends Error {
 export interface RemoteUsageConnection {
   poll(request: RemoteUsageRequest): Promise<RemoteUsageReply>;
   poll(request: RemoteSubagentRequest): Promise<RemoteSubagentReply>;
+  poll(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
+  poll(request: RemoteChildRequest): Promise<RemoteChildReply>;
   /** Set once the resident reader has exited; a dead connection never recovers. */
   isDead?(): boolean;
   close(): void;
@@ -63,8 +70,10 @@ export function buildProbeCommand(request?: RemoteUsageRequest, sudo = false, pa
   // Encode the bundled program as well as the request. This keeps multiline
   // JavaScript out of nested shell/Windows argument quoting. Only our static
   // program is evaluated; request data is decoded with JSON.parse by the probe.
-  const program = Buffer.from(minify(REMOTE_USAGE_PROBE)).toString('base64');
-  const bootstrap = `eval(Buffer.from('${program}', 'base64').toString('utf8'))`;
+  // Gzipped because a Coder reader starts through a local `coder ssh` command
+  // line, which Windows caps at 32,767 characters.
+  const program = gzipSync(minify(REMOTE_USAGE_PROBE), { level: 9 }).toString('base64');
+  const bootstrap = `eval(require('zlib').gunzipSync(Buffer.from('${program}', 'base64')).toString('utf8'))`;
   // A resident reader says it is up by echoing this token, which is how the
   // caller knows sudo accepted the password before it sends anything else.
   const readyEnv = ready ? `TETHER_PROBE_READY=${ready} ` : '';
@@ -147,12 +156,12 @@ export function coderUsageConnection(binary: string, workspace: string): RemoteU
   };
 }
 
-type ProbeReply = RemoteUsageReply | RemoteSubagentReply;
+type ProbeReply = RemoteUsageReply | RemoteChildReply;
 
-/** A reply is a subagent reply when it names an `op`; usage replies never do. */
+/** A reply is a subagent or codex exec reply when it names an `op`; usage replies never do. */
 function parseResidentLine(line: string): ProbeReply {
   const parsed = JSON.parse(line.slice(PROBE_MARKER.length)) as { op?: unknown };
-  return parsed.op === undefined ? parseProbeLine(line) : validateSubagentReply(parsed);
+  return parsed.op === undefined ? parseProbeLine(line) : validateChildReply(parsed);
 }
 
 /** What a resident reader looks like to the request multiplexer, whatever carries it. */
@@ -228,7 +237,7 @@ function residentConnection(probe: ResidentProcess, onClose: () => void): Remote
   });
   probe.onExit(fail);
 
-  const poll = (request: RemoteUsageRequest | RemoteSubagentRequest) => new Promise<ProbeReply>((resolve, reject) => {
+  const poll = (request: RemoteUsageRequest | RemoteChildRequest) => new Promise<ProbeReply>((resolve, reject) => {
     if (dead) { reject(new RemoteProbeRequestError('Remote usage reader unavailable', 'dead')); return; }
     const id = nextId++;
     const timer = setTimeout(() => settle(id, e => e.reject(new RemoteProbeRequestError('Remote usage command timed out', 'timeout'))), TIMEOUT_MS);

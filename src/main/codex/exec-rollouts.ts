@@ -237,6 +237,8 @@ export interface CodexExecInfoInput {
   nowMs: number;
   /** The Claude session is still alive; a dead one has no running children. */
   alive: boolean;
+  /** Remote runs: a process still holds the run's rollout open. Decides running on its own. */
+  live?: boolean;
 }
 
 export function toCodexExecChildInfo(input: CodexExecInfoInput): ChildAgentInfo {
@@ -245,6 +247,8 @@ export function toCodexExecChildInfo(input: CodexExecInfoInput): ChildAgentInfo 
   let running: boolean;
   if (!input.alive) {
     running = false;
+  } else if (input.live !== undefined) {
+    running = input.live;
   } else if (hook) {
     const lastSignal = Math.max(hook.lastAtMs, mtime);
     const finishedInRollout = !!scan?.completed && mtime >= hook.lastAtMs;

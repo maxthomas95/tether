@@ -256,7 +256,7 @@ Subagent rows are not shown for other CLIs. Turn them off in [Settings → Appea
 
 ### Codex exec runs
 
-When a **local Claude Code** session delegates work by running `codex exec ...` through its Bash tool, each run appears in the same list as a child of that session:
+When a Claude Code session (local, SSH or Coder) delegates work by running `codex exec ...` through its Bash tool, each run appears in the same list as a child of that session:
 
 `↳ codex exec · Review the module and list risks` on the first line, then `gpt-5.5/high · running 2m · 8.1k tok` below it.
 
@@ -264,14 +264,18 @@ The row works like a subagent row: green dot while the run is going, gray when i
 
 These runs never change the Claude session's own status. A run finishing does not mark the Claude session as waiting, and its activity does not mark it as working.
 
-**What it needs.** The rows come only from Codex's [lifecycle hooks](settings.md#lifecycle-visibility). A command started from a Claude pane inherits the pane's Tether environment, so Codex reports the run's start, activity and end as belonging to that session. Two things must both be true:
+**What it needs on a local session.** The rows come only from Codex's [lifecycle hooks](settings.md#lifecycle-visibility). A command started from a Claude pane inherits the pane's Tether environment, so Codex reports the run's start, activity and end as belonging to that session. Two things must both be true:
 
 - **Settings → CLI tools → Codex CLI → Track Codex lifecycle hooks** is on (and **CLI status hooks** in Sessions), and Tether has been restarted since.
 - Tether's hooks are **trusted in Codex**. Open `/hooks` in a Codex session once and approve them. `codex exec` skips hooks it has not been told to trust, without saying so.
 
 If either is missing, nothing is shown: Tether does not guess which Codex runs a Claude session started. Codex runs started by hand in another terminal are never shown. Codex's own subagents inside a run are not listed as separate rows.
 
-Codex runs are local only: Codex lifecycle hooks are not installed on SSH or Coder hosts, so those sessions show none. They count toward the 50-row limit and the same **Show subagents in sidebar** setting. A run counts as running while its hooks report activity and, on a hook-only run with no rollout, for up to 15 minutes after the last hook. The run's rollout file is found by its exact thread id under `$CODEX_HOME/sessions`.
+A local run counts as running while its hooks report activity and, on a hook-only run with no rollout, for up to 15 minutes after the last hook. The run's rollout file is found by its exact thread id under `$CODEX_HOME/sessions`.
+
+**SSH and Coder sessions** need no hooks and no setup, and work on `useSudo` hosts too. The same resident reader that reads the session's subagents (one login per host, Linux only) looks every 5 seconds for a `codex exec` process that carries the session's Tether marker and is writing a Codex rollout, so only runs that session started are listed; a command that merely reads another rollout does not count. `codex exec resume` counts as a run of the session that resumed it. Rollouts are looked for under the session's own `CODEX_HOME` (or `~/.codex`): a `CODEX_HOME` set on one command inside the pane is not followed. The row is running while that process is alive and done once it exits; it then stays, and is read to the end, by its exact path and thread id. A run that starts and finishes between two looks (under about 5 seconds), a `codex exec --ephemeral` run (it writes no rollout to find), and runs from before Tether started are not shown; the hooks-only row described above is local only. A run's row covers its whole Codex thread: a `codex exec resume` shows the thread's earlier history too, since the rollout does not mark where one invocation's bytes begin. For the same reason, if another pane or terminal resumes the thread within about 5 seconds of the run ending, before Tether's next look, that work can land in the run's row. A run's Codex subagents are part of its row, not rows of their own (one that comes and goes between two looks is found by its parent ids once the run stops): the row counts their tokens and, where the run itself has none, takes its prompt, model and effort from them. A `codex exec review` hands the whole review to one such subagent, and the panel shows that reviewer's work. Only the fields the row needs leave the host while listing; the full rollout is read only while the panel is open.
+
+All Codex exec rows count toward the 50-row limit and follow the same **Show subagents in sidebar** setting.
 
 ## Finding a Session
 

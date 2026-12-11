@@ -211,6 +211,7 @@ src/
       transcripts.ts                  # Codex transcript reader
       exec-rollouts.ts                # Codex rollout parse (pure) + incremental reader -> codex exec child rows
       exec-tracker.ts                 # Per-session codex exec children: Codex hook events + rollout reads
+      remote-exec.ts                  # SSH/Coder codex exec runs via the resident remote reader (/proc marker match)
       session-watcher.ts              # Codex session id capture at spawn
     copilot/
       transcripts.ts                  # Copilot CLI transcript reader

@@ -67,7 +67,7 @@ Tether gives you a **single window** with a sidebar to manage it all — while e
 - **Canvas layout** — arrange movable, resizable session panels, pan across larger workspaces, and retain their arrangement when switching layouts
 - **Workspace recipes** — save named session groups and layouts, then reopen selected slots with edited paths or remapped environments; opening a recipe starts fresh sessions and leaves existing ones running
 - **Navigation and visibility** — `Ctrl+P` session search, an attention queue, local repository branch/dirty badges, and terminal hover previews
-- **Child-agent visibility** — Claude subagent rows for local, SSH, and Coder sessions, with status, model, timing, tokens, and a read-only transcript panel docked beside the terminals. Trusted, opted-in local Codex lifecycle hooks also show `codex exec` runs launched by Claude
+- **Child-agent visibility** — Claude subagent rows for local, SSH, and Coder sessions, with status, model, timing, tokens, and a read-only transcript panel docked beside the terminals. `codex exec` runs launched by Claude also show: on SSH and Coder sessions through the remote reader, and on local sessions through trusted, opted-in Codex lifecycle hooks
 - **Desktop notifications** — configurable alerts for waiting, idle, unexpected exit, and terminal bell; per-session mute toggle with 🔕 badge; suppresses when focused
 - **Status indicators** — green (running), amber (waiting), gray (idle), red (dead) — passive PTY tap, no ANSI parsing; optional CLI hook integration for higher-fidelity detection
 - **Workspace persistence** — sessions save on quit and restore on launch; writes are atomic (tmp → fsync → rename)

@@ -664,7 +664,7 @@ describe('SessionManager', () => {
       claudeHome: '/custom/claude', codexHome: '/custom/codex' });
     // The subagent rows reach the same host through the same target.
     expect(session.remoteProbe).toEqual({ environmentId: 'env', workingDir: '/work', workspace: transport === 'coder' ? 'workspace' : '',
-      home: undefined, claudeHome: '/custom/claude' });
+      home: undefined, claudeHome: '/custom/claude', codexHome: '/custom/codex' });
     options.onSource('remote:scoped-id', 'actual-native-id');
     expect(session.toInfo().usageSessionId).toBe('remote:scoped-id');
     expect(session.toolSessionId).toBe('actual-native-id');

@@ -7,8 +7,8 @@ export const CHILD_AGENT_ROW_LIMIT = 20;
 
 /**
  * Claude sessions whose subagent files Tether can read: local ones from disk,
- * SSH and Coder ones through the resident remote reader. Codex exec child
- * runs are supported only for local Claude sessions.
+ * SSH and Coder ones through the resident remote reader, which also finds
+ * their Codex exec runs.
  */
 export function supportsChildAgents(
   session: SessionInfo,

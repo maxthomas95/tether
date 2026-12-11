@@ -51,6 +51,8 @@ export interface RemoteProbeTarget {
   workingDir: string;
   home?: string;
   claudeHome?: string;
+  /** The session's own CODEX_HOME, where the Codex runs it starts write. */
+  codexHome?: string;
 }
 
 /**
@@ -177,4 +179,130 @@ export function validateSubagentReply(raw: unknown): RemoteSubagentReply {
       ...(typeof a.meta === 'string' ? { meta: a.meta } : {}) };
   });
   return { id, op: 'subagents', status: 'ready', found: r.found, project, agents, total: r.total, more: r.more, now: r.now };
+}
+
+/**
+ * `codex exec` runs a remote Claude session started, read by the same reader.
+ * `marker` is the session's TETHER_USAGE_SESSION_ID: the reader lists only runs
+ * whose process carries it. A run, once listed, is asked for again by the path
+ * the reader returned, which it re-checks against the rollout's own header.
+ */
+export interface RemoteCodexExecRequest {
+  id?: number;
+  op: 'codex-execs' | 'codex-exec-transcript';
+  cli: 'codex';
+  marker: string;
+  workingDir: string;
+  home?: string;
+  codexHome?: string;
+  /** `codex-execs`: the threads this side holds, by thread id. */
+  known?: Record<string, {
+    path: string;
+    offset: number;
+    /** The prompt is already held. */
+    prompt?: boolean;
+    /** Its size when its writer was first seen gone: read no further unless this session writes it again. */
+    end?: number;
+  }>;
+  /** `codex-exec-transcript`: which thread, where its rollout is, and the byte offset to continue from. */
+  threadId?: string;
+  path?: string;
+  offset?: number;
+  /** Read no further than this byte: where a finished run stopped. */
+  end?: number;
+}
+
+export interface RemoteCodexExecThread {
+  id: string;
+  /** `exec` is a run (one row); `subagent` is a Codex subagent inside the run named by `runId`. */
+  kind: 'exec' | 'subagent';
+  /** The thread that started this subagent, which may itself be a subagent. */
+  parentId?: string;
+  /** The exec run at the top of the subagent's chain. */
+  runId?: string;
+  /** The subagent is the run's reviewer (`codex exec review`), which does the run's work. */
+  review?: boolean;
+  path: string;
+  /** A process carrying the session's marker holds the rollout open right now. */
+  live: boolean;
+  size: number;
+  mtimeMs: number;
+  offset: number;
+  reset?: boolean;
+  /** Slimmed JSONL, only what foldCodexExecText reads; `offset` counts raw bytes. */
+  text: string;
+}
+
+export interface RemoteCodexExecListReply {
+  id?: number;
+  op: 'codex-execs';
+  status: 'ready';
+  /** The newest runs first, at most 50 runs and `REMOTE_CODEX_EXEC_MAX_THREADS` threads. */
+  threads: RemoteCodexExecThread[];
+  more: boolean;
+  now: number;
+}
+
+export interface RemoteCodexExecTranscriptReply {
+  id?: number;
+  op: 'codex-exec-transcript';
+  status: 'ready';
+  found: boolean;
+  text: string;
+  offset: number;
+  size: number;
+  reset?: boolean;
+  more: boolean;
+}
+
+export type RemoteCodexExecReply = RemoteCodexExecListReply | RemoteCodexExecTranscriptReply;
+
+/** Everything the resident reader answers besides usage (requests that carry an `op`). */
+export type RemoteChildRequest = RemoteSubagentRequest | RemoteCodexExecRequest;
+export type RemoteChildReply = RemoteSubagentReply | RemoteCodexExecReply;
+
+export const REMOTE_CODEX_EXEC_MAX_THREADS = 200;
+const THREAD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
+const isThreadId = (v: unknown): v is string => typeof v === 'string' && THREAD_ID_RE.test(v);
+
+export function validateCodexExecReply(raw: unknown): RemoteCodexExecReply {
+  const bad = () => new Error('Invalid remote codex exec reply');
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object' || r.status !== 'ready') throw bad();
+  const id = r.id === undefined ? undefined : r.id;
+  if (id !== undefined && typeof id !== 'number') throw bad();
+
+  if (r.op === 'codex-exec-transcript') {
+    if (typeof r.found !== 'boolean' || typeof r.text !== 'string' || r.text.length > REMOTE_SUBAGENT_MAX_REPLY_TEXT
+      || !isCount(r.offset) || !isCount(r.size) || typeof r.more !== 'boolean') throw bad();
+    return { id, op: 'codex-exec-transcript', status: 'ready', found: r.found, text: r.text,
+      offset: r.offset, size: r.size, more: r.more, ...(r.reset === true ? { reset: true } : {}) };
+  }
+  if (r.op !== 'codex-execs' || !Array.isArray(r.threads) || r.threads.length > REMOTE_CODEX_EXEC_MAX_THREADS
+    || typeof r.more !== 'boolean' || !isTime(r.now)) throw bad();
+
+  let payload = 0;
+  const seen = new Set<string>();
+  const threads = r.threads.map((entry: unknown): RemoteCodexExecThread => {
+    const t = entry as Record<string, unknown> | null;
+    if (!t || typeof t !== 'object' || !isThreadId(t.id) || seen.has(t.id)
+      || (t.kind !== 'exec' && t.kind !== 'subagent')
+      || (t.kind === 'subagent' && (!isThreadId(t.parentId) || !isThreadId(t.runId)))
+      || typeof t.path !== 'string' || !t.path.startsWith('/') || t.path.length > 4096
+      || typeof t.live !== 'boolean' || !isCount(t.size) || !isTime(t.mtimeMs)
+      || !isCount(t.offset) || t.offset > t.size || typeof t.text !== 'string') throw bad();
+    seen.add(t.id);
+    payload += t.text.length;
+    if (payload > REMOTE_SUBAGENT_MAX_REPLY_TEXT) throw bad();
+    return { id: t.id, kind: t.kind, ...(t.kind === 'subagent' ? { parentId: t.parentId as string, runId: t.runId as string } : {}),
+      ...(t.review === true ? { review: true } : {}), path: t.path, live: t.live, size: t.size, mtimeMs: t.mtimeMs,
+      offset: t.offset, text: t.text, ...(t.reset === true ? { reset: true } : {}) };
+  });
+  return { id, op: 'codex-execs', status: 'ready', threads, more: r.more, now: r.now };
+}
+
+/** Validate any reply that names an `op`. */
+export function validateChildReply(raw: unknown): RemoteChildReply {
+  const op = (raw as { op?: unknown } | null)?.op;
+  return op === 'codex-execs' || op === 'codex-exec-transcript' ? validateCodexExecReply(raw) : validateSubagentReply(raw);
 }

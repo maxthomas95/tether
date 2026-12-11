@@ -9,6 +9,7 @@ import { getDb } from '../db/database';
 import { subagentTracker } from '../claude/subagent-tracker';
 import { openRemoteSubagentSource } from '../claude/remote-subagents';
 import { codexExecTracker } from '../codex/exec-tracker';
+import { openRemoteCodexExecSource } from '../codex/remote-exec';
 import { getCodexHome } from '../codex/transcripts';
 import type { HandlerContext } from './helpers';
 
@@ -54,13 +55,16 @@ export function registerSubagentHandlers(ctx: HandlerContext): void {
   codexExecTracker.configure({
     isEnabled: () => getDb().config[SHOW_SUBAGENTS_CONFIG_KEY] !== 'false',
     codexHome: getCodexHome,
+    openRemote: (target, marker) => openRemoteCodexExecSource({ target, marker }),
     resolve: sessionId => {
       const session = sessionManager.getSession(sessionId);
       if (!session) return null;
       const { cliTool, environmentId, state } = session;
+      const env = environmentId ? getEnvironment(environmentId) : undefined;
       return {
         cliTool,
-        local: !environmentId || getEnvironment(environmentId)?.type === 'local',
+        local: !environmentId || env?.type === 'local',
+        remote: env?.type === 'ssh' || env?.type === 'coder' ? session.remoteProbe : undefined,
         alive: state !== 'stopped' && state !== 'dead',
       };
     },
