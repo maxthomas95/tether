@@ -57,6 +57,13 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
     clearRemoteAuthFailure(id);
   });
 
+  ipc.handle(IPC.ENV_REORDER, async (_event, orderedIds: unknown) => {
+    if (!Array.isArray(orderedIds) || !orderedIds.every(id => typeof id === 'string')) {
+      throw new TypeError('Environment order must be a list of environment ids');
+    }
+    envRepo.reorderEnvironments(orderedIds);
+  });
+
   ipc.handle(IPC.ENV_DELETE, async (_event, id: string) => {
     log.info('Deleting environment', { id });
     envRepo.deleteEnvironment(id);

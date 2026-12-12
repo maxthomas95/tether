@@ -100,6 +100,7 @@ const api: TetherAPI = {
     create: (opts: CreateEnvironmentOptions): Promise<EnvironmentInfo> => ipcRenderer.invoke(IPC.ENV_CREATE, opts),
     update: (id: string, opts: Partial<CreateEnvironmentOptions>): Promise<void> => ipcRenderer.invoke(IPC.ENV_UPDATE, id, opts),
     delete: (id: string): Promise<void> => ipcRenderer.invoke(IPC.ENV_DELETE, id),
+    reorder: (orderedIds: string[]): Promise<void> => ipcRenderer.invoke(IPC.ENV_REORDER, orderedIds),
   },
 
   profile: {

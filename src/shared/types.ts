@@ -666,6 +666,7 @@ export interface TetherAPI {
     create(opts: CreateEnvironmentOptions): Promise<EnvironmentInfo>;
     update(id: string, opts: Partial<CreateEnvironmentOptions>): Promise<void>;
     delete(id: string): Promise<void>;
+    reorder(orderedIds: string[]): Promise<void>;
   };
   profile: {
     list(): Promise<LaunchProfileInfo[]>;

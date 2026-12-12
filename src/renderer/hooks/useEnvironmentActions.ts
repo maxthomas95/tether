@@ -1,10 +1,11 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type { EnvironmentInfo, EnvironmentType } from '../../shared/types';
+import { orderEnvironments } from '../utils/sidebar-order';
 
 /**
- * Create/update handlers for the environment dialog. Each resolves `true`
- * only when the change was saved, so the dialog can stay open (with the
- * user's input intact) after a failure.
+ * Create/update handlers for the environment dialog, plus sidebar reordering.
+ * Create and update resolve `true` only when the change was saved, so the
+ * dialog can stay open (with the user's input intact) after a failure.
  */
 export function useEnvironmentActions(
   setEnvironments: Dispatch<SetStateAction<EnvironmentInfo[]>>,
@@ -36,5 +37,24 @@ export function useEnvironmentActions(
     }
   }, [setEnvironments, notifyError]);
 
-  return { handleCreateEnvironment, handleUpdateEnvironment };
+  /**
+   * Shows the new sidebar order at once, then saves it. If saving fails the
+   * list is reloaded from disk so the sidebar matches what will be restored.
+   */
+  const handleReorderEnvironments = useCallback(async (orderedIds: string[]): Promise<void> => {
+    setEnvironments(prev => orderEnvironments(prev, orderedIds));
+    try {
+      await window.electronAPI.environment.reorder(orderedIds);
+    } catch (err) {
+      console.error('Failed to reorder environments:', err);
+      notifyError('Failed to reorder environments', err);
+      try {
+        setEnvironments(await window.electronAPI.environment.list());
+      } catch {
+        // Keep the order on screen; the next launch reads the saved one.
+      }
+    }
+  }, [setEnvironments, notifyError]);
+
+  return { handleCreateEnvironment, handleUpdateEnvironment, handleReorderEnvironments };
 }

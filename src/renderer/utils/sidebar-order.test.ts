@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
-import { groupByWorkingDir, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
+import { groupByWorkingDir, moveEnvironmentId, orderEnvironments, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
   return { id, label: id, workingDir, environmentId: environmentId ?? null, state: 'running', createdAt } as SessionInfo;
@@ -103,4 +103,27 @@ describe('sidebar ordering', () => {
 it('keeps alias and pin metadata for open and absent groups when reordering', () => {
   const prefs = ['a', 'b', 'closed'].map(workingDir => ({ workingDir, environmentId: 'local', displayName: workingDir + ' name', pinned: true }));
   expect(reorderRepoPrefs('local', ['b', 'a'], prefs)).toEqual([{ ...prefs[1], sortOrder: 0 }, { ...prefs[0], sortOrder: 1 }, prefs[2]]);
+});
+
+describe('environment order', () => {
+  const ids = ['local', 'vm', 'coder'];
+
+  it('moves an environment above or below another', () => {
+    expect(moveEnvironmentId(ids, 'coder', 'local', 'above')).toEqual(['coder', 'local', 'vm']);
+    expect(moveEnvironmentId(ids, 'local', 'vm', 'below')).toEqual(['vm', 'local', 'coder']);
+    expect(moveEnvironmentId(ids, 'local', 'coder', 'below')).toEqual(['vm', 'coder', 'local']);
+    expect(ids).toEqual(['local', 'vm', 'coder']);
+  });
+
+  it('leaves the order alone for a self-drop or an unknown id', () => {
+    expect(moveEnvironmentId(ids, 'vm', 'vm', 'above')).toEqual(ids);
+    expect(moveEnvironmentId(ids, 'gone', 'vm', 'above')).toEqual(ids);
+    expect(moveEnvironmentId(ids, 'vm', 'gone', 'below')).toEqual(ids);
+  });
+
+  it('sorts environments by id order, keeping omitted ones after it in their old order', () => {
+    const environments = ['a', 'b', 'c', 'd'].map(id => ({ id }));
+    expect(orderEnvironments(environments, ['c', 'a']).map(env => env.id)).toEqual(['c', 'a', 'b', 'd']);
+    expect(environments.map(env => env.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
 });

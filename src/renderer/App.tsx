@@ -5,6 +5,7 @@ import { CanvasLayout } from './components/CanvasLayout';
 import { adjacentCanvasPanel, saveCanvas, visibleCanvasPanels } from './lib/canvas-layout';
 import { captureSplit, restoreRecipeSplit } from './lib/workspace-recipes';
 import { RepoGroup } from './components/sidebar/RepoGroup';
+import { EnvironmentGroupHeader } from './components/sidebar/EnvironmentGroupHeader';
 import { NewSessionDialog } from './components/sidebar/NewSessionDialog';
 import { NewEnvironmentDialog } from './components/sidebar/NewEnvironmentDialog';
 import { ResumeChatDialog } from './components/sidebar/ResumeChatDialog';
@@ -51,7 +52,6 @@ import {
 } from './lib/layout-tree';
 import type { PaneLocation } from './lib/layout-tree';
 import { toolSupportsHistory } from '../shared/cli-tools';
-import { onKeyActivate, stopPropagationOnKey } from './utils/a11y';
 import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
 import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
 import { nextDuplicateLabel } from './utils/duplicate-label';
@@ -59,7 +59,7 @@ import { buildSessionRestartOptions } from './utils/session-restart';
 import { selectNextWaiting } from './utils/attention-queue';
 import { isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
+import { moveEnvironmentId, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -816,7 +816,20 @@ export function App() {
     applyLayout: applyRecipeLayout, focusPane: termManager.focusPane, notifyError,
   });
 
-  const { handleCreateEnvironment, handleUpdateEnvironment } = useEnvironmentActions(setEnvironments, notifyError);
+  const { handleCreateEnvironment, handleUpdateEnvironment, handleReorderEnvironments } = useEnvironmentActions(setEnvironments, notifyError);
+
+  const handleDropEnvironment = useCallback((sourceId: string, targetId: string, position: 'above' | 'below') => {
+    const ids = environments.map(env => env.id);
+    const next = moveEnvironmentId(ids, sourceId, targetId, position);
+    if (next.some((id, index) => id !== ids[index])) void handleReorderEnvironments(next);
+  }, [environments, handleReorderEnvironments]);
+
+  const handleMoveEnvironment = useCallback((id: string, direction: 'up' | 'down') => {
+    const index = environments.findIndex(env => env.id === id);
+    const neighbour = environments[direction === 'up' ? index - 1 : index + 1];
+    if (index === -1 || !neighbour) return;
+    handleDropEnvironment(id, neighbour.id, direction === 'up' ? 'above' : 'below');
+  }, [environments, handleDropEnvironment]);
 
   const handleDeleteEnvironment = useCallback(async (env: EnvironmentInfo) => {
     const envSessions = sessions.filter(s => s.environmentId === env.id);
@@ -1886,7 +1899,7 @@ export function App() {
           <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
         </div>
         <div className="sidebar-content">
-          {environments.map(env => {
+          {environments.map((env, envIndex) => {
             const envSessions = sessionsForEnvironment(env, sessions);
             const isCollapsed = collapsedGroups.has(env.id);
             const runningCount = envSessions.filter(s =>
@@ -1895,70 +1908,24 @@ export function App() {
 
             return (
               <div key={env.id} className="env-group">
-                <div
-                  className="env-group-header"
-                  onClick={() => toggleGroup(env.id)}
-                  onKeyDown={onKeyActivate(() => toggleGroup(env.id))}
-                  role="button"
-                  tabIndex={0}
-                  aria-expanded={!isCollapsed}
-                  onContextMenu={e => { e.preventDefault(); setEnvMenuOpenId(prev => prev === env.id ? null : env.id); }}
-                  style={{ cursor: 'pointer', position: 'relative' }}
-                >
-                  <span>
-                    {isCollapsed ? '\u25b6' : '\u25bc'} {env.name}
-                    {runningCount > 0 && (
-                      <span className="env-group-active"> {runningCount} active</span>
-                    )}
-                  </span>
-                  <button
-                    className="icon-button env-group-menu"
-                    aria-label={`Actions for ${env.name}`}
-                    aria-haspopup="menu"
-                    aria-expanded={envMenuOpenId === env.id}
-                    onClick={e => { e.stopPropagation(); setEnvMenuOpenId(prev => prev === env.id ? null : env.id); }}
-                    onKeyDown={stopPropagationOnKey}
-                  ><Icon name="more" /></button>
-                  {envMenuOpenId === env.id && (
-                    <div ref={envMenuRef} className="context-menu" onClick={e => e.stopPropagation()} onKeyDown={e => {
-                      stopPropagationOnKey(e);
-                      if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setEnvMenuOpenId(null);
-                        e.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.env-group-menu')?.focus();
-                      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                        e.preventDefault();
-                        const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-                        const index = items.indexOf(document.activeElement as HTMLElement);
-                        items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
-                      }
-                    }} role="menu" aria-label={`Actions for ${env.name}`} tabIndex={-1}>
-                      <div
-                        className="context-menu-item"
-                        role="menuitem"
-                        tabIndex={0}
-                        onClick={() => { setEnvMenuOpenId(null); setEditingEnv(env); setEnvDialogOpen(true); }}
-                        onKeyDown={onKeyActivate(() => { setEnvMenuOpenId(null); setEditingEnv(env); setEnvDialogOpen(true); })}
-                      >
-                        Edit
-                      </div>
-                      <div className="context-menu-item" role="menuitem" tabIndex={0}
-                        onClick={() => { setEnvMenuOpenId(null); setMaintenanceTarget({ environmentId: env.id }); }}
-                        onKeyDown={onKeyActivate(() => { setEnvMenuOpenId(null); setMaintenanceTarget({ environmentId: env.id }); })}>
-                        CLI tools…
-                      </div>
-                      <div
-                        className="context-menu-item context-menu-item--danger"
-                        role="menuitem"
-                        tabIndex={0}
-                        onClick={() => { setEnvMenuOpenId(null); handleDeleteEnvironment(env); }}
-                        onKeyDown={onKeyActivate(() => { setEnvMenuOpenId(null); handleDeleteEnvironment(env); })}
-                      >
-                        Delete
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <EnvironmentGroupHeader
+                  environment={env}
+                  collapsed={isCollapsed}
+                  runningCount={runningCount}
+                  menuOpen={envMenuOpenId === env.id}
+                  menuRef={envMenuRef}
+                  position={envIndex}
+                  canMoveUp={envIndex > 0}
+                  canMoveDown={envIndex < environments.length - 1}
+                  onToggleCollapsed={() => toggleGroup(env.id)}
+                  onToggleMenu={() => setEnvMenuOpenId(prev => prev === env.id ? null : env.id)}
+                  onCloseMenu={() => setEnvMenuOpenId(null)}
+                  onEdit={() => { setEditingEnv(env); setEnvDialogOpen(true); }}
+                  onCliTools={() => setMaintenanceTarget({ environmentId: env.id })}
+                  onDelete={() => handleDeleteEnvironment(env)}
+                  onMove={direction => handleMoveEnvironment(env.id, direction)}
+                  onDropEnvironment={handleDropEnvironment}
+                />
                 {!isCollapsed && envSessions.length > 0 && (
                   (() => {
                     const byDir = new Map<string, SessionInfo[]>();

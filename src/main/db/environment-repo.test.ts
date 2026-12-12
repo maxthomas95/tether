@@ -18,6 +18,7 @@ import {
   updateEnvironment,
   deleteEnvironment,
   ensureDefaultLocalEnvironment,
+  reorderEnvironments,
 } from './environment-repo';
 import { __resetDb, getDb } from './__mocks__/database';
 
@@ -75,6 +76,8 @@ describe('environment-repo', () => {
     createEnvironment({ name: 'First', type: 'local' });
     const stored = getDb().environments;
     stored[0].sort_order = 1;
+    stored[1].sort_order = 0;
+    stored[2].sort_order = 0;
     stored[1].created_at = '2026-02-01T00:00:00.000Z';
     stored[2].created_at = '2026-01-01T00:00:00.000Z';
     Object.freeze(stored);
@@ -82,6 +85,36 @@ describe('environment-repo', () => {
     expect(listEnvironments().map(row => row.name)).toEqual(['First', 'Second', 'Last']);
     expect(getDb().environments).toBe(stored);
     expect(stored.map(row => row.name)).toEqual(['Last', 'Second', 'First']);
+  });
+
+  it('adds new environments after every existing one, including a saved order', () => {
+    const local = createEnvironment({ name: 'Local', type: 'local' });
+    const vm = createEnvironment({ name: 'VM', type: 'ssh' });
+    reorderEnvironments([vm.id, local.id]);
+    const coder = createEnvironment({ name: 'Coder', type: 'coder' });
+    expect(coder.sort_order).toBe(2);
+    expect(listEnvironments().map(row => row.name)).toEqual(['VM', 'Local', 'Coder']);
+  });
+
+  it('saves a new display order without touching updated_at', () => {
+    const local = createEnvironment({ name: 'Local', type: 'local' });
+    const vm = createEnvironment({ name: 'VM', type: 'ssh' });
+    const coder = createEnvironment({ name: 'Coder', type: 'coder' });
+    vi.advanceTimersByTime(100);
+    reorderEnvironments([coder.id, local.id, vm.id]);
+    expect(listEnvironments().map(row => row.name)).toEqual(['Coder', 'Local', 'VM']);
+    expect(getEnvironment(coder.id)!.updated_at).toBe(coder.updated_at);
+  });
+
+  it('keeps environments the order omits after it, and ignores unknown ids', () => {
+    const local = createEnvironment({ name: 'Local', type: 'local' });
+    createEnvironment({ name: 'VM', type: 'ssh' });
+    const coder = createEnvironment({ name: 'Coder', type: 'coder' });
+    reorderEnvironments(['missing', coder.id]);
+    expect(listEnvironments().map(row => row.name)).toEqual(['Coder', 'Local', 'VM']);
+    reorderEnvironments([local.id]);
+    expect(listEnvironments().map(row => row.name)).toEqual(['Local', 'Coder', 'VM']);
+    expect(getDb().environments.map(row => row.sort_order).toSorted((a, b) => a - b)).toEqual([0, 1, 2]);
   });
 
   it('stores envVars as JSON', () => {
