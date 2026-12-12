@@ -15,6 +15,30 @@ export function sessionsForEnvironment(
     : session.environmentId === env.id);
 }
 
+/**
+ * Environment ids with `sourceId` moved directly above or below `targetId`.
+ * Returns the input order unchanged when either id is missing or they match.
+ */
+export function moveEnvironmentId(
+  ids: readonly string[],
+  sourceId: string,
+  targetId: string,
+  position: 'above' | 'below',
+): string[] {
+  if (sourceId === targetId || !ids.includes(sourceId) || !ids.includes(targetId)) return [...ids];
+  const without = ids.filter(id => id !== sourceId);
+  const targetIndex = without.indexOf(targetId);
+  without.splice(position === 'above' ? targetIndex : targetIndex + 1, 0, sourceId);
+  return without;
+}
+
+/** Environments in the given id order; any the order omits keep their place after it. */
+export function orderEnvironments<T extends Pick<EnvironmentInfo, 'id'>>(environments: readonly T[], orderedIds: readonly string[]): T[] {
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  const rankOf = (environment: T) => rank.get(environment.id) ?? orderedIds.length;
+  return environments.toSorted((a, b) => rankOf(a) - rankOf(b));
+}
+
 /** Repo groups inside one environment: pinned first, then the saved order, then by path. */
 export function sortRepoGroupEntries(
   entries: [string, SessionInfo[]][],

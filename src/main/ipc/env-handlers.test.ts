@@ -14,6 +14,7 @@ const envMocks = vi.hoisted(() => ({
   createEnvironment: vi.fn(),
   updateEnvironment: vi.fn(),
   deleteEnvironment: vi.fn(),
+  reorderEnvironments: vi.fn(),
 }));
 vi.mock('../db/environment-repo', () => envMocks);
 
@@ -87,6 +88,17 @@ describe('env-handlers', () => {
   it('ENV_UPDATE forwards id and opts', async () => {
     await harness.invoke(IPC.ENV_UPDATE, 'e1', { name: 'Renamed' });
     expect(envMocks.updateEnvironment).toHaveBeenCalledWith('e1', expect.objectContaining({ name: 'Renamed' }));
+  });
+
+  it('ENV_REORDER forwards the id order', async () => {
+    await harness.invoke(IPC.ENV_REORDER, ['e2', 'e1']);
+    expect(envMocks.reorderEnvironments).toHaveBeenCalledWith(['e2', 'e1']);
+  });
+
+  it('ENV_REORDER rejects anything but a list of ids', async () => {
+    await expect(harness.invoke(IPC.ENV_REORDER, 'e1')).rejects.toThrow('list of environment ids');
+    await expect(harness.invoke(IPC.ENV_REORDER, ['e1', 2])).rejects.toThrow('list of environment ids');
+    expect(envMocks.reorderEnvironments).not.toHaveBeenCalled();
   });
 
   it('ENV_DELETE forwards id', async () => {

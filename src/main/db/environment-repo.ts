@@ -23,10 +23,12 @@ function findEnvironmentRow(id: string): EnvironmentRow | undefined {
   return getDb().environments.find(e => e.id === id);
 }
 
+function compareDisplayOrder(a: EnvironmentRow, b: EnvironmentRow): number {
+  return a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at);
+}
+
 export function listEnvironments(): EnvironmentRow[] {
-  return getDb().environments
-    .toSorted((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at))
-    .map(toPublicRow);
+  return getDb().environments.toSorted(compareDisplayOrder).map(toPublicRow);
 }
 
 export function getEnvironment(id: string): EnvironmentRow | undefined {
@@ -45,7 +47,8 @@ export function createEnvironment(input: CreateEnvironmentInput): EnvironmentRow
     auth_mode: input.auth_mode || null,
     model: input.model || null,
     small_model: input.small_model || null,
-    sort_order: 0,
+    // After every existing environment, so a new one never jumps above a saved order.
+    sort_order: Math.max(-1, ...getDb().environments.map(e => e.sort_order)) + 1,
     created_at: now,
     updated_at: now,
   };
@@ -65,6 +68,21 @@ export function updateEnvironment(id: string, updates: Partial<CreateEnvironment
   if (updates.model !== undefined) env.model = updates.model;
   if (updates.small_model !== undefined) env.small_model = updates.small_model;
   env.updated_at = new Date().toISOString();
+  saveDb();
+}
+
+/**
+ * Saves the sidebar order. Listed ids take their position; environments the
+ * list does not name keep their current relative order after them. Unknown
+ * ids are ignored. Display order only, so `updated_at` is left alone.
+ */
+export function reorderEnvironments(orderedIds: readonly string[]): void {
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  const rankOf = (row: EnvironmentRow) => rank.get(row.id) ?? orderedIds.length;
+  getDb().environments
+    .toSorted(compareDisplayOrder)
+    .toSorted((a, b) => rankOf(a) - rankOf(b))
+    .forEach((row, index) => { row.sort_order = index; });
   saveDb();
 }
 

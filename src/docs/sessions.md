@@ -169,7 +169,7 @@ Duplicate keeps the selected launch profile and the session-specific environment
 
 ### Reordering
 
-Drag sessions within a group to reorder them. Order is persisted per repo group.
+Drag sessions within a group to reorder them. Order is persisted per repo group. Repo groups and environments can be reordered too; see [Session Grouping](#session-grouping).
 
 ### Muting notifications
 
@@ -224,7 +224,9 @@ Right-click a repo-group header in the sidebar for bulk actions across every ses
 
 ## Session Grouping
 
-Sessions are grouped by environment in the sidebar (Local, then each SSH host, then each Coder deployment). Within each environment they are further grouped by working directory. Groups are collapsible and reorderable.
+Sessions are grouped by environment in the sidebar. Within each environment they are further grouped by working directory. Groups are collapsible and reorderable.
+
+To reorder environments (Local, SSH hosts and Coder deployments), drag an environment's header above or below another, or choose **Move up** or **Move down** from its **⋯** menu. Drag a repo-group header to reorder groups inside its environment. The order is remembered and new environments are added at the bottom. The New Session dialog lists environments in the same order and preselects the top one when you start from **New session**. **Ctrl+1–9** follow the order shown in the sidebar.
 
 Group names are display preferences saved separately for each environment and folder. Use **Reset group name** or clear the name to restore its default. A managed worktree shows its source project and a worktree marker. Hover the header for the actual checkout path. Renaming never changes directories, merges groups, or changes which sessions a group action affects.
 

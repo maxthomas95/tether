@@ -89,9 +89,11 @@ Each environment can have:
 
 ## Managing Environments
 
-Right-click an environment group in the sidebar to:
+Right-click an environment group in the sidebar, or use its **⋯** button, to:
 
 - **Edit** — modify connection settings
+- **CLI tools…** — check or update the CLI tools on that machine (see [CLI updates](settings.md#cli-updates))
+- **Move up** / **Move down** — change where the environment appears in the sidebar. You can also drag its header above or below another environment.
 - **Delete** — remove the environment. Existing running sessions in that environment are not stopped, but you can't create new ones.
 
 The default Local environment cannot be deleted.
