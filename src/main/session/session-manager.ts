@@ -164,7 +164,7 @@ export class Session {
   claudeSessionId: string | null = null;
   /** True when this session was launched by resuming prior tool history. */
   resumed = false;
-  resumeOutcome?: SessionInfo['resumeOutcome'];
+  resumeOutcome: SessionInfo['resumeOutcome'];
   /**
    * When true, desktop notifications for this session are suppressed
    * regardless of the global prefs. Toggle via SessionManager#setNotificationsMuted.

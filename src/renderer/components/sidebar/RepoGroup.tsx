@@ -151,7 +151,7 @@ export function RepoGroup({
 
   const sourceRepo = environmentType === 'local' ? sessions.find(s => s.worktreeOf)?.worktreeOf : undefined;
   const projectPath = sourceRepo || repoPath;
-  const dirName = projectPath.split(/[\\/]/).filter(Boolean).at(-1) || projectPath;
+  const dirName = projectPath.split(/[\\/]/).findLast(Boolean) || projectPath;
   const beginRename = () => {
     setShowMenu(false);
     setEditing(true);

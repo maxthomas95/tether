@@ -277,12 +277,9 @@ function phasePreflight() {
 }
 
 export function localBranchExists(branch, cwd = REPO_ROOT) {
-  // A missing ref is expected for a new release. Propagate other Git failures.
-  const result = spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd, encoding: 'utf8' });
-  if (result.error) throw result.error;
-  if (result.status === 1) return false;
-  if (result.status !== 0) throw new Error(result.stderr.trim() || 'Could not check local release branch');
-  return true;
+  // List local refs with a fixed command. An empty list is valid, while Git errors still propagate.
+  const refs = sh('git for-each-ref --format="%(refname)" refs/heads/', { cwd });
+  return refs.split(/\r?\n/).includes(`refs/heads/${branch}`);
 }
 
 function phaseReleaseBranch(version, prereleaseTag) {

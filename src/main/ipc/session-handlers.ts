@@ -2,6 +2,8 @@ import { createTrustedIpc } from './trusted-ipc';
 import { IPC } from '../../shared/constants';
 import type {
   CreateSessionOptions,
+  SavedSession,
+  SavedWorkspace,
   VaultPreflightResult,
   SessionExitInfo,
   SessionState,
@@ -15,7 +17,6 @@ import { getEnvironment } from '../db/environment-repo';
 import { getStatus as getVaultStatus } from '../vault/vault-auth';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
-import type { SavedSession, SavedWorkspace } from '../../shared/types';
 import { normalizeSplitNode } from '../workspace-recipes/normalize';
 
 const log = createLogger('ipc:session');

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ITheme } from '@xterm/xterm';
 import { SplitLayout } from './components/SplitLayout';
 import { CanvasLayout } from './components/CanvasLayout';
@@ -75,12 +75,7 @@ import {
   type KeybindingAction,
   type KeybindingOverrides,
 } from '../shared/keybindings';
-import {
-  getBroadcastSessionIds,
-  getDistinctBroadcastEnvironmentIds,
-  getBroadcastPaneIds,
-  wouldAddingSessionCrossBroadcastEnvironments,
-} from './lib/broadcast-targets';
+import { useBroadcastTargets } from './hooks/useBroadcastTargets';
 import type { MenuDef } from './components/MenuBar';
 import { WelcomePane } from './components/WelcomePane';
 import { Icon } from './components/Icon';
@@ -157,7 +152,6 @@ export function App() {
   const [resumePickerFor, setResumePickerFor] = useState<{ sessionId: string; workingDir: string; cliTool: CreateSessionOptions['cliTool']; currentTranscriptId?: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
-  const [selectedBroadcastIds, setSelectedBroadcastIds] = useState<Set<string>>(new Set());
   const [repoGroupPrefs, setRepoGroupPrefs] = useState<RepoGroupPref[]>([]);
   const [sessionOrderPrefs, setSessionOrderPrefs] = useState<SessionOrderPref[]>([]);
   const [hideTerminalCursor, setHideTerminalCursor] = useState(true);
@@ -229,6 +223,12 @@ export function App() {
     notify(codexResetNotice(outcome));
   }, [notify]);
   const { confirm: confirmDialog, dialogProps: confirmDialogProps } = useConfirmDialog();
+  const currentLeafCount = getLeafCount(layoutState.root);
+  const { broadcastPaneIds, broadcastSessionIds, broadcastActive, handleToggleBroadcastTarget, handleClearBroadcastTargets } =
+    useBroadcastTargets({
+      root: layoutState.root, enabled: !canvasEnabled && enablePaneSplitting && currentLeafCount >= 2,
+      sessions, environments, confirmDialog, termManager,
+    });
   const [vaultPrompt, setVaultPrompt] = useState<{ reason?: string; onDone: (loggedIn: boolean) => void } | null>(null);
   const expectedSessionExitIds = useRef<Set<string>>(new Set());
   // Pending ack-drop timers, keyed by session id. When a session transitions
@@ -266,10 +266,10 @@ export function App() {
       }
     }
     setCanvasEnabled(enabled);
-    setSelectedBroadcastIds(new Set());
+    handleClearBroadcastTargets();
     void window.electronAPI.config.set('sessionLayoutMode', enabled ? 'canvas' : 'split')
       .catch(error => notifyError('Could not save the layout mode', error));
-  }, [sessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError]);
+  }, [sessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError, handleClearBroadcastTargets]);
 
   const markExpectedSessionExit = useCallback((sessionId: string) => {
     expectedSessionExitIds.current.add(sessionId);
@@ -799,8 +799,8 @@ export function App() {
     splitDispatch({ type: 'SET_FOCUS', paneId: opened.split.focusedPaneId });
     canvasDispatch({ type: 'RESTORE', saved: opened.canvas, sessionIds: opened.sessionIds });
     setCanvasEnabled(opened.mode === 'canvas');
-    setSelectedBroadcastIds(new Set());
-  }, [splitDispatch, canvasDispatch, setCanvasEnabled]);
+    handleClearBroadcastTargets();
+  }, [splitDispatch, canvasDispatch, setCanvasEnabled, handleClearBroadcastTargets]);
   const workspaceRecipes = useWorkspaceRecipeController({
     activeSessionId, splitState: splitLayoutState, canvasState, canvasEnabled,
     maxPanes,
@@ -1612,80 +1612,6 @@ export function App() {
   const isAlive = activeSession
     ? activeSession.state !== 'stopped' && activeSession.state !== 'dead'
     : false;
-  const currentLeafCount = getLeafCount(layoutState.root);
-  // Consent follows the session. Reusing a split slot must never add a new recipient.
-  const broadcastSessionIds = useMemo(
-    () => canvasEnabled || !enablePaneSplitting || currentLeafCount < 2 ? []
-      : getBroadcastSessionIds(layoutState.root, selectedBroadcastIds, sessions),
-    [layoutState.root, selectedBroadcastIds, sessions, canvasEnabled, enablePaneSplitting, currentLeafCount],
-  );
-  const broadcastPaneIds = useMemo(
-    () => getBroadcastPaneIds(layoutState.root, new Set(broadcastSessionIds)),
-    [layoutState.root, broadcastSessionIds],
-  );
-  const broadcastActive = !canvasEnabled && broadcastSessionIds.length > 1;
-  // A session with no environment runs on the local one; compare them as equal.
-  const localEnvironmentId = useMemo(
-    () => environments.find(environment => environment.type === 'local')?.id ?? null,
-    [environments],
-  );
-  const broadcastTargetEnvironmentIds = useMemo(() => {
-    const sessionsById = new Map(sessions.map(session => [session.id, session]));
-    return getDistinctBroadcastEnvironmentIds(
-      broadcastSessionIds.flatMap(sessionId => {
-        const session = sessionsById.get(sessionId);
-        return session ? [{ environmentId: session.environmentId ?? localEnvironmentId }] : [];
-      }),
-    );
-  }, [broadcastSessionIds, sessions, localEnvironmentId]);
-
-  useLayoutEffect(() => {
-    termManager.setBroadcastTargets(broadcastActive ? broadcastSessionIds : []);
-    if (broadcastSessionIds.length !== selectedBroadcastIds.size) {
-      setSelectedBroadcastIds(new Set(broadcastSessionIds));
-    }
-  }, [broadcastActive, broadcastSessionIds, selectedBroadcastIds, termManager]);
-
-  const handleToggleBroadcastTarget = useCallback(async (paneId: string) => {
-    const sessionId = layoutState.root ? findLeaf(layoutState.root, paneId)?.sessionId : null;
-    const session = sessionId ? sessions.find(candidate => candidate.id === sessionId) : undefined;
-    if (!session || session.state === 'stopped' || session.state === 'dead') return;
-    if (selectedBroadcastIds.has(session.id)) {
-      setSelectedBroadcastIds(prev => {
-        const next = new Set(prev);
-        next.delete(session.id);
-        return next;
-      });
-      return;
-    }
-
-    const sessionEnvironmentId = session.environmentId ?? localEnvironmentId;
-    if (wouldAddingSessionCrossBroadcastEnvironments(broadcastTargetEnvironmentIds, { environmentId: sessionEnvironmentId })) {
-      const environmentName = (environmentId: string | null) => {
-        if (environmentId === null) return environments.find(environment => environment.type === 'local')?.name ?? 'Local';
-        return environments.find(environment => environment.id === environmentId)?.name ?? 'Unknown environment';
-      };
-      const environmentNames = Array.from(new Set([
-        ...broadcastTargetEnvironmentIds,
-        sessionEnvironmentId,
-      ].map(environmentName)));
-      const result = await confirmDialog({
-        title: 'Broadcast across environments?',
-        message: `Input will be sent to sessions on different machines: ${environmentNames.join(', ')}.\n\nContinue?`,
-        confirmLabel: 'Broadcast input',
-        cancelLabel: 'Cancel',
-      });
-      if (!result.confirmed) return;
-    }
-
-    // Ignore a stale confirmation if the selected recipients changed while it was open.
-    setSelectedBroadcastIds(prev => prev === selectedBroadcastIds ? new Set(prev).add(session.id) : prev);
-  }, [selectedBroadcastIds, broadcastTargetEnvironmentIds, confirmDialog, environments, layoutState.root, localEnvironmentId, sessions]);
-
-  const handleClearBroadcastTargets = useCallback(() => {
-    setSelectedBroadcastIds(prev => prev.size === 0 ? prev : new Set());
-  }, []);
-
   const paneLocations = useMemo<Map<string, PaneLocation>>(() => {
     const map = new Map<string, PaneLocation>();
     if (canvasEnabled || !enablePaneSplitting || !layoutState.root) return map;

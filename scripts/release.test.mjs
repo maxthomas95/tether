@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { hasChangelogPlaceholders, localBranchExists, parseSha256Sums, verifySha256Sums } from './release.mjs';
 
-test('checks local release branches without a shell and distinguishes Git errors', t => {
+test('checks exact local release refs across platforms and distinguishes Git errors', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'tether branch test-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });

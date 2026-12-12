@@ -743,7 +743,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     }
 
     try {
-      const defaultLabel = worktreeSourceRepo?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+      const defaultLabel = worktreeSourceRepo?.split(/[\\/]/).findLast(Boolean) ?? '';
       const created = await submitAndClose(
         () => onCreate(launchRequest(effectiveDir, label.trim() || defaultLabel, { resumeToolSessionId, worktreeOf: worktreeSourceRepo })),
         resetAndClose,
