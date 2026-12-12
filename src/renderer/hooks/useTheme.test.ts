@@ -119,6 +119,7 @@ it('loads a saved local theme across app surfaces, native controls, titlebar, an
   expect(theme.xtermTheme).toEqual(local.xterm);
   for (const [key, value] of Object.entries(local.css)) expect(document.documentElement.style.getPropertyValue(key)).toBe(value);
   expect(document.documentElement.style.colorScheme).toBe('light');
+  expect(document.documentElement.dataset.colorScheme).toBe('light');
   expect(document.documentElement.style.getPropertyValue('--inner-highlight')).toBe('0 0 0 0 transparent');
   expect(overlay).toHaveBeenLastCalledWith(local.titlebar.color, local.titlebar.symbolColor);
 });

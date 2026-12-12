@@ -601,7 +601,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
         <div className="dialog-body">
         <div className="settings-search"><input className="form-input" type="search" aria-label="Find settings sections" placeholder="Find a settings section…" value={sectionQuery} onChange={e => handleSectionSearch(e.target.value)} /></div>
         <div className="settings-layout">
-          <aside className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={handleTablistKeyDown}>
+          <div className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={handleTablistKeyDown}>
             {matchingSections.map(s => (
               <button
                 key={s.id}
@@ -616,7 +616,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 {s.label}
               </button>
             ))}
-          </aside>
+          </div>
           <div
             className="settings-content"
             role="tabpanel"

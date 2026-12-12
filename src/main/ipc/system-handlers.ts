@@ -112,7 +112,7 @@ export function registerSystemHandlers(ctx: HandlerContext): void {
     return { ok: true, path: target };
   });
 
-  ipc.handle(IPC.DISPLAY_REPAIR, async () => repairDisplay('menu'));
+  ipc.handle(IPC.DISPLAY_REPAIR, () => repairDisplay('menu'));
 
   ipc.handle(IPC.DIAGNOSTICS_OPEN_LOGS_FOLDER, async () => {
     const target = app.getPath('logs');

@@ -896,33 +896,39 @@ textarea:focus-visible,
   letter-spacing: 0;
 }
 
-.cli-tool-badge--claude {
-  background: rgba(250, 179, 135, 0.1);
-  border-color: rgba(250, 179, 135, 0.45);
-  color: #fab387;
-}
+/*
+ * Tool hues. The defaults are pastels for dark themes. They are unreadable on
+ * a light sidebar, so light themes (data-color-scheme, set by apply-theme.ts
+ * from the theme's isDark flag) get a deep shade of the same hue: at least
+ * 4.5:1 against the sidebar, pane and header backgrounds of the built-in light
+ * themes. Plain selectors rather than light-dark(): the production CSS
+ * minifier rewrites that function into a fallback that needs color-scheme
+ * declared in a stylesheet, and Tether sets it from script.
+ */
+.cli-tool-badge--claude { --cli-badge-hue: #fab387; }
+.cli-tool-badge--codex { --cli-badge-hue: #89dceb; }
+.cli-tool-badge--copilot { --cli-badge-hue: #cba6f7; }
+.cli-tool-badge--opencode { --cli-badge-hue: #a6e3a1; }
+.cli-tool-badge--custom { --cli-badge-hue: #cdd6f4; }
 
-.cli-tool-badge--codex {
-  background: rgba(137, 220, 235, 0.1);
-  border-color: rgba(137, 220, 235, 0.45);
-  color: #89dceb;
-}
+:root[data-color-scheme='light'] .cli-tool-badge--claude { --cli-badge-hue: #8a2e0f; }
+:root[data-color-scheme='light'] .cli-tool-badge--codex { --cli-badge-hue: #0a556d; }
+:root[data-color-scheme='light'] .cli-tool-badge--copilot { --cli-badge-hue: #6b21a8; }
+:root[data-color-scheme='light'] .cli-tool-badge--opencode { --cli-badge-hue: #135a2e; }
+:root[data-color-scheme='light'] .cli-tool-badge--custom { --cli-badge-hue: var(--text-secondary); }
 
-.cli-tool-badge--copilot {
-  background: rgba(203, 166, 247, 0.1);
-  border-color: rgba(203, 166, 247, 0.45);
-  color: #cba6f7;
-}
-
+.cli-tool-badge--claude,
+.cli-tool-badge--codex,
+.cli-tool-badge--copilot,
 .cli-tool-badge--opencode {
-  background: rgba(166, 227, 161, 0.1);
-  border-color: rgba(166, 227, 161, 0.45);
-  color: #a6e3a1;
+  background: color-mix(in srgb, var(--cli-badge-hue) 10%, transparent);
+  border-color: color-mix(in srgb, var(--cli-badge-hue) 45%, transparent);
+  color: var(--cli-badge-hue);
 }
 
 .cli-tool-badge--custom {
-  background: rgba(205, 214, 244, 0.08);
-  border-color: rgba(205, 214, 244, 0.35);
+  background: color-mix(in srgb, var(--cli-badge-hue) 8%, transparent);
+  border-color: color-mix(in srgb, var(--cli-badge-hue) 35%, transparent);
   color: var(--text-secondary);
 }
 

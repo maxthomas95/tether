@@ -2001,7 +2001,7 @@ export function App() {
           onJumpToNextWaiting={handleJumpToNextWaiting}
         />
       </aside>
-      {sidebarVisible && <SidebarResizeHandle onResize={setSidebarWidth} onResizeEnd={handleSidebarResizeEnd} />}
+      {sidebarVisible && <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} onResizeEnd={handleSidebarResizeEnd} />}
       <main
         className={`terminal-panel ${isDragging && !layoutState.root ? 'terminal-panel--drop-active' : ''}`}
         onDragOver={handleMainDragOver}
