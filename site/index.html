@@ -25,7 +25,7 @@
     --grad-end: #23B822;
     --text: #e0e0e0;
     --text-secondary: #888888;
-    --muted: #555555;
+    --muted: var(--text-secondary);
     --red: #ef4444;
     --amber: #eab308;
     --green: #22c55e;
@@ -657,33 +657,44 @@
     border-radius: 12px;
     padding: 32px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    line-height: 1.8;
-    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
     margin-bottom: 16px;
   }
 
-  .arch pre {
-    color: var(--text-secondary);
-    white-space: pre;
-    margin: 0;
+  .arch > div {
+    position: relative;
+    display: grid;
+    grid-template-columns: 26ch 1fr;
+    column-gap: 16px;
   }
 
+  .arch > div + div { margin-top: 24px; }
+  .arch dt { color: var(--text); }
   .arch .hl { color: var(--grad-start); }
   .arch .hl2 { color: var(--grad-end); }
 
   .arch .flow {
-    display: inline-block;
+    position: absolute;
+    bottom: -22px;
+    left: 5ch;
     color: var(--muted);
-    opacity: 0.3;
     animation: flowPulse 3s ease-in-out infinite;
   }
 
-  .arch .flow:nth-of-type(2) { animation-delay: 0.3s; }
-  .arch .flow:nth-of-type(3) { animation-delay: 0.6s; }
-  .arch .flow:nth-of-type(4) { animation-delay: 0.9s; }
-  .arch .flow:nth-of-type(5) { animation-delay: 1.2s; }
-  .arch .flow:nth-of-type(6) { animation-delay: 1.5s; }
+  .arch > div:nth-child(2) .flow { animation-delay: 0.3s; }
+  .arch > div:nth-child(3) .flow { animation-delay: 0.6s; }
+  .arch > div:nth-child(4) .flow { animation-delay: 0.9s; }
+  .arch > div:nth-child(5) .flow { animation-delay: 1.2s; }
+  .arch > div:nth-child(6) .flow { animation-delay: 1.5s; }
+
+  @media (max-width: 680px) {
+    .arch { padding: 20px; }
+    .arch > div { grid-template-columns: minmax(0, 1fr); }
+    .arch .flow { left: 0; }
+  }
 
   @keyframes flowPulse {
     0%, 100% { opacity: 0.15; color: var(--muted); }
@@ -1271,27 +1282,40 @@
   <!-- ═══ Architecture ═══ -->
   <section class="section reveal" id="architecture">
     <div class="section-label grad-text">Architecture</div>
-    <h2 class="section-title">Data flow</h2>
+    <h2 class="section-title" id="data-flow">Data flow</h2>
     <div class="section-desc">
       Main process owns PTYs. Renderer owns UI. The stream is never parsed.
     </div>
-    <div class="arch">
-      <pre>
-  <span class="hl">Keystroke</span>                     You type in the terminal pane
-       <span class="flow">&#x2195;</span>
-  <span class="hl2">xterm.js</span>                      Captures input, renders output
-       <span class="flow">&#x2195;</span>
-  Electron IPC                  Commands + event channels
-       <span class="flow">&#x2195;</span>
-  <span class="hl2">Transport Adapter</span>             Local / SSH / Coder
-       <span class="flow">&#x2195;</span>
-  <span class="hl">PTY stdin/stdout</span>              Raw byte stream
-       <span class="flow">&#x2195;</span>
-  CLI Tool                      Claude / Codex / OpenCode / Custom
-       <span class="flow">&#x2195;</span>
-  <span class="hl2">Status Detector</span>               Passive tap (copy, never intercept)
-      </pre>
-    </div>
+    <dl class="arch" aria-labelledby="data-flow">
+      <div>
+        <dt><span class="hl">Keystroke</span><span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>You type in the terminal pane</dd>
+      </div>
+      <div>
+        <dt><span class="hl2">xterm.js</span><span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>Captures input, renders output</dd>
+      </div>
+      <div>
+        <dt>Electron IPC<span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>Commands + event channels</dd>
+      </div>
+      <div>
+        <dt><span class="hl2">Transport Adapter</span><span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>Local / SSH / Coder</dd>
+      </div>
+      <div>
+        <dt><span class="hl">PTY stdin/stdout</span><span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>Raw byte stream</dd>
+      </div>
+      <div>
+        <dt>CLI Tool<span class="flow" aria-hidden="true">&#x2195;</span></dt>
+        <dd>Claude / Codex / OpenCode / Custom</dd>
+      </div>
+      <div>
+        <dt><span class="hl2">Status Detector</span></dt>
+        <dd>Passive tap (copy, never intercept)</dd>
+      </div>
+    </dl>
     <div class="arch-note">
       Transport adapters implement a common <code>SessionTransport</code> interface. Local, SSH, and Coder sessions look and behave identically to the UI. Status detection copies the PTY stream &mdash; it never sits in the data path.
     </div>
