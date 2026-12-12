@@ -909,7 +909,6 @@ textarea:focus-visible,
 .cli-tool-badge--codex { --cli-badge-hue: #89dceb; }
 .cli-tool-badge--copilot { --cli-badge-hue: #cba6f7; }
 .cli-tool-badge--opencode { --cli-badge-hue: #a6e3a1; }
-.cli-tool-badge--custom { --cli-badge-hue: #cdd6f4; }
 
 :root[data-color-scheme='light'] .cli-tool-badge--claude { --cli-badge-hue: #8a2e0f; }
 :root[data-color-scheme='light'] .cli-tool-badge--codex { --cli-badge-hue: #0a556d; }
@@ -927,6 +926,7 @@ textarea:focus-visible,
 }
 
 .cli-tool-badge--custom {
+  --cli-badge-hue: #cdd6f4;
   background: color-mix(in srgb, var(--cli-badge-hue) 8%, transparent);
   border-color: color-mix(in srgb, var(--cli-badge-hue) 35%, transparent);
   color: var(--text-secondary);
