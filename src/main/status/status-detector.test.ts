@@ -38,6 +38,39 @@ describe('StatusDetector', () => {
     vi.useRealTimers();
   });
 
+  it.each(['claude', 'codex', 'opencode', 'copilot', 'custom'] as const)('recognizes sustained output without waiting for a gap on %s', cli => {
+    detector.register('s1', cli, { hookCapable: false });
+    for (let i = 0; i < 12; i++) {
+      detector.feedData('s1', 'busy');
+      vi.advanceTimersByTime(100);
+    }
+    expect(detector.getState('s1')).toBe('running');
+    expect(stateChanges).toHaveLength(1);
+  });
+
+  it('cancels a stale waiting estimate when Claude output resumes during the debounce', () => {
+    detector.register('s1', 'claude');
+    detector.markTurnStarted('s1');
+    detector.feedInput('s1', ESC);
+    vi.advanceTimersByTime(3_200);
+    detector.feedData('s1', 'still working');
+    settle();
+    expect(detector.getState('s1')).toBe('running');
+    expect(stateChanges.map(change => change.state)).toEqual(['running']);
+  });
+
+  it('reports fallback after an interrupted Claude turn and returns to verified hooks on the next signal', () => {
+    const source = vi.fn();
+    detector.onSourceChange(source);
+    detector.register('s', 'claude');
+    detector.markTurnStarted('s');
+    expect(source).toHaveBeenLastCalledWith('s', true);
+    detector.feedInput('s', ESC);
+    expect(source).toHaveBeenLastCalledWith('s', false);
+    detector.markPermissionWaiting('s');
+    expect(source).toHaveBeenLastCalledWith('s', true);
+  });
+
   it('registers a session in starting state', () => {
     detector.register('s1');
     expect(detector.getState('s1')).toBe('starting');

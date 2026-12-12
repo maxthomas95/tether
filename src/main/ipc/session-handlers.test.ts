@@ -34,10 +34,13 @@ vi.mock('../usage/usage-service', () => ({ usageService: usageServiceMock }));
 const vaultAuthMock = vi.hoisted(() => ({ getStatus: vi.fn() }));
 vi.mock('../vault/vault-auth', () => vaultAuthMock);
 
-const dbState = vi.hoisted(() => ({ savedWorkspace: null as unknown, saveCount: 0 }));
+const dbState = vi.hoisted(() => ({ savedWorkspace: null as unknown, saveCount: 0, failWrite: false }));
 vi.mock('../db/database', () => ({
   getDb: () => dbState,
-  saveDb: () => { dbState.saveCount += 1; },
+  saveDb: () => {
+    dbState.saveCount += 1;
+    if (dbState.failWrite) throw new Error('Disk full');
+  },
 }));
 
 const transcriptMocks = vi.hoisted(() => ({
@@ -76,6 +79,7 @@ describe('session-handlers', () => {
     Object.values(usageServiceMock).forEach((m) => m.mockReset());
     vaultAuthMock.getStatus.mockReset();
     dbState.savedWorkspace = null;
+    dbState.failWrite = false;
     dbState.saveCount = 0;
     sessionManagerMock.listSessions.mockReturnValue([]);
     registerSessionHandlers(harness.ctx);
@@ -218,6 +222,26 @@ describe('session-handlers', () => {
       });
       expect(JSON.stringify(dbState.savedWorkspace)).not.toContain('SECRET');
       expect(dbState.saveCount).toBe(1);
+    });
+
+    it('rolls back a failed save and writes an identical retry, including stopped state and split sizes', async () => {
+      const sessions = [{ workingDir: '/repo', label: 'One', stopped: true }];
+      const split = { type: 'split', direction: 'horizontal', ratio: 0.35,
+        children: [{ type: 'leaf', sessionIndex: 0 }, { type: 'leaf', sessionIndex: null }] };
+      const save = () => harness.invoke(IPC.WORKSPACE_SAVE, sessions, 0, undefined, split);
+      dbState.failWrite = true;
+      await expect(save()).rejects.toThrow('Disk full');
+      expect(dbState.savedWorkspace).toBeNull();
+      dbState.failWrite = false;
+      await save();
+      expect(dbState.saveCount).toBe(2);
+      expect(await harness.invoke(IPC.WORKSPACE_LOAD)).toEqual({ sessions, activeIndex: 0, split });
+    });
+
+    it('keeps saved sessions when split layout data is invalid', async () => {
+      const sessions = [{ workingDir: '/repo', label: 'One' }];
+      dbState.savedWorkspace = { sessions, activeIndex: 0, split: { type: 'leaf', sessionIndex: 42 } };
+      expect(await harness.invoke(IPC.WORKSPACE_LOAD)).toEqual({ sessions, activeIndex: 0 });
     });
 
     it('does not write an identical workspace twice', async () => {

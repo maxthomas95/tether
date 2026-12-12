@@ -440,15 +440,16 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   // Detect whether the chosen local directory is a git repo
   useEffect(() => {
     const trimmed = directory.trim();
-    if (activeTab !== 'local' || isSSH || isCoder || !trimmed) {
-      setDirIsRepo(false);
-      setCreateWorktree(false);
-      return;
-    }
-    window.electronAPI.git.isRepo(trimmed)
-      .then(result => setDirIsRepo(result))
-      .catch(() => setDirIsRepo(false));
+    setDirIsRepo(false);
     setCreateWorktree(false);
+    setWorktreePathEdited(false);
+    setWorktreePath('');
+    if (activeTab !== 'local' || isSSH || isCoder || !trimmed) return;
+    let current = true;
+    window.electronAPI.git.isRepo(trimmed)
+      .then(result => { if (current) setDirIsRepo(result); })
+      .catch(() => { if (current) setDirIsRepo(false); });
+    return () => { current = false; };
   }, [directory, activeTab, isSSH, isCoder]);
 
   // Auto-fill worktree path from branch name when user hasn't manually edited it
@@ -742,8 +743,9 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     }
 
     try {
+      const defaultLabel = worktreeSourceRepo?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
       const created = await submitAndClose(
-        () => onCreate(launchRequest(effectiveDir, label.trim(), { resumeToolSessionId, worktreeOf: worktreeSourceRepo })),
+        () => onCreate(launchRequest(effectiveDir, label.trim() || defaultLabel, { resumeToolSessionId, worktreeOf: worktreeSourceRepo })),
         resetAndClose,
       );
       if (!created && worktreeSourceRepo) await removeUnusedWorktree(worktreeSourceRepo);
@@ -1262,7 +1264,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                   className="form-input"
                   value={label}
                   onChange={e => setLabel(e.target.value)}
-                  placeholder="Auto-generated from directory name"
+                  placeholder={createWorktree ? "Source repository name" : "Auto-generated from directory name"}
                 />
               </div>
 

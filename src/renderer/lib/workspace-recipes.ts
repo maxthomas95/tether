@@ -4,26 +4,27 @@ import type { RecipeSplitNode, WorkspaceRecipeLayout } from '../../shared/worksp
 import { canvasReducer, restoreCanvas, saveCanvas, type CanvasState } from './canvas-layout';
 import { buildConstrainedLayout, clampMaxPanes, generatePaneId, getLeaves, isConstrainedLayout, normalizeToConstrained } from './layout-tree';
 
+export function captureSplit(node: LayoutNode | null, sessionIds: string[]): RecipeSplitNode | null {
+  if (!node) return null;
+  if (node.type === 'leaf') {
+    const index = sessionIds.indexOf(node.sessionId ?? '');
+    return { type: 'leaf', sessionIndex: index < 0 ? null : index };
+  }
+  return { type: 'split', direction: node.direction, ratio: node.ratio,
+    children: [captureSplit(node.children[0], sessionIds)!, captureSplit(node.children[1], sessionIds)!] };
+}
+
 /** Indexes always refer to the selected sessions, never the whole runtime workspace. */
 export function captureRecipeLayout(
   sessionIds: string[], activeSessionId: string | null,
   splitState: LayoutState, canvasState: CanvasState, canvasEnabled: boolean,
 ): WorkspaceRecipeLayout {
-  function saveNode(node: LayoutNode | null): RecipeSplitNode | null {
-    if (!node) return null;
-    if (node.type === 'leaf') {
-      const index = sessionIds.indexOf(node.sessionId ?? '');
-      return { type: 'leaf', sessionIndex: index < 0 ? null : index };
-    }
-    return { type: 'split', direction: node.direction, ratio: node.ratio,
-      children: [saveNode(node.children[0])!, saveNode(node.children[1])!] };
-  }
   const canvas = saveCanvas(canvasState, sessionIds);
   if (canvas && (canvas.focusedSessionIndex ?? -1) < 0) canvas.focusedSessionIndex = null;
   return {
     mode: canvasEnabled ? 'canvas' : 'split',
     activeSessionIndex: Math.max(0, sessionIds.indexOf(activeSessionId ?? '')),
-    split: saveNode(splitState.root),
+    split: captureSplit(splitState.root, sessionIds),
     ...(canvas ? { canvas } : {}),
   };
 }

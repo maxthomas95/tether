@@ -65,9 +65,9 @@ Each session row shows:
 - The **label** (auto-named from the directory, or rename inline by double-clicking)
 - A **pane badge** when the session is currently mounted in a split pane
 - A **🔕 badge** when notifications are muted for that session
-- A **↻ badge** when the session was resumed from a previous conversation (optional — see [Settings](settings.md#session-restore))
+- A **↻ badge** for verified local history, **↻?** for an unverified remote request or **Fresh** for a local fallback (optional — see [Settings](settings.md#session-restore))
 
-Drag sessions to reorder them inside a group. Right-click a group header for **bulk actions** (Stop all, Restart all, Clear all). Right-click a session for per-session actions (Stop, Duplicate, Remove, Mute/Unmute notifications). Collapse groups with the chevron. Resize the sidebar by dragging its edge (180 to 400 px; the width you choose is remembered) or hide it with **Ctrl+B**.
+Press **F2** on a session or group header to rename it. Managed worktrees show the source project name and a worktree marker. Hover the group header for its checkout path. Drag sessions to reorder them inside a group. Right-click a group header for **bulk actions** (Stop all, Restart all, Clear all). Right-click a session for per-session actions (Stop, Duplicate, Remove, Mute/Unmute notifications). Collapse groups with the chevron. Resize the sidebar by dragging its edge (180 to 400 px; the width you choose is remembered) or hide it with **Ctrl+B**.
 
 Along the bottom of the sidebar, from top to bottom:
 

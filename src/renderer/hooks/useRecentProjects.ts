@@ -42,7 +42,9 @@ export function useRecentProjects(sessions: SessionInfo[], environments: Environ
       // A Coder working directory does not identify the workspace required by its launcher.
       if (!env || env.type === 'coder' || !session.workingDir.trim()) continue;
       seenSessions.current.add(session.id);
-      const project = { environmentId: env.id, workingDir: session.workingDir };
+      // Record the project selected in the launcher, not a generated sibling checkout.
+      const workingDir = env.type === 'local' && session.worktreeOf ? session.worktreeOf : session.workingDir;
+      const project = { environmentId: env.id, workingDir };
       const requested = requestedSessions.current.delete(session.id);
       if (dismissedRef.current.some(row => sameProject(row, project))) {
         if (!requested) continue;

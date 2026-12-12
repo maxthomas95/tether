@@ -733,7 +733,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 Show a badge on resumed sessions
               </label>
               <p className="form-hint">
-                Adds a small ↻ marker next to sessions that were resumed from a prior conversation.
+                Shows ↻ for verified history, ↻? for unverified remote resume requests, and Fresh for local fallbacks.
               </p>
 
               <label className="form-radio-label" style={{ marginTop: 6 }}>

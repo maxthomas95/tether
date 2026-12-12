@@ -34,6 +34,17 @@ export function sortRepoGroupEntries(
   });
 }
 
+/** Reordering visible groups must preserve aliases, including currently closed projects. */
+export function reorderRepoPrefs(environmentId: string, dirs: string[], prefs: RepoGroupPref[]): RepoGroupPref[] {
+  const byDir = new Map(prefs.map(pref => [pref.workingDir, pref]));
+  const ordered = dirs.map((workingDir, sortOrder) => {
+    const existing = byDir.get(workingDir);
+    byDir.delete(workingDir);
+    return { pinned: false, ...existing, environmentId, workingDir, sortOrder };
+  });
+  return [...ordered, ...byDir.values()];
+}
+
 /**
  * Sessions inside one repo group in the user-saved order. Sessions the saved
  * order does not mention sink to the bottom, oldest first, so a fresh session

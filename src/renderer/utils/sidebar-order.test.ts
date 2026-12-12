@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
-import { groupByWorkingDir, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
+import { groupByWorkingDir, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
   return { id, label: id, workingDir, environmentId: environmentId ?? null, state: 'running', createdAt } as SessionInfo;
@@ -98,4 +98,9 @@ describe('sidebar ordering', () => {
     expect([...toggleSetMember(original, 'x')]).toEqual([]);
     expect([...original]).toEqual(['x']);
   });
+});
+
+it('keeps alias and pin metadata for open and absent groups when reordering', () => {
+  const prefs = ['a', 'b', 'closed'].map(workingDir => ({ workingDir, environmentId: 'local', displayName: workingDir + ' name', pinned: true }));
+  expect(reorderRepoPrefs('local', ['b', 'a'], prefs)).toEqual([{ ...prefs[1], sortOrder: 0 }, { ...prefs[0], sortOrder: 1 }, prefs[2]]);
 });

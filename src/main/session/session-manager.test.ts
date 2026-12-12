@@ -598,7 +598,7 @@ describe('SessionManager', () => {
     expect(start.env.CODEX_HOME).toBe('/custom/codex');
     expect(start.resumeToolSessionId).toBe('remote-native-id');
     expect(start.toolSessionId).toBe('remote-native-id');
-    expect(restored.toInfo()).toMatchObject({ toolSessionId: 'remote-native-id', resumed: true });
+    expect(restored.toInfo()).toMatchObject({ toolSessionId: 'remote-native-id', resumeOutcome: 'requested', resumed: undefined });
   });
 
   it.each([
@@ -678,7 +678,7 @@ describe('SessionManager', () => {
     expect(start.resumeToolSessionId).toBe(nativeId);
     expect(start.toolSessionId).toBe(nativeId);
     expect(start.resumeClaudeSessionId).toBe(cli === 'claude' ? nativeId : undefined);
-    expect(restarted.toInfo()).toMatchObject({ toolSessionId: nativeId, resumed: true });
+    expect(restarted.toInfo()).toMatchObject({ toolSessionId: nativeId, resumeOutcome: 'requested', resumed: undefined });
     expect(vi.mocked(remoteUsageService.start).mock.calls[2][0].nativeSessionId).toBe(nativeId);
   });
 
@@ -704,7 +704,7 @@ describe('SessionManager', () => {
       expect(start.env.TETHER_USAGE_SESSION_ID).toBeUndefined();
     }
     for (const session of [original, restarted, restored]) {
-      expect(session.toInfo()).toMatchObject({ toolSessionId: nativeId, resumed: true });
+      expect(session.toInfo()).toMatchObject({ toolSessionId: nativeId, resumeOutcome: 'requested', resumed: undefined });
       expect(session.usageSessionId).toBeUndefined();
       expect(session.remoteUsageStatus).toBeUndefined();
     }
@@ -733,7 +733,7 @@ describe('SessionManager', () => {
     const session = await manager.createSession({ environmentId: 'env', workingDir: '/work',
       resumeClaudeSessionId: nativeId }, callbacks());
     expect(transportHarness.state.instances[0].start.mock.calls[0][0].resumeToolSessionId).toBe(nativeId);
-    expect(session.toInfo()).toMatchObject({ claudeSessionId: nativeId, toolSessionId: nativeId, resumed: true });
+    expect(session.toInfo()).toMatchObject({ claudeSessionId: nativeId, toolSessionId: nativeId, resumeOutcome: 'requested', resumed: undefined });
   });
 
   it('cleans up a session when transport.start rejects', async () => {
@@ -1403,6 +1403,18 @@ describe('SessionManager', () => {
     });
   });
 
+  it.each(['claude', 'codex', 'opencode', 'copilot', 'custom'] as const)('restores a stopped %s row without starting any transport', async cliTool => {
+    const session = await manager.createSession({ workingDir: '/work', cliTool, environmentId: 'env',
+      restoreStopped: true, launchSnapshotId: 'protected', resumeToolSessionId: 'saved' }, callbacks());
+    expect(session.toInfo()).toMatchObject({ state: 'stopped', toolSessionId: 'saved', launchSnapshotId: 'protected' });
+    expect(transportHarness.state.instances).toHaveLength(0);
+    expect(remoteUsageService.start).not.toHaveBeenCalled();
+    manager.renameSession(session.id, 'Renamed');
+    expect(manager.listSessions()[0].label).toBe('Renamed');
+    manager.removeSession(session.id);
+    expect(manager.listSessions()).toHaveLength(0);
+  });
+
   describe('stopSession', () => {
     async function start(cb = callbacks()) {
       await manager.createSession({ workingDir: 'C:\\repo\\stop', cliTool: 'claude' }, cb);
@@ -1412,6 +1424,14 @@ describe('SessionManager', () => {
     }
 
     afterEach(() => { vi.useRealTimers(); });
+
+    it('keeps a requested stop distinct from an unexpected nonzero exit', async () => {
+      const { id, transport, exit, cb } = await start();
+      transport.stop.mockImplementation(async () => { exit({ exitCode: 1 }); });
+      await manager.stopSession(id);
+      expect(manager.getSession(id)?.state).toBe('stopped');
+      expect(cb.onExit).toHaveBeenCalledWith(id, expect.objectContaining({ exitCode: 1 }));
+    });
 
     it('ignores unknown and already-exited sessions', async () => {
       await manager.stopSession('missing');

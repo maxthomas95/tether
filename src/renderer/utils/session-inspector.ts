@@ -26,7 +26,7 @@ export type InspectableSession = SessionInfo & {
   activity?: CodexSessionActivity;
 };
 
-export type HookHealthStatus = 'not-applicable' | 'disabled' | 'remote-unavailable' | 'no-events' | 'events';
+export type HookHealthStatus = 'estimated' | 'not-applicable' | 'disabled' | 'remote-unavailable' | 'no-events' | 'events';
 
 export interface InspectorConfig {
   cliHooksEnabled: boolean;
@@ -89,10 +89,23 @@ export function describeHookHealth(
   config: InspectorConfig,
 ): HookHealthStatus {
   const cliTool = session?.cliTool ?? 'claude';
+  if (session?.state === 'dead' || session?.state === 'stopped') return 'not-applicable';
+  if (cliTool === 'claude' && session?.statusSource) return session.statusSource === 'hook' ? 'events' : 'estimated';
   if (cliTool !== 'codex') return 'not-applicable';
   if (!config.cliHooksEnabled || !config.codexLifecycleHooksEnabled) return 'disabled';
   if (environment && environment.type !== 'local') return 'remote-unavailable';
   return session?.activity?.lastHookAt ? 'events' : 'no-events';
+}
+
+function resumeDescription(session?: InspectableSession): string {
+  if (session?.resumeOutcome === 'requested') return 'Requested (remote history unverified)';
+  if (session?.resumeOutcome === 'fresh') return 'Started fresh (history unavailable)';
+  return session?.resumed ? 'Yes' : 'No';
+}
+
+function statusDescription(session?: InspectableSession): string {
+  if (session?.state === 'dead' || session?.state === 'stopped') return 'Process exit';
+  return session?.statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity';
 }
 
 export function buildInspectorViewModel(args: {
@@ -137,8 +150,9 @@ export function buildInspectorViewModel(args: {
     { label: 'CLI', value: cliTool },
     { label: 'Project', value: session?.workingDir ?? 'Unknown', muted: !session?.workingDir },
     { label: 'Environment', value: environment ? `${environment.name} (${environment.type})` : session?.environmentId ? 'Unknown environment' : 'Local' },
-    { label: 'Resumed', value: session?.resumed ? 'Yes' : 'No' },
+    { label: 'Resumed', value: resumeDescription(session) },
     { label: 'Tether Launch Profile', value: launchProfile },
+    { label: 'Status source', value: statusDescription(session) },
   ];
 
   if (isCodex) {
@@ -191,6 +205,8 @@ export function buildInspectorViewModel(args: {
 
 export function hookHealthLabel(status: HookHealthStatus): string {
   switch (status) {
+    case 'estimated':
+      return 'Estimated status';
     case 'not-applicable':
       return 'Not applicable';
     case 'disabled':

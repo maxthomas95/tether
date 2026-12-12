@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SavedCanvas } from '../../shared/canvas-types';
-import type { SessionInfo, TetherAPI } from '../../shared/types';
+import type { SavedWorkspace, SessionInfo, TetherAPI } from '../../shared/types';
 import type { NotifyOptions } from '../components/Notifications';
 import type { ConfirmOptions } from '../components/ConfirmDialog';
 
@@ -18,28 +18,43 @@ export function useWorkspacePersistence(
   canvas: SavedCanvas | undefined,
   ready: boolean,
   recovery: RecoveryUI,
+  split?: SavedWorkspace['split'],
 ) {
   const [failedSessions, setFailedSessions] = useState<SavedWorkspaceSession[]>([]);
-  const lastSentPayload = useRef<string | null>(null);
-  const pendingSave = useRef<{ payload: string; sessions: SavedWorkspaceSession[]; activeIndex: number; canvas: SavedCanvas | undefined } | null>(null);
+  const { notify, confirm } = recovery;
+  type Save = SavedWorkspace & { payload: string };
+  const submitted = useRef<Save | null>(null);
+  const pendingSave = useRef<Save | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
 
-  const flushPendingSave = useCallback(() => {
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
+  const flushPendingSave = useCallback(function flush() {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
     const pending = pendingSave.current;
-    pendingSave.current = null;
     if (!pending) return;
-    lastSentPayload.current = pending.payload;
-    void window.electronAPI.workspace?.save?.(pending.sessions, pending.activeIndex, pending.canvas);
-  }, []);
+    pendingSave.current = null;
+    submitted.current = pending;
+    // Coalesce in-flight duplicates. A late failure cannot overwrite a newer edit.
+    const save = async () => {
+      await window.electronAPI.workspace.save(pending.sessions, pending.activeIndex, pending.canvas, pending.split);
+    };
+    void save().catch(() => {
+      if (!mounted.current || submitted.current !== pending) return;
+      submitted.current = null;
+      if (pendingSave.current) return;
+      pendingSave.current = pending;
+      notify({
+        type: 'error', title: 'Could not save workspace',
+        message: 'Recent changes may be missing on the next launch. Check available disk space and folder permissions.',
+        action: { label: 'Retry', onClick: flush },
+      });
+    });
+  }, [notify]);
   const retainFailedSessions = useCallback((saved: SavedWorkspaceSession[]) => {
     setFailedSessions(saved.map(session => ({ ...session, restorePending: true })));
   }, []);
   const forgetFailedSessions = useCallback(() => setFailedSessions([]), []);
-  const { notify, confirm } = recovery;
   const forgetAction = useCallback(() => {
     void confirm({
       title: 'Forget failed sessions?',
@@ -86,12 +101,14 @@ export function useWorkspacePersistence(
       claudeSessionId: session.claudeSessionId,
       worktreeOf: session.worktreeOf,
       launchSnapshotId: session.launchSnapshotId,
+      stopped: session.state === 'stopped' ? true : undefined,
     }));
     // Current sessions stay first so Canvas session indices retain their meaning.
     const savedSessions = [...current, ...failedSessions];
     const savedActiveIndex = Math.max(0, activeIndex);
-    const payload = JSON.stringify([savedSessions, savedActiveIndex, canvas]);
-    if (payload === lastSentPayload.current) {
+    const payload = JSON.stringify([savedSessions, savedActiveIndex, canvas, split]);
+    if (payload === pendingSave.current?.payload) return;
+    if (payload === submitted.current?.payload) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       pendingSave.current = null;
@@ -99,15 +116,17 @@ export function useWorkspacePersistence(
     }
 
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    pendingSave.current = { payload, sessions: savedSessions, activeIndex: savedActiveIndex, canvas };
+    pendingSave.current = { payload, sessions: savedSessions, activeIndex: savedActiveIndex, canvas, split };
     saveTimer.current = setTimeout(flushPendingSave, 250);
-  }, [sessions, activeSessionId, canvas, ready, failedSessions, flushPendingSave]);
+  }, [sessions, activeSessionId, canvas, split, ready, failedSessions, flushPendingSave]);
 
   useEffect(() => {
+    mounted.current = true;
     const flush = () => flushPendingSave();
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
     return () => {
+      mounted.current = false;
       window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', flush);
       flushPendingSave();

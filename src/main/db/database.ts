@@ -5,38 +5,14 @@ import { atomicWriteFileSync, cleanupOrphanTmp } from './atomic-write';
 import { migrateStoredCredentials } from './credential-migration';
 import { createLogger } from '../logger';
 import type { CliToolId } from '../../shared/cli-tools';
-import type { RepoGroupPref, SessionOrderPref } from '../../shared/types';
+import type { RepoGroupPref, SessionOrderPref, SavedWorkspace } from '../../shared/types';
 import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { WorkspaceRecipe } from '../../shared/workspace-recipes';
 import { normalizeWorkspaceRecipes } from '../workspace-recipes/normalize';
 
 const log = createLogger('database');
 
-export interface SavedSession {
-  workingDir: string;
-  label: string;
-  environmentId?: string;
-  /** CLI tool used for this session (defaults to 'claude'). */
-  cliTool?: string;
-  /** Binary name for custom CLI tool. */
-  customCliBinary?: string;
-  /** Tool-native session id to resume on next launch. */
-  toolSessionId?: string;
-  /** Legacy UUID of the Claude conversation to resume on next launch. */
-  claudeSessionId?: string;
-  /** Source repo path when this session was created as a managed worktree. */
-  worktreeOf?: string;
-  /** Opaque id for main-only encrypted launch intent. */
-  launchSnapshotId?: string;
-  /** Renderer recovery metadata: retry this entry on the next app launch. */
-  restorePending?: boolean;
-}
-
-export interface SavedWorkspace {
-  sessions: SavedSession[];
-  activeIndex: number;
-  canvas?: import('../../shared/canvas-types').SavedCanvas;
-}
+export type { SavedSession, SavedWorkspace } from '../../shared/types';
 
 export interface GitProviderRow {
   id: string;

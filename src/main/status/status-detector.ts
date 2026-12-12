@@ -84,6 +84,7 @@ export class StatusDetector {
   private readonly hookCapable = new Map<string, boolean>();
   private readonly waitingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly pendingStates = new Map<string, SessionState>();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly safetyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Pending silence watchdog per hook-driven Claude session that is running. */
@@ -116,8 +117,13 @@ export class StatusDetector {
    * window so the OS doesn't queue a wall of toasts.
    */
   private readonly lastBellAt = new Map<string, number>();
+  private sourceCallback?: (sessionId: string, hookDriven: boolean) => void;
   private callback: ((sessionId: string, state: SessionState, reason?: WaitingReason) => void) | null = null;
   private bellCallback: ((sessionId: string) => void) | null = null;
+
+  onSourceChange(callback: (sessionId: string, hookDriven: boolean) => void): void {
+    this.sourceCallback = callback;
+  }
 
   onStateChange(callback: (sessionId: string, state: SessionState, reason?: WaitingReason) => void): void {
     this.callback = callback;
@@ -203,7 +209,7 @@ export class StatusDetector {
     this.permissionWaits.delete(sessionId);
     this.clearTimer(this.waitingTimers, sessionId);
     this.clearTimer(this.idleTimers, sessionId);
-    this.clearTimer(this.debounceTimers, sessionId);
+    this.cancelTransition(sessionId);
     this.clearTimer(this.safetyTimers, sessionId);
     this.clearWatchdog(sessionId);
   }
@@ -377,9 +383,9 @@ export class StatusDetector {
     if (!this.isLiveSession(sessionId)) return;
     this.clearTimer(this.waitingTimers, sessionId);
     this.clearTimer(this.idleTimers, sessionId);
-    this.clearTimer(this.debounceTimers, sessionId);
+    this.cancelTransition(sessionId);
     this.hookSignaledDone.set(sessionId, false);
-    this.observeHook(sessionId);
+    this.observeHook(sessionId, opts?.inferred);
     this.completionPending.delete(sessionId);
     this.buffers.delete(sessionId);
     this.clearTimer(this.safetyTimers, sessionId);
@@ -500,19 +506,26 @@ export class StatusDetector {
     return this.waitingReasons.get(sessionId);
   }
 
-  private transition(sessionId: string, newState: SessionState): void {
-    const currentState = this.states.get(sessionId);
-    if (currentState === newState) return;
-
-    // Debounce to prevent flicker
+  private cancelTransition(sessionId: string): void {
     this.clearTimer(this.debounceTimers, sessionId);
+    this.pendingStates.delete(sessionId);
+  }
+
+  private transition(sessionId: string, newState: SessionState): void {
+    // Sustained activity must not keep postponing its own transition. A return
+    // to the current state also cancels a pending contradictory estimate.
+    if (this.pendingStates.get(sessionId) === newState) return;
+    this.cancelTransition(sessionId);
+    if (this.states.get(sessionId) === newState) return;
+    this.pendingStates.set(sessionId, newState);
     this.debounceTimers.set(sessionId, setTimeout(() => {
       // Byte-level inference never claims a reason — fall back to 'idle'
       // when transitioning into waiting via this path, leaving the field
       // unset for any other state.
       const reason: WaitingReason | undefined = newState === 'waiting' ? 'idle' : undefined;
-      this.setState(sessionId, newState, reason);
       this.debounceTimers.delete(sessionId);
+      this.pendingStates.delete(sessionId);
+      this.setState(sessionId, newState, reason);
     }, DEBOUNCE_MS));
   }
 
@@ -542,7 +555,8 @@ export class StatusDetector {
   }
 
   /** A hook event arrived: hooks drive this session's status again. */
-  private observeHook(sessionId: string): void {
+  private observeHook(sessionId: string, inferred = false): void {
+    this.sourceCallback?.(sessionId, !inferred && this.isHookCapable(sessionId));
     this.hookStatusObserved.add(sessionId);
     this.hookFallback.delete(sessionId);
   }
@@ -553,6 +567,7 @@ export class StatusDetector {
    * session whose hooks resume picks up where it was.
    */
   private dropToCadence(sessionId: string): void {
+    this.sourceCallback?.(sessionId, false);
     this.hookSignaledDone.set(sessionId, true);
     this.hookStatusObserved.delete(sessionId);
     this.clearTimer(this.safetyTimers, sessionId);
@@ -614,8 +629,7 @@ export class StatusDetector {
     this.safetyTimers.set(sessionId, setTimeout(() => {
       this.safetyTimers.delete(sessionId);
       if (this.activeSubagents.get(sessionId)?.size) return;
-      this.hookStatusObserved.delete(sessionId);
-      this.hookSignaledDone.set(sessionId, true);
+      this.dropToCadence(sessionId);
       const cur = this.states.get(sessionId);
       if (cur === 'waiting' || cur === 'running') {
         this.transition(sessionId, 'idle');
@@ -626,7 +640,7 @@ export class StatusDetector {
   private clearSessionTimers(sessionId: string): void {
     this.clearTimer(this.waitingTimers, sessionId);
     this.clearTimer(this.idleTimers, sessionId);
-    this.clearTimer(this.debounceTimers, sessionId);
+    this.cancelTransition(sessionId);
     this.clearTimer(this.safetyTimers, sessionId);
   }
 
@@ -635,6 +649,7 @@ export class StatusDetector {
       for (const timer of map.values()) clearTimeout(timer);
       map.clear();
     }
+    this.pendingStates.clear();
     this.lastActivityAt.clear();
     this.states.clear();
     this.waitingReasons.clear();

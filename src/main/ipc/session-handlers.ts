@@ -15,7 +15,8 @@ import { getEnvironment } from '../db/environment-repo';
 import { getStatus as getVaultStatus } from '../vault/vault-auth';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
-import type { SavedSession, SavedWorkspace } from '../db/database';
+import type { SavedSession, SavedWorkspace } from '../../shared/types';
+import { normalizeSplitNode } from '../workspace-recipes/normalize';
 
 const log = createLogger('ipc:session');
 
@@ -53,6 +54,8 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
     // `transport.start()` resolving and the `await` unblocking, which would
     // hit the temporal dead zone on the const binding (v0.1.3 SSH crash).
     const session = await sessionManager.createSession(opts, sessionCallbacks);
+
+    if (opts.restoreStopped) return session.toInfo();
 
     // Start tracking usage for Claude sessions
     if (session.claudeSessionId && !session.usageSessionId) {
@@ -103,7 +106,7 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
 
   // === Workspace save/restore ===
 
-  ipc.handle(IPC.WORKSPACE_SAVE, async (_event, sessions: SavedSession[], activeIndex: number, canvas?: import('../../shared/canvas-types').SavedCanvas) => {
+  ipc.handle(IPC.WORKSPACE_SAVE, async (_event, sessions: SavedSession[], activeIndex: number, canvas?: SavedWorkspace['canvas'], split?: SavedWorkspace['split']) => {
     const { getDb, saveDb } = await import('../db/database');
     // Codex toolSessionIds are captured at spawn time via the codex session
     // watcher and pushed to the renderer, so whatever the renderer hands us
@@ -114,20 +117,35 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
       sessions: sessions.map(projectSavedSession),
       activeIndex,
       ...(canvas ? { canvas } : {}),
+      ...(split ? { split: normalizeSplitNode(split, sessions.length).node } : {}),
     };
-    if (JSON.stringify(next) === JSON.stringify(getDb().savedWorkspace)) return;
-    getDb().savedWorkspace = next;
-    saveDb();
+    const db = getDb();
+    const previous = db.savedWorkspace;
+    if (JSON.stringify(next) === JSON.stringify(previous)) return;
+    db.savedWorkspace = next;
+    try {
+      saveDb();
+    } catch (error) {
+      // A failed write must not make an identical retry look redundant.
+      db.savedWorkspace = previous;
+      throw error;
+    }
   });
 
   ipc.handle(IPC.WORKSPACE_LOAD, async () => {
     const { getDb } = await import('../db/database');
     const saved = getDb().savedWorkspace;
     if (!saved) return null;
+    let split: SavedWorkspace['split'];
+    if (saved.split) {
+      try { split = normalizeSplitNode(saved.split, saved.sessions.length).node; }
+      catch { log.warn('Ignoring invalid saved split layout'); }
+    }
     return {
       sessions: saved.sessions.map(projectSavedSession),
       activeIndex: saved.activeIndex,
       ...(saved.canvas ? { canvas: saved.canvas } : {}),
+      ...(split ? { split } : {}),
     } satisfies SavedWorkspace;
   });
 
@@ -165,5 +183,6 @@ function projectSavedSession(input: SavedSession): SavedSession {
     worktreeOf: input.worktreeOf,
     launchSnapshotId: input.launchSnapshotId,
     restorePending: input.restorePending === true ? true : undefined,
+    stopped: input.stopped === true ? true : undefined,
   };
 }

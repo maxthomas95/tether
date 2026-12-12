@@ -3,7 +3,7 @@ import type { LayoutState } from '../../shared/layout-types';
 import type { WorkspaceRecipeLayout } from '../../shared/workspace-recipes';
 import { canvasReducer, initialCanvasState } from './canvas-layout';
 import { buildConstrainedLayout, getLeaves, isConstrainedLayout } from './layout-tree';
-import { captureRecipeLayout, restoreRecipeCanvas, restoreRecipeSplit } from './workspace-recipes';
+import { captureRecipeLayout, captureSplit, restoreRecipeCanvas, restoreRecipeSplit } from './workspace-recipes';
 
 const layout: WorkspaceRecipeLayout = { mode: 'split', activeSessionIndex: 1, split: {
   type: 'split', direction: 'vertical', ratio: 0.5,
@@ -34,6 +34,7 @@ it('retains split direction, ratio and focus while allocating fresh pane identit
   expect(getLeaves(first.root).map(leaf => leaf.sessionId)).toEqual(['fresh-a', 'fresh-b']);
   expect(getLeaves(first.root).find(leaf => leaf.id === first.focusedPaneId)?.sessionId).toBe('fresh-b');
   expect(first.root?.id).not.toBe(second.root?.id);
+  expect(captureSplit(first.root, ['fresh-a', 'fresh-b'])).toEqual(layout.split);
 });
 
 it('normalizes legacy split ratios to the existing equal-pane policy', () => {
