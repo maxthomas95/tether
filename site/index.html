@@ -1509,15 +1509,15 @@
     .tether-family a.tf-card:hover::after { opacity: 1; }
     .tether-family .tf-card:focus-visible { outline: 2px solid var(--c-a); outline-offset: 3px; }
     .tether-family .tf-tether { --c-a: var(--tf-tether-a); --c-b: var(--tf-tether-b); --glow: rgba(35,184,34,.18); }
-    .tether-family .tf-gocard { --c-a: var(--tf-go-a); --c-b: var(--tf-go-b); --glow: rgba(251,146,60,.16); cursor: default; }
+    .tether-family .tf-gocard { --c-a: var(--tf-go-a); --c-b: var(--tf-go-b); --glow: rgba(251,146,60,.16); }
     .tether-family .tf-void { --c-a: var(--tf-void-a); --c-b: var(--tf-void-b); --glow: rgba(124,58,237,.22); background: #060608; }
     .tether-family .tf-where { font-family: var(--tf-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c-a); }
     .tether-family .tf-name { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
     .tether-family .tf-desc { font-size: 13.5px; line-height: 1.55; color: var(--tf-muted); flex: 1; }
     .tether-family .tf-go { font-family: var(--tf-mono); font-size: 12px; font-weight: 600; margin-top: 6px; background: linear-gradient(90deg, var(--c-a), var(--c-b)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
     .tether-family .tf-go-muted { background: none; -webkit-text-fill-color: initial; color: var(--tf-muted); }
-    .tether-family .tf-soon, .tether-family .tf-here { font-family: var(--tf-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; color: #0a0a0b; }
-    .tether-family .tf-soon { background: linear-gradient(90deg, var(--tf-go-a), var(--tf-go-b)); }
+    .tether-family .tf-beta, .tether-family .tf-here { font-family: var(--tf-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; color: #0a0a0b; }
+    .tether-family .tf-beta { background: linear-gradient(90deg, var(--tf-go-a), var(--tf-go-b)); }
     .tether-family .tf-here { background: linear-gradient(90deg, var(--c-a), var(--c-b)); }
     .tether-family .tf-card.is-current { border-color: var(--c-a); cursor: default; }
     .tether-family .tf-card.is-current::after { opacity: 1; }
@@ -1536,12 +1536,12 @@
           <span class="tf-desc">Desktop session multiplexer for Claude Code, Codex, OpenCode, and other agent CLIs — local, SSH, and Coder, in one window.</span>
           <span class="tf-go tf-go-muted">You're viewing this</span>
         </div>
-        <div class="tf-card tf-gocard" role="group" aria-label="Tether Go — coming soon">
+        <a class="tf-card tf-gocard" href="https://github.com/maxthomas95/tether-go/releases">
           <span class="tf-where">On the go</span>
-          <span class="tf-name">Tether&nbsp;Go <span class="tf-soon">Soon</span></span>
-          <span class="tf-desc">SSH to your boxes and drive agent sessions from your phone. The dumb-pipe terminal, Android-shaped.</span>
-          <span class="tf-go tf-go-muted">Coming to Android</span>
-        </div>
+          <span class="tf-name">Tether&nbsp;Go <span class="tf-beta">Beta</span></span>
+          <span class="tf-desc">Run agent sessions over SSH from Android. Test builds require sideloading. Reinstalling clears saved hosts, keys and sessions.</span>
+          <span class="tf-go">Read the beta notes&nbsp;→</span>
+        </a>
         <a class="tf-card tf-void" href="https://voidcodevr.com">
           <span class="tf-where">In the void</span>
           <span class="tf-name">VoidCode&nbsp;VR</span>
