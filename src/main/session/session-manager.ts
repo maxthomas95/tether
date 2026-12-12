@@ -12,7 +12,7 @@ import { decryptEnvVarsRecord } from '../db/secret-storage';
 import { isVaultRef, resolveAll } from '../vault/vault-resolver';
 import { transcriptExists } from '../claude/transcripts';
 import { codexTranscriptExists } from '../codex/transcripts';
-import { detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
+import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
 import { copilotTranscriptExists } from '../copilot/transcripts';
 import { detectNewCopilotSession, releaseCopilotSessionClaim } from '../copilot/session-watcher';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
@@ -87,8 +87,11 @@ const CODEX_LIFECYCLE_TYPES: ReadonlySet<CodexLifecycleEventType> = new Set([
 const CLAUDE_SWITCH_REASONS: ReadonlySet<string> = new Set(['clear', 'resume']);
 /** How long after such an end the conversation that replaces it may claim the pane. */
 const CLAUDE_SWITCH_WINDOW_MS = 30_000;
-/** Claude session ids are UUIDs; an adopted id later becomes a `--resume` argument and a transcript file name. */
-const CLAUDE_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * Claude session ids and Codex thread ids are UUIDs. An adopted id later
+ * becomes a resume argument and a transcript file name.
+ */
+const NATIVE_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CODEX_METADATA_STRING_LIMITS: Record<Exclude<keyof CodexLifecycleMetadata, 'at'>, number> = {
   toolSessionId: 256,
@@ -175,6 +178,8 @@ export class Session {
   notificationsMuted = false;
   /** Active codex session-id watcher, so we can cancel on removal. */
   codexDetectCancel: (() => void) | null = null;
+  /** Ends the codex watcher after one last look, once the CLI has exited. */
+  codexDetectFinalCheck: (() => void) | null = null;
   /** Passive lifecycle metadata from Codex hooks. */
   activity: CodexSessionActivity | null = null;
   /** Active copilot session-id watcher, so we can cancel on removal. */
@@ -645,7 +650,7 @@ export class SessionManager {
     const pending = session.claudeSwitchPending;
     if (!pending || Date.now() > pending.expiresAt) return;
     if (boundedMetadataString(event.payload?.source, 64) !== pending.reason) return;
-    if (!CLAUDE_SESSION_ID_RE.test(nativeId)) return;
+    if (!NATIVE_SESSION_ID_RE.test(nativeId)) return;
     session.claudeSwitchPending = null;
 
     const previousId = session.toolSessionId;
@@ -669,12 +674,42 @@ export class SessionManager {
     this.notifyLifecycle(o => o.onSubagentEvent?.(session));
   }
 
+  /**
+   * A local Codex pane still waiting for its rollout file learns its thread id
+   * from its own hooks. Only SessionStart and UserPromptSubmit count: the
+   * pane's thread reports those before it can start a nested `codex exec`,
+   * whose hooks carry the same Tether session. Events from a spawned agent
+   * thread carry an agent id and never count.
+   */
+  private adoptCodexThread(session: Session, type: CodexLifecycleEventType, metadata: CodexLifecycleMetadata): void {
+    if (type !== 'session_start' && type !== 'turn_start') return;
+    const threadId = metadata.toolSessionId;
+    if (metadata.agentId || !threadId || !NATIVE_SESSION_ID_RE.test(threadId)) return;
+    if (!claimCodexSessionId(threadId)) return;
+    session.codexDetectCancel?.();
+    log.info('Codex session id reported by hook', { id: session.id });
+    this.attachCodexSessionId(session, threadId);
+  }
+
+  /** Record a local Codex pane's thread id and start attributing its usage. */
+  private attachCodexSessionId(session: Session, threadId: string): void {
+    session.toolSessionId = threadId;
+    // Codex doesn't go through the create-time trackSession in the IPC layer
+    // (the id isn't known yet there). Track it here so the per-environment
+    // rollup attributes the cost without waiting for the periodic backfill.
+    usageService.trackSession(threadId, session.workingDir, 'codex', session.environmentId ?? undefined);
+    this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
+  }
+
   private handleCodexLifecycleEvent(session: Session, event: HookEvent): boolean {
     if (session.cliTool !== 'codex') return false;
     if (!CODEX_LIFECYCLE_TYPES.has(event.type as CodexLifecycleEventType)) return false;
 
     const metadata = sanitizeCodexLifecycleMetadata(event.payload);
     if (!metadata) return false;
+    if (!session.toolSessionId && session.codexDetectCancel) {
+      this.adoptCodexThread(session, event.type as CodexLifecycleEventType, metadata);
+    }
     if (
       session.toolSessionId &&
       metadata.toolSessionId &&
@@ -779,6 +814,8 @@ export class SessionManager {
       log.info('Session exited', { id, exitCode });
       session.activity = null;
       remoteUsageService.stop(id);
+      // A Codex rollout is written by the time its CLI exits, or never.
+      session.codexDetectFinalCheck?.();
       const requestedStop = this.stoppingIds.has(id);
       statusDetector.markExited(id, requestedStop ? 0 : exitCode);
       session.transport = null;
@@ -998,24 +1035,28 @@ export class SessionManager {
     }
 
     // Codex doesn't accept a pre-assigned session id — it mints one and writes
-    // it to a new jsonl under ~/.codex/sessions. Watch for that file so we can
-    // resume *this* conversation on next launch instead of guessing "whatever
-    // was latest in the folder".
+    // it to a new jsonl under ~/.codex/sessions once the first prompt is sent.
+    // Watch for that file so we can resume *this* conversation on next launch
+    // instead of guessing "whatever was latest in the folder". The watch lasts
+    // until the file appears or the CLI exits; a Codex hook can supply the id
+    // sooner.
     if (cliTool === 'codex' && transport instanceof LocalTransport && !resumeId) {
       const handle = detectNewCodexSession({ workingDir: opts.workingDir });
       session.codexDetectCancel = handle.cancel;
+      session.codexDetectFinalCheck = handle.finalCheck;
       handle.promise.then((detectedId) => {
         session.codexDetectCancel = null;
-        if (!detectedId || !this.sessions.has(session.id)) return;
-        session.toolSessionId = detectedId;
-        // Codex doesn't go through the create-time trackSession in handlers.ts
-        // (the toolSessionId isn't known yet there). Hook it here so the
-        // per-environment rollup attributes the cost as soon as the watcher
-        // catches the new transcript — no waiting for the periodic backfill.
-        usageService.trackSession(detectedId, opts.workingDir, 'codex', opts.environmentId ?? undefined);
-        callbacks.onUpdate?.(session.id, session.toInfo());
+        session.codexDetectFinalCheck = null;
+        if (!detectedId) return;
+        if (!this.sessions.has(session.id) || session.toolSessionId) {
+          // Removed meanwhile, or a hook already named this pane's thread.
+          if (session.toolSessionId !== detectedId) releaseCodexSessionClaim(detectedId);
+          return;
+        }
+        this.attachCodexSessionId(session, detectedId);
       }).catch(() => {
         session.codexDetectCancel = null;
+        session.codexDetectFinalCheck = null;
         log.warn('Could not attach detected Codex session metadata');
       });
     }

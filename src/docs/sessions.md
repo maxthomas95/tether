@@ -61,6 +61,8 @@ A local session's right-click menu also has **Resume previous conversation...**.
 
 OpenCode history requires a working OpenCode installation in an absolute directory on your system PATH. Windows native executables and npm `.cmd` installations are supported. Tether asks OpenCode for its session list; if that command is unavailable or cannot finish, the picker stays empty without interrupting running sessions.
 
+A fresh local Codex CLI session's conversation ID becomes known when Codex writes the conversation's history file, which it does when you send the first prompt, however long after launch that is. With [Codex lifecycle hooks](settings.md#lifecycle-visibility) tracked, the session's own hooks supply it as soon as Codex reports the session starting or your first prompt. Once known, **Restart in this pane**, **Restart all** and workspace restore resume that conversation. A session that exits before its first prompt has nothing to resume, so restarting it opens a fresh one. Switching conversations with Codex's own `/resume` inside a pane is not followed: a restart returns to the conversation Tether captured, or opens a fresh session if it captured none.
+
 For Claude Code and Codex CLI over **SSH or Coder**, **Restart in this pane** and **Restart all** resume the exact conversation when Tether knows its native session ID. Workspace restore also uses that ID when **Resume previous conversations** is enabled. Claude's ID is assigned at launch; Codex's ID is captured by the passive remote usage connection, independently of status hooks. Tether never chooses the most recent conversation in the directory, so another session in the same repo cannot change which conversation is resumed.
 
 For **OpenCode over SSH or Coder**, restart and workspace restore also pass a known saved native conversation ID to `opencode --session <id>`. Tether does not check that ID against history on your local machine or substitute the latest conversation. Automatic discovery of IDs for fresh remote OpenCode sessions is not available yet, so those sessions cannot automatically resume through Tether unless a native conversation ID is already known and saved.
@@ -76,7 +78,7 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | Tool | Notes |
 |------|-------|
 | **Claude Code** | Full integration: resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection. |
-| **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures `sessionId` at spawn, hooks-based status detection. |
+| **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures the conversation ID once the first prompt is sent, hooks-based status detection. |
 | **GitHub Copilot CLI** | Resume support, transcript browsing. |
 | **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
