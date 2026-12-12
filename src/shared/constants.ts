@@ -12,6 +12,7 @@ export const IPC = {
   SESSION_RESIZE: 'session:resize',
   SESSION_LIST: 'session:list',
   SESSION_RENAME: 'session:rename',
+  SESSION_SET_PARKED: 'session:set-parked',
   SESSION_REMOVE: 'session:remove',
   SESSION_VAULT_PREFLIGHT: 'session:vault-preflight',
   ENV_LIST: 'environment:list',

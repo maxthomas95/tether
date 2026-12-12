@@ -56,8 +56,8 @@ import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
 import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
 import { nextDuplicateLabel } from './utils/duplicate-label';
 import { buildSessionRestartOptions } from './utils/session-restart';
-import { selectNextWaiting } from './utils/attention-queue';
-import { isSessionWorking } from './utils/session-status';
+import { needsAttention, selectNextWaiting } from './utils/attention-queue';
+import { isSessionActive, isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
 import { repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
 import {
@@ -587,6 +587,7 @@ export function App() {
               cliTool: saved.cliTool as CreateSessionOptions['cliTool'],
               customCliBinary: saved.customCliBinary,
               restoreStopped: saved.stopped,
+              parked: saved.parked,
               resumeToolSessionId: resumeChats || saved.stopped ? saved.toolSessionId || saved.claudeSessionId : undefined,
               resumeClaudeSessionId: resumeChats && (!saved.cliTool || saved.cliTool === 'claude')
                 ? saved.claudeSessionId || saved.toolSessionId
@@ -728,7 +729,7 @@ export function App() {
     const removeExit = globalThis.electronAPI.session.onExited((sid, exitInfo) => {
       termManager.writeData(sid, '\r\n\x1b[90m[Session ended]\x1b[0m\r\n');
       const wasExpected = expectedSessionExitIds.current.delete(sid);
-      if (!wasExpected && exitInfo.exitCode !== 0) {
+      if (!wasExpected && !exitInfo.parked && exitInfo.exitCode !== 0) {
         const session = sessionsRef.current.find(s => s.id === sid);
         notify({
           type: 'error',
@@ -1033,6 +1034,15 @@ export function App() {
     }
   }, [notifyError]);
 
+  // Main publishes the flag over session.onUpdated without changing the detected state.
+  const handleToggleParked = useCallback(async (id: string, parked: boolean) => {
+    try {
+      await window.electronAPI.session.setParked(id, parked);
+    } catch (err) {
+      notifyError(parked ? 'Failed to park session' : 'Failed to unpark session', err);
+    }
+  }, [notifyError]);
+
   const handleDuplicate = useCallback(async (id: string) => {
     const source = sessions.find(s => s.id === id);
     if (!source) return;
@@ -1043,14 +1053,10 @@ export function App() {
     void handleCreateSession(relaunchRequest(source, { label }));
   }, [sessions, handleCreateSession]);
 
-  const sessionsInGroup = useCallback((environmentId: string, workingDir: string): SessionInfo[] => {
+  const groupActionTargets = useCallback((environmentId: string, workingDir: string): SessionInfo[] => {
     const env = environments.find(e => e.id === environmentId);
     if (!env) return [];
-    return sessions.filter(s => {
-      if (s.workingDir !== workingDir) return false;
-      if (env.type === 'local') return !s.environmentId || s.environmentId === env.id;
-      return s.environmentId === env.id;
-    });
+    return sessionsForEnvironment(env, sessions).filter(s => !s.parked && s.workingDir === workingDir);
   }, [sessions, environments]);
 
   const removeSessionsLocal = useCallback(async (targets: SessionInfo[]) => {
@@ -1100,7 +1106,7 @@ export function App() {
   }, [createSessionFromOptions, layoutDispatch, markExpectedSessionExit, termManager, clearPendingAckDrop, notifyError]);
 
   const handleStopAllInGroup = useCallback(async (environmentId: string, workingDir: string) => {
-    const targets = sessionsInGroup(environmentId, workingDir).filter(
+    const targets = groupActionTargets(environmentId, workingDir).filter(
       s => s.state === 'running' || s.state === 'starting' || s.state === 'waiting',
     );
     if (targets.length === 0) return;
@@ -1118,11 +1124,11 @@ export function App() {
       title: `Stopped ${targets.length} session${targets.length === 1 ? '' : 's'}`,
       ttl: 5000,
     });
-  }, [sessionsInGroup, markExpectedSessionExit, notify, notifyError]);
+  }, [groupActionTargets, markExpectedSessionExit, notify, notifyError]);
 
   const restartAllBusyRef = useRef(false);
   const handleRestartAllInGroup = useCallback(async (environmentId: string, workingDir: string) => {
-    const targets = sessionsInGroup(environmentId, workingDir);
+    const targets = groupActionTargets(environmentId, workingDir);
     if (targets.length === 0) return;
     // One bulk restart at a time: a second click would target sessions that
     // are in the middle of being replaced.
@@ -1136,10 +1142,10 @@ export function App() {
     } finally {
       restartAllBusyRef.current = false;
     }
-  }, [sessionsInGroup, restartSessionInPlace, notify]);
+  }, [groupActionTargets, restartSessionInPlace, notify]);
 
   const handleClearAllInGroup = useCallback(async (environmentId: string, workingDir: string) => {
-    const targets = sessionsInGroup(environmentId, workingDir);
+    const targets = groupActionTargets(environmentId, workingDir);
     if (targets.length === 0) return;
     const snapshots = targets.map(s => ({ ...s }));
     await removeSessionsLocal(targets);
@@ -1152,7 +1158,7 @@ export function App() {
         onClick: () => { void restoreSnapshots(snapshots); },
       },
     });
-  }, [sessionsInGroup, removeSessionsLocal, restoreSnapshots, notify]);
+  }, [groupActionTargets, removeSessionsLocal, restoreSnapshots, notify]);
 
   const canResumePrevious = useCallback((session: SessionInfo) => {
     if (!enableResumePicker) return false;
@@ -1246,7 +1252,7 @@ export function App() {
   // Attention queue: count of sessions currently blocked on the user, and the
   // jump handler shared by the keyboard shortcut, the sidebar pill, and the
   // Session menu item.
-  const waitingCount = useMemo(() => sessions.filter(s => s.state === 'waiting').length, [sessions]);
+  const waitingCount = useMemo(() => sessions.filter(needsAttention).length, [sessions]);
   const handleJumpToNextWaiting = useCallback(() => {
     const nextId = selectNextWaiting(sessions, waitingSinceRef.current, activeSessionId);
     if (nextId) handleActivateFromSearch(nextId);
@@ -1806,6 +1812,7 @@ export function App() {
         { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !(canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId) },
         { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: waitingCount === 0 },
         { separator: true },
+        { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
         { label: 'Duplicate Session', onClick: () => { if (activeSessionId) handleDuplicate(activeSessionId); }, disabled: !activeSession },
         { label: 'Check / Update CLI...', onClick: () => { if (activeSessionId) setMaintenanceTarget({ sessionId: activeSessionId }); }, disabled: !activeSession || !['claude', 'codex', 'opencode'].includes(activeSession.cliTool ?? 'claude') },
@@ -1848,7 +1855,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
 
   return (
     <div className="app-layout" data-density={uiDensity}>
@@ -1891,9 +1898,7 @@ export function App() {
           {environments.map((env, envIndex) => {
             const envSessions = sessionsForEnvironment(env, sessions);
             const isCollapsed = collapsedGroups.has(env.id);
-            const runningCount = envSessions.filter(s =>
-              s.state === 'running' || s.state === 'waiting',
-            ).length;
+            const runningCount = envSessions.filter(isSessionActive).length;
 
             return (
               <div key={env.id} className="env-group">
@@ -1952,6 +1957,7 @@ export function App() {
                         canResumePrevious={canResumePrevious}
                         showResumeBadge={showResumeBadge}
                         onToggleNotificationsMuted={handleToggleNotificationsMuted}
+                        onToggleParked={handleToggleParked}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
                         onReorderSession={handleReorderSession}

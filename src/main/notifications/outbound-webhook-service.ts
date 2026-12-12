@@ -79,13 +79,13 @@ export class OutboundWebhookService {
     void this.fire('bell', session);
   }
 
-  async fire(event: OutboundWebhookEvent, session: Pick<Session, 'id' | 'label' | 'workingDir' | 'state' | 'cliTool' | 'environmentId' | 'waitingReason' | 'notificationsMuted'>): Promise<boolean> {
+  async fire(event: OutboundWebhookEvent, session: Pick<Session, 'id' | 'label' | 'workingDir' | 'state' | 'cliTool' | 'environmentId' | 'waitingReason' | 'notificationsMuted' | 'parked'>): Promise<boolean> {
     try {
       const prefs = this.getPrefs();
       const url = parseWebhookUrl(prefs.webhook.url);
       if (!url) return false;
       if (!prefs.webhook[EVENT_TO_PREF[event]]) return false;
-      if (session.notificationsMuted) return false;
+      if (session.notificationsMuted || session.parked) return false;
       if (prefs.webhook.token && url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
         if (!warnedInsecureWebhookOrigins.has(url.origin)) {
           warnedInsecureWebhookOrigins.add(url.origin);

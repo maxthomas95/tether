@@ -194,6 +194,25 @@ describe('header', () => {
 });
 
 describe('context menu', () => {
+  it('keeps parked rows in order and scopes bulk actions and active totals to unparked rows', async () => {
+    const parked = session('read', { parked: true, state: 'waiting', waitingReason: 'permission' });
+    const onToggleParked = vi.fn();
+    const actions = { onStopAllInGroup: vi.fn(), onRestartAllInGroup: vi.fn(), onClearAllInGroup: vi.fn() };
+    await render({ ...actions, onToggleParked, sessions: [parked, session('work', { state: 'running' })] });
+    expect(view.container.querySelector('.repo-group-count')!.textContent).toBe('2 / 1 active');
+    expect([...view.container.querySelectorAll('.mock-session')].map(el => el.getAttribute('data-id'))).toEqual(['read', 'work']);
+    (sessionItemProps[0].onToggleParked as (value: boolean) => void)(false);
+    expect(onToggleParked).toHaveBeenCalledExactlyOnceWith('read', false);
+    await openMenu();
+    expect(menuItem('Stop unparked').textContent).toBe('Stop unparked (1)');
+    await render({ ...actions, sessions: [parked] });
+    for (const label of ['Stop unparked', 'Restart unparked', 'Clear unparked']) {
+      expect(menuItem(label).getAttribute('aria-disabled')).toBe('true');
+      await click(menuItem(label));
+    }
+    for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+  });
+
   it('offers only the pin action when no group handlers are given', async () => {
     const props = await render();
     await openMenu();

@@ -150,6 +150,21 @@ describe('terminal pane resizing', () => {
   });
 });
 
+it('parks a waiting pane in place without reattaching xterm or offering broadcast input', () => {
+  const session: SessionInfo = { id: 's1', environmentId: null, label: 'Read later', state: 'waiting',
+    waitingReason: 'permission', workingDir: 'repo', createdAt: '' };
+  render('s1', { session, enablePaneSplitting: true });
+  expect(host.querySelector('.status-dot--waiting')).not.toBeNull();
+  render('s1', { session: { ...session, parked: true }, enablePaneSplitting: true });
+  expect(host.querySelector('.status-dot--parked')).not.toBeNull();
+  expect(host.querySelector('.parked-label')?.textContent).toBe('Parked');
+  expect(host.querySelector('.terminal-pane-header-btn--broadcast')).toBeNull();
+  render('s1', { session, enablePaneSplitting: true });
+  expect(host.querySelector('.terminal-pane-header-btn--broadcast')).not.toBeNull();
+  expect(manager.attachToPane).toHaveBeenCalledOnce();
+  expect(manager.detachPane).not.toHaveBeenCalled();
+});
+
 describe('ended sessions', () => {
   function renderEnded(state: 'stopped' | 'dead') {
     render('session-a', {

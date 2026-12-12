@@ -161,6 +161,8 @@ import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
 import { buildSessionRestartOptions } from '../../renderer/utils/session-restart';
 import { statusDetector } from '../status/status-detector';
+import { NotificationService } from '../notifications/notification-service';
+import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
 import { resolveAll } from '../vault/vault-resolver';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 
@@ -841,6 +843,84 @@ describe('SessionManager', () => {
     expect(transportHarness.state.instances).toHaveLength(1);
     expect(transportHarness.state.instances[0].dispose).toHaveBeenCalled();
     expect(cb.onExit).not.toHaveBeenCalled();
+  });
+
+  describe('parking', () => {
+    it.each((['local', 'ssh', 'coder'] as const).flatMap(environment =>
+      (['claude', 'codex', 'opencode', 'copilot', 'custom'] as const).map(cliTool => ({ environment, cliTool })),
+    ))('keeps the $cliTool terminal live and byte-exact on $environment', async ({ environment, cliTool }) => {
+      envState.type = environment;
+      const watcher = { cancel: vi.fn(), finalCheck: vi.fn(), promise: Promise.resolve(null) };
+      if (environment === 'local' && cliTool === 'opencode') vi.mocked(detectNewOpencodeSession).mockReturnValueOnce(watcher);
+      if (environment === 'local' && cliTool === 'copilot') vi.mocked(detectNewCopilotSession).mockReturnValueOnce(watcher);
+      const cb = callbacks();
+      const session = await manager.createSession({ workingDir: '/repo', cliTool, environmentId: 'env' }, cb);
+      const { id, toolSessionId, transport } = session;
+      const source = transportHarness.state.instances[0];
+      cb.onUpdate.mockClear();
+      manager.setParked(id, true);
+      manager.setParked(id, true);
+      expect(cb.onUpdate).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ parked: true }));
+      const raw = '\x1b[32mread later\x1b[0m\r\n\x07';
+      source.onData.mock.calls[0][0](raw);
+      expect(cb.onData).toHaveBeenCalledWith(id, raw);
+      expect(manager.listSessions()[0].toInfo().parked).toBe(true);
+      manager.writeToSession(id, 'input\r');
+      expect(transport?.write).toHaveBeenCalledWith('input\r');
+      expect(session.parked).toBe(true);
+      manager.setParked(id, false);
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(id, expect.objectContaining({ parked: undefined }));
+      expect(session.toolSessionId).toBe(toolSessionId);
+      expect(session.transport).toBe(transport);
+      expect(source.start).toHaveBeenCalledOnce();
+      expect(source.stop).not.toHaveBeenCalled();
+      expect(source.kill).not.toHaveBeenCalled();
+      expect(source.dispose).not.toHaveBeenCalled();
+    });
+
+    it('tracks permission changes, suppresses early bells and waits, and never replays them on unpark', async () => {
+      const show = vi.fn();
+      manager.setNotifier(new NotificationService({
+        getPrefs: () => ({ ...DEFAULT_NOTIFICATION_PREFS, onBell: true, onWaiting: true, onError: true }),
+        isSupported: () => true, getWindow: () => null, onSessionSelect: vi.fn(),
+        createNotification: () => ({ show, on: vi.fn() }),
+      }));
+      transportHarness.state.startImpl.mockImplementationOnce(async () => {
+        transportHarness.state.instances[0].onData.mock.calls[0][0]('\x07');
+      });
+      const cb = callbacks();
+      const { id } = await manager.createSession({ workingDir: '/repo', parked: true }, cb);
+      statusDetector.setHookCapable(id, true);
+      manager.handleHookEvent(id, 'turn_complete');
+      manager.handleHookEvent(id, 'permission_prompt');
+      expect(manager.getSession(id)?.toInfo()).toMatchObject({ parked: true, state: 'waiting', waitingReason: 'permission' });
+      cb.onStateChange.mockClear();
+      manager.setParked(id, false);
+      expect(cb.onStateChange).not.toHaveBeenCalled();
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(id, expect.objectContaining({ state: 'waiting', waitingReason: 'permission' }));
+      expect(show).not.toHaveBeenCalled();
+      manager.handleHookEvent(id, 'turn_start');
+      manager.handleHookEvent(id, 'turn_complete');
+      expect(show).toHaveBeenCalledOnce();
+      manager.setParked(id, true);
+      transportHarness.state.instances[0].onExit.mock.calls[0][0]({ exitCode: 1 });
+      expect(manager.getSession(id)?.state).toBe('dead');
+      expect(show).toHaveBeenCalledOnce();
+    });
+
+    it('preserves manual mute and supports restored stopped rows without launching a process', async () => {
+      const cb = callbacks();
+      const session = await manager.createSession({ workingDir: '/repo', restoreStopped: true, parked: true }, cb);
+      manager.setNotificationsMuted(session.id, true);
+      manager.setParked(session.id, false);
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(session.id, expect.objectContaining({
+        notificationsMuted: true, parked: undefined, state: 'stopped',
+      }));
+      manager.setParked(session.id, true);
+      manager.setNotificationsMuted(session.id, false);
+      expect(session.toInfo()).toMatchObject({ parked: true, notificationsMuted: undefined });
+      expect(transportHarness.state.instances).toHaveLength(0);
+    });
   });
 
   describe('Claude status hook handling', () => {

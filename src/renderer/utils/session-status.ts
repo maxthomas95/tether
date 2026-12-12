@@ -1,4 +1,9 @@
-import type { SessionState, WaitingReason } from '../../shared/types';
+import type { SessionInfo, SessionState, WaitingReason } from '../../shared/types';
+
+/** Sidebar activity counts exclude parked sessions, even if a hook reports a wait. */
+export function isSessionActive(session: Pick<SessionInfo, 'state' | 'parked'>): boolean {
+  return !session.parked && (session.state === 'running' || session.state === 'waiting');
+}
 
 /**
  * How an ended session is presented. A clean stop and a failure are different
@@ -21,7 +26,8 @@ export function isEndedState(state: SessionState | undefined): state is EndedSta
  * Status-dot modifier for a pane header or search row, where the sidebar's
  * visibility-dependent attention states do not apply.
  */
-export function plainStatusDotClass(state: SessionState | undefined): string {
+export function plainStatusDotClass(state: SessionState | undefined, parked = false): string {
+  if (parked && !isEndedState(state)) return 'parked';
   switch (state) {
     case 'running':
     case 'starting':

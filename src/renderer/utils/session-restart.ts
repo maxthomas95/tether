@@ -13,6 +13,7 @@ export function buildSessionRestartOptions(session: SessionInfo): CreateSessionO
     customCliBinary: session.customCliBinary || undefined,
     worktreeOf: session.worktreeOf,
     launchSnapshotId: session.launchSnapshotId,
+    parked: session.parked,
     resumeToolSessionId: toolSupportsResume(cliTool) ? nativeId : undefined,
   };
 }

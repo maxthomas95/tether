@@ -102,6 +102,7 @@ export function useWorkspacePersistence(
       worktreeOf: session.worktreeOf,
       launchSnapshotId: session.launchSnapshotId,
       stopped: session.state === 'stopped' ? true : undefined,
+      parked: session.parked || undefined,
     }));
     // Current sessions stay first so Canvas session indices retain their meaning.
     const savedSessions = [...current, ...failedSessions];

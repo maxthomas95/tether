@@ -184,6 +184,8 @@ export interface SavedSession {
   restorePending?: boolean;
   /** Retain a sidebar row without launching a process at startup. */
   stopped?: boolean;
+  /** Restore this row quietly, including during startup. */
+  parked?: boolean;
 }
 
 export interface SavedWorkspace {
@@ -212,6 +214,8 @@ export interface SessionInfo {
   statusSource?: 'hook' | 'estimated';
   /** Discriminator for `state === 'waiting'`. See WaitingReason for details. */
   waitingReason?: WaitingReason;
+  /** Set aside until explicitly unparked. The detected state stays current. */
+  parked?: boolean;
   pid?: number;
   createdAt: string;
   /** Tool-native session id used for resume on the next launch. */
@@ -247,7 +251,7 @@ export interface SessionInfo {
  * User preferences for desktop notifications on session state transitions.
  * Only `onWaiting` defaults on — the other transitions are opt-in via Settings
  * or the Setup Wizard. The service computes effective firing as
- * `prefs[transition] && !focusedAndSuppressed && !session.notificationsMuted`.
+ * `prefs[transition] && !focusedAndSuppressed && !session.notificationsMuted && !session.parked`.
  */
 export interface NotificationPrefs {
   /** Fire when a session enters `waiting` (turn complete / awaiting input). */
@@ -291,6 +295,8 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 export interface CreateSessionOptions {
   /** Restore a stopped row only. Never start a transport or run hooks. */
   restoreStopped?: boolean;
+  /** Apply parking before the first hook, output or exit can arrive. */
+  parked?: boolean;
   workingDir: string;
   label?: string;
   environmentId?: string;
@@ -359,6 +365,8 @@ export interface UpdateCheckResult {
 export interface SessionExitInfo {
   exitCode: number;
   signal?: string;
+  /** The renderer may not have received the session yet when a launch exits. */
+  parked?: boolean;
 }
 
 export interface QuotaWindow {
@@ -652,6 +660,7 @@ export interface TetherAPI {
     vaultPreflight(opts: CreateSessionOptions): Promise<VaultPreflightResult>;
     list(): Promise<SessionInfo[]>;
     stop(sessionId: string): Promise<void>;
+    setParked(sessionId: string, parked: boolean): Promise<void>;
     rename(sessionId: string, label: string): Promise<void>;
     remove(sessionId: string): Promise<void>;
     sendInput(sessionId: string, data: string): void;

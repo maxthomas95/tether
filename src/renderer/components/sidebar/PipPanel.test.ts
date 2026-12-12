@@ -84,6 +84,61 @@ afterEach(async () => {
 });
 
 describe('Pip sidebar interactions', () => {
+  it('retires existing permission reminders immediately and stays quiet through parked activity', async () => {
+    await render();
+    await state('waiting', 'permission');
+    expect(panel().dataset.mood).toBe('permission');
+    expect(container.querySelector('.pip-announcement')?.textContent).toBeTruthy();
+    sessions = sessions.map(s => s.id === focused ? { ...s, parked: true } : s);
+    await render();
+    expect(panel().dataset.mood).toBe('curious');
+    expect(container.querySelector('.pip-announcement')?.textContent).toBe('');
+    await state('running');
+    await state('waiting', 'permission');
+    await act(async () => reportPipActivity('a'));
+    expect(panel().dataset.mood).toBe('curious');
+    expect(line()).not.toContain('tether');
+    focused = 'b';
+    await render();
+    expect(container.querySelector('.pip-waiting')).toBeNull();
+    settings = { ...settings, collapsed: true };
+    await render();
+    expect(container.querySelector('.pip-waiting')).toBeNull();
+    sessions = sessions.map(s => ({ ...s, parked: false }));
+    await render();
+    await click('.pip-waiting');
+    expect(activate).toHaveBeenCalledWith('a');
+  });
+
+  it('cancels a pending comment when its session is parked and ignores later submissions', async () => {
+    const comment = vi.fn(() => new Promise(() => {}));
+    const cancelComment = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('electronAPI', { pip: { comment, cancelComment } });
+    settings = { ...settings, aiComments: true };
+    await render();
+    await act(async () => reportPipActivity('a', true));
+    await advance(600);
+    expect(comment).toHaveBeenCalledWith({ event: 'submitted', sessionId: 'a' });
+    sessions = sessions.map(s => s.id === focused ? { ...s, parked: true } : s);
+    await render();
+    expect(cancelComment).toHaveBeenCalledOnce();
+    await act(async () => reportPipActivity('a', true));
+    await advance(1000);
+    expect(line()).not.toContain('idea');
+    expect(comment).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a parked permission prompt while pointing to another waiting session', async () => {
+    await render();
+    sessions = [sessions[0], { ...sessions[1], parked: true, state: 'waiting', waitingReason: 'permission' },
+      { ...sessions[2], state: 'waiting' }];
+    await render();
+    expect(container.querySelector('.pip-waiting')?.textContent).toContain('1 waiting');
+    expect(line()).not.toContain('jobs');
+    await click('.pip-waiting');
+    expect(activate).toHaveBeenCalledWith('c');
+  });
+
   it('reacts only to focused terminal activity and clears typing on submit or collapse', async () => {
     await render();
     await act(async () => reportPipActivity('b'));

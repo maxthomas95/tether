@@ -115,3 +115,17 @@ it('ignores empty panes and removes exited sessions from an active broadcast', a
   act(() => state.handleClearBroadcastTargets());
   expect(state.broadcastSessionIds).toEqual([]);
 });
+
+it('drops a parked target and needs a new selection after unpark', async () => {
+  await toggle('a');
+  await toggle('b');
+  const live = options.sessions;
+  render({ sessions: live.map(s => s.id === 'b' ? { ...s, parked: true } : s) });
+  expect(targets).toHaveBeenLastCalledWith([]);
+  expect(state.broadcastSessionIds).toEqual(['a']);
+  await toggle('b');
+  render({ sessions: live });
+  expect(state.broadcastSessionIds).toEqual(['a']);
+  await toggle('b');
+  expect(targets).toHaveBeenLastCalledWith(['a', 'b']);
+});

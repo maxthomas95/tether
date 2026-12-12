@@ -138,7 +138,7 @@ unavailable and the displayed totals may be stale.
 
 Each session has a visible **Actions** (…) button; the same actions remain available by right-click. With a session row focused, **Shift+F10** opens its menu. Use arrow keys to move through actions and **Escape** to close it.
 
-Pane headers show the environment alongside the session label, including when the sidebar is hidden. The broadcast, maximize/restore, and close buttons remain visible. A placeholder pane's **Choose a session** action opens the session switcher.
+Pane headers show the environment alongside the session label, including when the sidebar is hidden. Use the header to maximize, restore or close a pane, or to select a live, unparked session for broadcast. A placeholder pane's **Choose a session** action opens the session switcher.
 
 ### Renaming
 
@@ -170,6 +170,18 @@ Duplicate keeps the selected launch profile and the session-specific environment
 ### Reordering
 
 Drag sessions within a group to reorder them. Order is persisted per repo group. Repo groups and environments can be reordered too; see [Session Grouping](#session-grouping).
+
+### Parking a session
+
+Right-click a session and choose **Park session**, or use **Session → Park Session** for the focused pane. The session stays in its project with a **Parked** label. You can switch away, come back to search its scrollback or type in the terminal. It stays parked until you choose **Unpark session**.
+
+- The process keeps running. Hooks still track its state, and permission prompts still need your answer.
+- Tether skips parked sessions in the waiting queue, active counts, Pip reminders, desktop notifications and outgoing webhooks. Unparking shows the current state and keeps any mute you set earlier.
+- Group actions skip parked sessions. Parking also removes a session from broadcast input. Select it again after unparking to include it in a broadcast.
+
+Use **Ctrl+P** and type `is:parked` to find them across projects. Add a search term, such as `is:parked api`, to narrow the list.
+
+Parking keeps output in the live terminal's normal scrollback. Workspace restore remembers the **Parked** label across launches. It doesn't save a copy of the terminal output. After a restart, conversation history depends on the CLI's [resume support](#resume-conversation).
 
 ### Muting notifications
 
@@ -216,7 +228,7 @@ Press **Ctrl+Shift+F**, choose **Session → Find in Terminal**, or click the fi
 
 ## Bulk Actions on a Group
 
-Right-click a repo-group header in the sidebar for bulk actions across every session in that group:
+Right-click a repo-group header for the actions below. When the group includes [parked sessions](#parking-a-session), the menu says **Stop unparked**, **Restart unparked** and **Clear unparked**. All three leave the parked sessions alone.
 
 - **Stop all** — gracefully stop every running session under this working directory (auto-escalates to forced kill after 3 seconds per session)
 - **Restart all** — replace each session with a new one that uses its original params and resumes its known conversation. Sessions restart one at a time. Each replacement is started first, takes over the original's pane, and only then is the original removed, so a session whose replacement cannot start (for example an unreachable host or a declined Vault login) is left as it was. A toast reports the result, such as "Restarted 3 of 4 sessions", and names the ones that failed.
@@ -306,7 +318,7 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted permission prompts first, then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
 
-The pill only appears when at least one session is waiting, and shows the live count. It shares the existing Settings row, so appearing or disappearing does not move session rows or their action menus. Muting suppresses desktop notifications and generic webhooks, but leaves the session in the attention queue.
+The pill counts waiting sessions and disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 
 The shortcut is remappable like any other; see [Keyboard Shortcuts](keyboard-shortcuts.md).
 

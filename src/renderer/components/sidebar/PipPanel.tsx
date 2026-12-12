@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { usePip } from '../../hooks/usePip';
 import { PIP_MOOD_LABELS, pipSessionLabel, type PipSession } from '../../lib/pip-behavior';
@@ -43,9 +43,12 @@ const NO_NUDGES: readonly PipNudge[] = [];
 export function PipPanel({ settings, sessions, activeSessionId, childCounts, updateVersion = null, busy, onSettingsChange, onOpenSettings, onActivateSession }: Readonly<PipPanelProps>) {
   const [nudges, setNudges] = useState<readonly PipNudge[]>(NO_NUDGES);
   const receiveNudges = useCallback((next: readonly PipNudge[]) => setNudges(next), []);
-  const pip = usePip(sessions, activeSessionId, settings, childCounts, nudges);
+  // Exclude parked sessions from every reaction, including the permission mood
+  // and the collapsed panel's shortcut. Opening one to read keeps it quiet.
+  const followed = useMemo(() => sessions.filter(session => !session.parked), [sessions]);
+  const pip = usePip(followed, activeSessionId, settings, childCounts, nudges);
   const contentId = useId();
-  const waiting = sessions.filter(session => session.id !== activeSessionId && session.state === 'waiting');
+  const waiting = followed.filter(session => session.id !== activeSessionId && session.state === 'waiting');
   const nextWaiting = waiting.find(session => session.waitingReason === 'permission') ?? waiting[0];
   const update = (patch: Partial<PipSettings>) => { void onSettingsChange(patch); };
   // Shown in the footer, or in the header while collapsed. It is plain markup, so a collapsed Pip still runs no timers.

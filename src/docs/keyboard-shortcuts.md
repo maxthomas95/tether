@@ -9,7 +9,7 @@ The app-action shortcuts below are defaults and are **remappable** in [Settings 
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+N** | Create a new session |
-| **Ctrl+P** | Find a session (quick switcher) |
+| **Ctrl+P** | Find a session. Type `is:parked` to see only [parked sessions](sessions.md#parking-a-session). |
 | **Ctrl+Shift+F** | Find text in the focused terminal |
 | **Ctrl+Shift+W** | Stop the active session (asks first if it is still working) |
 
@@ -18,7 +18,7 @@ The app-action shortcuts below are defaults and are **remappable** in [Settings 
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+1** through **Ctrl+9** | Switch to the first through ninth visible session in sidebar order; sessions in collapsed groups are skipped |
-| **Ctrl+Shift+A** | Jump to next waiting session (see [Attention queue](sessions.md#attention-queue)) |
+| **Ctrl+Shift+A** | Jump to the next waiting session in the [attention queue](sessions.md#attention-queue), skipping parked sessions. |
 
 ## Split Panes
 

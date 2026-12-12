@@ -105,6 +105,16 @@ describe('NotificationService.fire', () => {
     expect(fakeCreate).not.toHaveBeenCalled();
   });
 
+  it('silences every enabled alert while parked, independently of mute', () => {
+    const { service, fakeCreate } = makeServiceWithSpy({ prefs: { onWaiting: true, onIdle: true, onError: true, onBell: true } });
+    const session = makeSession({ parked: true });
+    for (const kind of ['waiting', 'idle', 'error', 'bell'] as const) {
+      expect(service.fire(kind, session, 'permission')).toBe('session-muted');
+    }
+    expect(fakeCreate).not.toHaveBeenCalled();
+    expect(service.fire('waiting', { ...session, parked: false })).toBe('fired');
+  });
+
   it('still fires while focused when suppressWhenFocused is off', () => {
     const { service, fakeCreate } = makeServiceWithSpy({
       window: makeWindow(true),

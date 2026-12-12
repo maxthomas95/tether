@@ -8,6 +8,11 @@ const dead: SessionInfo = {
 };
 
 describe('session recovery identity', () => {
+  it('keeps a parked row quiet when restarted or restored by Undo', () => {
+    expect(buildSessionRestartOptions({ ...dead, parked: true, toolSessionId: 'native' }))
+      .toMatchObject({ parked: true, resumeToolSessionId: 'native' });
+  });
+
   it('prefers the current native id over a stale legacy alias and usage identity', () => {
     expect(buildSessionRestartOptions({ ...dead, toolSessionId: 'current', claudeSessionId: 'old',
       usageSessionId: 'remote:scoped-usage-id' }).resumeToolSessionId).toBe('current');

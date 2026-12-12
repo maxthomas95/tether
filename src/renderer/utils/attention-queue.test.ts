@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectNextWaiting, type AttentionCandidate } from './attention-queue';
+import { needsAttention, selectNextWaiting, type AttentionCandidate } from './attention-queue';
 
 function mkSession(over: Partial<AttentionCandidate> & { id: string }): AttentionCandidate {
   return {
@@ -9,6 +9,18 @@ function mkSession(over: Partial<AttentionCandidate> & { id: string }): Attentio
 }
 
 describe('selectNextWaiting', () => {
+  it('skips parked sessions in counts and navigation, including priority permission prompts', () => {
+    const permission = mkSession({ id: 'permission', waitingReason: 'permission', parked: true });
+    const idle = mkSession({ id: 'idle', waitingReason: 'idle', parked: true });
+    const muted = { ...mkSession({ id: 'muted' }), notificationsMuted: true };
+    const sessions = [permission, idle, muted];
+    expect(sessions.filter(needsAttention)).toEqual([muted]);
+    expect(selectNextWaiting(sessions, new Map(), 'muted')).toBe('muted');
+    expect(selectNextWaiting([permission, idle], new Map(), null)).toBeNull();
+    permission.parked = false;
+    expect(selectNextWaiting(sessions, new Map(), null)).toBe('permission');
+  });
+
   it('returns null when there are no sessions', () => {
     expect(selectNextWaiting([], new Map(), null)).toBeNull();
   });

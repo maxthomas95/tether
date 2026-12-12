@@ -243,10 +243,11 @@ export function TerminalPane({
         onDragEnd={() => onDragStateChange(false)}
       >
         <span
-          className={`status-dot status-dot--${plainStatusDotClass(session?.state)}`}
+          className={`status-dot status-dot--${plainStatusDotClass(session?.state, session?.parked)}`}
           title={endedState ? ENDED_STATUS[endedState].text : undefined}
         />
         {session && <CliToolBadge session={session} />}
+        {session?.parked && <span className="parked-label" title="Use the Session menu to unpark">Parked</span>}
         <span className="terminal-pane-header-label" title={session ? `${headerLabel}\n${environmentLabel}\n${session.workingDir}` : headerLabel}>
           <span className="terminal-pane-title">{headerLabel}</span>
           {headerPath && <span className="terminal-pane-path">{headerPath}</span>}
@@ -264,7 +265,7 @@ export function TerminalPane({
             <Icon name="search" />
           </button>
         )}
-        {enablePaneSplitting && sessionId && !isDead && (
+        {enablePaneSplitting && sessionId && !isDead && !session?.parked && (
           <button
             type="button"
             className={`terminal-pane-header-btn terminal-pane-header-btn--broadcast ${isBroadcastTarget ? 'terminal-pane-header-btn--active' : ''}`}

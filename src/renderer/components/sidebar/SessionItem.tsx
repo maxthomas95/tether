@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import type { SessionInfo, SessionState } from '../../../shared/types';
+import type { SessionInfo } from '../../../shared/types';
 import { CliToolBadge } from '../CliToolBadge';
 import { PaneLocationBadge } from './PaneLocationBadge';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import { abbreviatePath } from '../../utils/paths';
-import { ENDED_STATUS } from '../../utils/session-status';
+import { ENDED_STATUS, isEndedState } from '../../utils/session-status';
 import { Icon } from '../Icon';
 import type { PaneLocation } from '../../lib/layout-tree';
 
@@ -33,6 +33,7 @@ interface SessionItemProps {
   showResumeBadge?: boolean;
   /** When provided, render the "Mute notifications" / "Unmute notifications" context-menu toggle. */
   onToggleNotificationsMuted?: (muted: boolean) => void;
+  onToggleParked?: (parked: boolean) => void;
   nested?: boolean;
   onDragStart?: (sessionId: string) => void;
   onDragEnd?: () => void;
@@ -66,7 +67,12 @@ const PREVIEW_HOVER_DELAY_MS = 350;
  */
 let activeReorderSource: { id: string; environmentId: string | null; workingDir: string } | null = null;
 
-export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove, onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden, onFocusPane, getPreviewLines }: SessionItemProps) {
+export function SessionItem({
+  session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove,
+  onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted,
+  onToggleParked, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden,
+  onFocusPane, getPreviewLines,
+}: Readonly<SessionItemProps>) {
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(session.label);
@@ -77,7 +83,13 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
   const rowRef = useRef<HTMLDivElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isAlive = session.state !== 'stopped' && session.state !== 'dead';
+  const isAlive = !isEndedState(session.state);
+  const rowStatus = getRowStatus(session, isVisibleInLayout, bangSuppressed);
+  const toggleParked = () => {
+    setShowMenu(false);
+    rowRef.current?.focus();
+    onToggleParked?.(!session.parked);
+  };
 
   useEffect(() => {
     if (editing && inputRef.current) {
@@ -176,9 +188,9 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
   const itemClasses = [
     'session-item',
     isActive ? 'session-item--active' : '',
+    session.parked ? 'session-item--parked' : '',
     nested ? 'session-item--nested' : '',
-    reorderDropPosition === 'above' ? 'session-item--drop-above' : '',
-    reorderDropPosition === 'below' ? 'session-item--drop-below' : '',
+    reorderDropPosition ? `session-item--drop-${reorderDropPosition}` : '',
   ].filter(Boolean).join(' ');
 
   return (
@@ -254,10 +266,10 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
       }}
     >
       <span
-        className={`status-dot status-dot--${getStatusClass(session.state, session.waitingReason, isVisibleInLayout, bangSuppressed)}`}
+        className={`status-dot status-dot--${rowStatus.dotClass}`}
         role="status"
-        aria-label={getStatusLabel(session.state, session.waitingReason, isVisibleInLayout, bangSuppressed)}
-        title={getStatusTooltip(session.state, session.waitingReason, isVisibleInLayout, bangSuppressed)}
+        aria-label={rowStatus.label}
+        title={rowStatus.title}
       />
       <div className="session-info">
         {editing ? (
@@ -309,7 +321,7 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
             </span>
             <span className="session-path">
               <CliToolBadge session={session} />
-              <span className="session-path-text">{nested ? getStateText(session) : abbreviatePath(session.workingDir)}</span>
+              <span className="session-path-text">{nested || session.parked ? rowStatus.text : abbreviatePath(session.workingDir)}</span>
               {paneLocation && onFocusPane && (
                 <PaneLocationBadge
                   location={paneLocation}
@@ -380,7 +392,14 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
               Check / update CLI…
             </div>
           )}
-          {onToggleNotificationsMuted && (
+          {onToggleParked && (
+            <div className="context-menu-item" role="menuitem" tabIndex={0}
+              onClick={toggleParked} onKeyDown={onKeyActivate(toggleParked)}
+              title={session.parked ? 'Restore normal status and alert settings' : 'Keep this terminal open and silence alerts until you unpark it'}>
+              {session.parked ? 'Unpark session' : 'Park session'}
+            </div>
+          )}
+          {onToggleNotificationsMuted && !session.parked && (
             <div
               className="context-menu-item"
               role="menuitem"
@@ -430,101 +449,49 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
   );
 }
 
-function getStateText({ state, waitingReason, statusSource }: SessionInfo): string {
-  if ((state === 'waiting' || state === 'idle') && waitingReason === 'permission') return 'Needs permission';
-  switch (state) {
-    case 'waiting': return statusSource === 'estimated' ? 'Possibly waiting' : 'Waiting for you';
-    case 'dead':
-    case 'stopped': return ENDED_STATUS[state].text;
-    case 'starting': return 'Starting';
-    case 'running': return 'Running';
-    default: return 'Idle';
-  }
+interface RowStatus {
+  dotClass: string;
+  label: string;
+  text: string;
+  title?: string;
 }
 
-function getStatusClass(
-  state: SessionState,
-  waitingReason: 'idle' | 'permission' | undefined,
-  isVisibleInLayout: boolean | undefined,
-  bangSuppressed: boolean | undefined,
-): string {
-  switch (state) {
-    case 'running':
-    case 'starting':
-      return 'running';
-    case 'waiting':
-      // Bang priority:
-      //   1. permission_prompt → always bang (Claude is genuinely blocked,
-      //      the user MUST respond — see-once-then-quiet doesn't apply)
-      //   2. invisible AND user hasn't acked this waiting cycle → bang
-      //   3. visible OR user already acked → plain amber
-      if (waitingReason === 'permission') return 'waiting-permission';
-      if (isVisibleInLayout === false && !bangSuppressed) return 'waiting-permission';
-      return 'waiting';
-    case 'idle':
-      // Idle is the byte-level "30s of further silence" reclassification of
-      // a waiting session. If the user never acked the original wait, keep
-      // the bang going — fading to grey would silently hide the unread
-      // alert and the user would never know to come back. Once acked, the
-      // dot proceeds to its normal grey appearance like any quiet session.
-      if (isVisibleInLayout === false && !bangSuppressed) return 'waiting-permission';
-      return 'idle';
-    case 'stopped':
-    case 'dead':
-      // A clean stop is dim gray; only a failure is red.
-      return ENDED_STATUS[state].dotClass;
-    default:
-      return 'idle';
+/** Keep the visible state, its icon and screen reader announcement in sync. */
+function getRowStatus(
+  { state, parked, waitingReason, statusSource }: SessionInfo,
+  isVisibleInLayout?: boolean,
+  bangSuppressed?: boolean,
+): RowStatus {
+  if (isEndedState(state)) {
+    const ended = ENDED_STATUS[state];
+    return parked ? { ...ended, text: `Parked · ${ended.text}` } : ended;
   }
-}
+  if (parked) {
+    return {
+      dotClass: 'parked', text: 'Parked', label: 'Status: parked',
+      title: 'This terminal stays live with alerts off. Use the session menu to unpark.',
+    };
+  }
+  if (state === 'running' || state === 'starting') {
+    return { dotClass: 'running', text: state === 'starting' ? 'Starting' : 'Running', label: 'Status: running' };
+  }
+  if (waitingReason === 'permission') {
+    return {
+      dotClass: 'waiting-permission', text: 'Needs permission', label: 'Status: waiting on a permission prompt',
+      title: 'Waiting on a permission prompt — switch in to respond',
+    };
+  }
 
-function getStatusTooltip(
-  state: SessionState,
-  waitingReason: 'idle' | 'permission' | undefined,
-  isVisibleInLayout: boolean | undefined,
-  bangSuppressed: boolean | undefined,
-): string | undefined {
-  if (state !== 'waiting' && state !== 'idle') return undefined;
-  if (waitingReason === 'permission') return 'Waiting on a permission prompt — switch in to respond';
-  if (isVisibleInLayout === false && !bangSuppressed) return 'This session is waiting and not currently visible';
-  return undefined;
-}
-
-/**
- * Always-present screen-reader label for the status dot. Unlike the tooltip
- * (which only surfaces extra context for waiting/idle), every visual state
- * gets a spoken label. The bang/waiting-permission affordance — which renders
- * as a "!" pseudo-element — is announced explicitly as waiting on a permission
- * prompt so non-sighted users get the same call-out as the visual bang.
- */
-function getStatusLabel(
-  state: SessionState,
-  waitingReason: 'idle' | 'permission' | undefined,
-  isVisibleInLayout: boolean | undefined,
-  bangSuppressed: boolean | undefined,
-): string {
-  // Mirror getStatusClass: a permission prompt, or an un-acked invisible wait,
-  // shows the bang affordance.
-  const showsBang =
-    (state === 'waiting' || state === 'idle') &&
-    (waitingReason === 'permission' || (isVisibleInLayout === false && !bangSuppressed));
-  if (showsBang) {
-    return waitingReason === 'permission'
-      ? 'Status: waiting on a permission prompt'
-      : 'Status: waiting (not currently visible)';
+  // An unseen wait keeps its bang even if the detector later reclassifies it as idle.
+  const waitingText = statusSource === 'estimated' ? 'Possibly waiting' : 'Waiting for you';
+  const text = state === 'idle' ? 'Idle' : waitingText;
+  if (isVisibleInLayout === false && !bangSuppressed) {
+    return {
+      dotClass: 'waiting-permission', text, label: 'Status: waiting (not currently visible)',
+      title: 'This session is waiting and not currently visible',
+    };
   }
-  switch (state) {
-    case 'running':
-    case 'starting':
-      return 'Status: running';
-    case 'waiting':
-      return 'Status: waiting for your input';
-    case 'idle':
-      return 'Status: idle';
-    case 'stopped':
-    case 'dead':
-      return ENDED_STATUS[state].label;
-    default:
-      return 'Status: idle';
-  }
+  return state === 'idle'
+    ? { dotClass: 'idle', text, label: 'Status: idle' }
+    : { dotClass: 'waiting', text, label: 'Status: waiting for your input' };
 }

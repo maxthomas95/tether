@@ -49,6 +49,7 @@ export function SessionSearchDialog({ isOpen, sessions, environments, onClose, o
       workingDir: s.workingDir,
       environmentName: (s.environmentId ? envNameById.get(s.environmentId) : undefined) ?? 'Local',
       cliToolId: s.cliTool ?? 'claude',
+      parked: s.parked,
     })),
     [sessions, envNameById],
   );
@@ -140,7 +141,9 @@ export function SessionSearchDialog({ isOpen, sessions, environments, onClose, o
             className="session-search-input"
             type="text"
             value={query}
-            placeholder="Search sessions by label, directory, environment, or CLI…"
+            placeholder={sessions.some(s => s.parked)
+              ? 'Search sessions or type is:parked to find parked chats…'
+              : 'Search sessions by label, directory, environment, or CLI…'}
             aria-label="Search sessions"
             aria-controls="session-search-list"
             aria-activedescendant={activeOptionId}
@@ -177,8 +180,9 @@ export function SessionSearchDialog({ isOpen, sessions, environments, onClose, o
                   onKeyDown={onKeyActivate(() => activate(s.id))}
                   onMouseMove={() => setSelectedIndex(index)}
                 >
-                  <span className={`status-dot status-dot--${plainStatusDotClass(s.state)}`} aria-hidden="true" />
+                  <span className={`status-dot status-dot--${plainStatusDotClass(s.state, s.parked)}`} aria-hidden="true" />
                   <span className="session-search-label">{s.label}</span>
+                  {s.parked && <span className="parked-label">Parked</span>}
                   <CliToolBadge session={s} />
                   <span className="session-search-dir">{abbreviatePath(s.workingDir)}</span>
                 </li>

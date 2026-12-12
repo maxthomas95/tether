@@ -9,6 +9,7 @@ const sessionManagerMock = vi.hoisted(() => ({
   listSessions: vi.fn().mockReturnValue([]),
   stopSession: vi.fn(),
   renameSession: vi.fn(),
+  setParked: vi.fn(),
   removeSession: vi.fn(),
   writeToSession: vi.fn(),
   resizeSession: vi.fn(),
@@ -204,6 +205,22 @@ describe('session-handlers', () => {
     expect(sessionManagerMock.renameSession).toHaveBeenCalledWith('s1', 'New Name');
   });
 
+  it('accepts explicit park and unpark requests and rejects malformed arguments', async () => {
+    await harness.invoke(IPC.SESSION_SET_PARKED, 's1', true);
+    await harness.invoke(IPC.SESSION_SET_PARKED, 's1', false);
+    await expect(harness.invoke(IPC.SESSION_SET_PARKED, 's1', 'false')).rejects.toThrow(TypeError);
+    await expect(harness.invoke(IPC.SESSION_SET_PARKED, 42, true)).rejects.toThrow(TypeError);
+    expect(sessionManagerMock.setParked.mock.calls).toEqual([['s1', true], ['s1', false]]);
+  });
+
+  it('marks exits from parked sessions even if creation has not yet reached the renderer', async () => {
+    sessionManagerMock.createSession.mockResolvedValue(fakeSession());
+    await harness.invoke(IPC.SESSION_CREATE, { workingDir: '/repo', parked: true });
+    sessionManagerMock.getSession.mockReturnValue(fakeSession({ parked: true }));
+    lastCallbacks().onExit('s1', { exitCode: 1 });
+    expect(harness.send).toHaveBeenCalledWith(IPC.SESSION_EXITED, 's1', { exitCode: 1, parked: true });
+  });
+
   it('SESSION_INPUT / SESSION_RESIZE forward via emit', () => {
     harness.emit(IPC.SESSION_INPUT, 's1', 'hello');
     expect(sessionManagerMock.writeToSession).toHaveBeenCalledWith('s1', 'hello');
@@ -213,6 +230,15 @@ describe('session-handlers', () => {
   });
 
   describe('workspace save/load', () => {
+    it('round-trips only a true parked flag and drops it on unpark', async () => {
+      const row = { workingDir: '/repo', label: 'Read later' };
+      const parked = { ...row, parked: true };
+      await harness.invoke(IPC.WORKSPACE_SAVE, [parked, { ...row, parked: 'false' }], 1);
+      expect(await harness.invoke(IPC.WORKSPACE_LOAD)).toEqual({ sessions: [parked, row], activeIndex: 1 });
+      await harness.invoke(IPC.WORKSPACE_SAVE, [{ ...row, parked: false }, row], 1);
+      expect(JSON.stringify(dbState.savedWorkspace)).not.toContain('parked');
+    });
+
     it('WORKSPACE_SAVE persists into db.savedWorkspace', async () => {
       const sessions = [{ workingDir: '/r', label: 'a', launchSnapshotId: 'snap-1', restorePending: true, env: { SECRET: 'nope' } }];
       await harness.invoke(IPC.WORKSPACE_SAVE, sessions, 0);

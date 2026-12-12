@@ -34,7 +34,7 @@ function prefs(overrides: Partial<NotificationPrefs['webhook']> = {}): Notificat
   };
 }
 
-function session(overrides: Partial<Pick<Session, 'id' | 'label' | 'workingDir' | 'state' | 'cliTool' | 'environmentId' | 'waitingReason' | 'notificationsMuted'>> = {}) {
+function session(overrides: Partial<Parameters<OutboundWebhookService['fire']>[1]> = {}) {
   return {
     id: 'sess-1',
     label: 'Feature work',
@@ -44,6 +44,7 @@ function session(overrides: Partial<Pick<Session, 'id' | 'label' | 'workingDir' 
     environmentId: 'env-1',
     waitingReason: 'permission' as const,
     notificationsMuted: false,
+    parked: false,
     ...overrides,
   };
 }
@@ -157,6 +158,18 @@ describe('OutboundWebhookService', () => {
     await expect(service.fire('waiting', session({ notificationsMuted: true }))).resolves.toBe(false);
 
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('skips parked waits, idle, bells and failures without silencing another session', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => ({ ok: true } as Response));
+    const service = new OutboundWebhookService({
+      getPrefs: () => prefs({ onWaiting: true, onIdle: true, onBell: true, onDead: true }), fetchImpl,
+    });
+    for (const event of ['waiting', 'idle', 'bell', 'dead'] as const) {
+      await expect(service.fire(event, session({ parked: true }))).resolves.toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(service.fire('waiting', session({ id: 'other' }))).resolves.toBe(true);
   });
 
   it('no-ops for blank, invalid, and unsupported URLs', async () => {

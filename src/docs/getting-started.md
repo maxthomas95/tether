@@ -67,7 +67,9 @@ Each session row shows:
 - A **🔕 badge** when notifications are muted for that session
 - A **↻ badge** for verified local history, **↻?** for an unverified remote request or **Fresh** for a local fallback (optional — see [Settings](settings.md#session-restore))
 
-Press **F2** on a session or group header to rename it. Managed worktrees show the source project name and a worktree marker. Hover the group header for its checkout path. Drag sessions to reorder them inside a group, and drag repo-group or environment headers to reorder those. Right-click a group header for **bulk actions** (Stop all, Restart all, Clear all). Right-click a session for per-session actions (Stop, Duplicate, Remove, Mute/Unmute notifications). Collapse groups with the chevron. Resize the sidebar by dragging its edge, or focus that edge and press **Left** or **Right** (180 to 400 px; the width you choose is remembered) or hide it with **Ctrl+B**.
+Press **F2** on a session or group header to rename it. Managed worktrees show the source project name and a worktree marker. Hover the group header for its checkout path. Drag sessions to reorder them inside a group, and drag repo-group or environment headers to reorder those. Right-click a group header for **bulk actions** or a session to stop, duplicate, remove or mute it. Collapse groups with the chevron. Resize the sidebar by dragging its edge, or focus that edge and press **Left** or **Right** (180 to 400 px). Tether remembers the width you choose. Hide the sidebar with **Ctrl+B**.
+
+To keep a terminal open for later without reminders, right-click it and choose [**Park session**](sessions.md#parking-a-session). It stays in the same group with a **Parked** label. You can read it any time. Choose **Unpark session** to bring back reminders.
 
 Along the bottom of the sidebar, from top to bottom:
 

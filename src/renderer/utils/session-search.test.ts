@@ -125,6 +125,16 @@ describe('searchSessions', () => {
     expect(hits.map(h => h.session.id)).toEqual(['1', '2', '3']);
   });
 
+  it('finds parked rows by themselves or with a fuzzy match and still includes them in normal searches', () => {
+    const rows = sessions.map(s => ({ ...s, parked: s.id !== '2' }));
+    const ids = (query: string) => searchSessions(query, rows).map(hit => hit.session.id);
+    expect(ids('  IS:PARKED ')).toEqual(['1', '3']);
+    expect(ids('is:parked  dc')).toEqual(['3']);
+    expect(ids('is:parked codex')).toEqual([]);
+    expect(ids('api')).toEqual(['1', '3']);
+    expect(ids('')).toEqual(['1', '2', '3']);
+  });
+
   it('filters to only matching sessions', () => {
     const hits = searchSessions('web', sessions);
     expect(hits.map(h => h.session.id)).toEqual(['2']);

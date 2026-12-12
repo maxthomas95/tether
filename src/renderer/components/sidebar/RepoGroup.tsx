@@ -6,6 +6,9 @@ import type { SessionInfo, EnvironmentType } from '../../../shared/types';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import type { PaneLocation } from '../../lib/layout-tree';
 import { useBranchStatus } from '../../hooks/useBranchStatus';
+import { isSessionActive } from '../../utils/session-status';
+
+type GroupAction = (environmentId: string, workingDir: string) => void;
 
 interface RepoGroupProps {
   repoPath: string;
@@ -40,6 +43,7 @@ interface RepoGroupProps {
   showResumeBadge?: boolean;
   /** When provided, surfaces the "Mute notifications" toggle on each session row. */
   onToggleNotificationsMuted?: (id: string, muted: boolean) => void;
+  onToggleParked?: (id: string, parked: boolean) => void;
   onDragStart?: (sessionId: string) => void;
   onDragEnd?: () => void;
   /**
@@ -47,9 +51,9 @@ interface RepoGroupProps {
    * with its env+dir context so the parent doesn't need to look them up.
    */
   onReorderSession?: (environmentId: string, workingDir: string, sourceSessionId: string, targetSessionId: string, position: 'above' | 'below') => void;
-  onStopAllInGroup?: (environmentId: string, workingDir: string) => void;
-  onRestartAllInGroup?: (environmentId: string, workingDir: string) => void;
-  onClearAllInGroup?: (environmentId: string, workingDir: string) => void;
+  onStopAllInGroup?: GroupAction;
+  onRestartAllInGroup?: GroupAction;
+  onClearAllInGroup?: GroupAction;
   /** Map of sessionId -> pane location for sessions currently mounted in the layout. */
   paneLocations?: Map<string, PaneLocation>;
   /** Map of paneId -> true when the pane is hidden by another maximized pane. */
@@ -101,6 +105,7 @@ export function RepoGroup({
   canResumePrevious,
   showResumeBadge,
   onToggleNotificationsMuted,
+  onToggleParked,
   onDragStart,
   onDragEnd,
   onReorderSession,
@@ -117,7 +122,7 @@ export function RepoGroup({
   onToggleChildAgents,
   onOpenChildAgent,
   viewedChildAgent,
-}: RepoGroupProps) {
+}: Readonly<RepoGroupProps>) {
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -145,9 +150,26 @@ export function RepoGroup({
     return () => document.removeEventListener('mousedown', handler);
   }, [showMenu]);
 
-  const runningCount = sessions.filter(
-    s => s.state === 'running' || s.state === 'waiting',
-  ).length;
+  const runningCount = sessions.filter(isSessionActive).length;
+  const hasTargets = sessions.some(session => !session.parked);
+  const scope = sessions.some(session => session.parked) ? 'unparked' : 'all';
+  const renderBulkAction = (name: 'Stop' | 'Restart' | 'Clear', action?: GroupAction) => {
+    if (!action) return null;
+    const disabled = name === 'Stop' ? runningCount === 0 : !hasTargets;
+    const activate = () => {
+      if (disabled) return;
+      setShowMenu(false);
+      action(environmentId, repoPath);
+    };
+    const classes = ['context-menu-item', name === 'Clear' && 'context-menu-item--danger', disabled && 'context-menu-item--disabled'];
+    return (
+      <div className={classes.filter(Boolean).join(' ')} role="menuitem"
+        tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined}
+        onClick={activate} onKeyDown={onKeyActivate(activate)}>
+        {name} {scope}{name === 'Stop' && runningCount > 0 && ` (${runningCount})`}
+      </div>
+    );
+  };
 
   const sourceRepo = environmentType === 'local' ? sessions.find(s => s.worktreeOf)?.worktreeOf : undefined;
   const projectPath = sourceRepo || repoPath;
@@ -209,8 +231,7 @@ export function RepoGroup({
   const headerClasses = [
     'repo-group-header',
     pinned ? 'repo-group-header--pinned' : '',
-    dropPosition === 'above' ? 'repo-group-header--drop-above' : '',
-    dropPosition === 'below' ? 'repo-group-header--drop-below' : '',
+    dropPosition ? `repo-group-header--drop-${dropPosition}` : '',
   ].filter(Boolean).join(' ');
 
   return (
@@ -321,66 +342,9 @@ export function RepoGroup({
             {(onStopAllInGroup || onRestartAllInGroup || onClearAllInGroup) && (
               <div className="context-menu-separator" role="separator" />
             )}
-            {onStopAllInGroup && (
-              <div
-                className={`context-menu-item ${runningCount === 0 ? 'context-menu-item--disabled' : ''}`}
-                role="menuitem"
-                tabIndex={runningCount === 0 ? -1 : 0}
-                aria-disabled={runningCount === 0 || undefined}
-                onClick={() => {
-                  if (runningCount === 0) return;
-                  setShowMenu(false);
-                  onStopAllInGroup(environmentId, repoPath);
-                }}
-                onKeyDown={onKeyActivate(() => {
-                  if (runningCount === 0) return;
-                  setShowMenu(false);
-                  onStopAllInGroup(environmentId, repoPath);
-                })}
-              >
-                Stop all{runningCount > 0 ? ` (${runningCount})` : ''}
-              </div>
-            )}
-            {onRestartAllInGroup && (
-              <div
-                className={`context-menu-item ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
-                role="menuitem"
-                tabIndex={sessions.length === 0 ? -1 : 0}
-                aria-disabled={sessions.length === 0 || undefined}
-                onClick={() => {
-                  if (sessions.length === 0) return;
-                  setShowMenu(false);
-                  onRestartAllInGroup(environmentId, repoPath);
-                }}
-                onKeyDown={onKeyActivate(() => {
-                  if (sessions.length === 0) return;
-                  setShowMenu(false);
-                  onRestartAllInGroup(environmentId, repoPath);
-                })}
-              >
-                Restart all
-              </div>
-            )}
-            {onClearAllInGroup && (
-              <div
-                className={`context-menu-item context-menu-item--danger ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
-                role="menuitem"
-                tabIndex={sessions.length === 0 ? -1 : 0}
-                aria-disabled={sessions.length === 0 || undefined}
-                onClick={() => {
-                  if (sessions.length === 0) return;
-                  setShowMenu(false);
-                  onClearAllInGroup(environmentId, repoPath);
-                }}
-                onKeyDown={onKeyActivate(() => {
-                  if (sessions.length === 0) return;
-                  setShowMenu(false);
-                  onClearAllInGroup(environmentId, repoPath);
-                })}
-              >
-                Clear all
-              </div>
-            )}
+            {renderBulkAction('Stop', onStopAllInGroup)}
+            {renderBulkAction('Restart', onRestartAllInGroup)}
+            {renderBulkAction('Clear', onClearAllInGroup)}
           </div>
         )}
       </div>
@@ -403,6 +367,7 @@ export function RepoGroup({
               onCliMaintenance={onCliMaintenance ? () => onCliMaintenance(session.id) : undefined}
               showResumeBadge={showResumeBadge}
               onToggleNotificationsMuted={onToggleNotificationsMuted ? (muted) => onToggleNotificationsMuted(session.id, muted) : undefined}
+              onToggleParked={onToggleParked ? parked => onToggleParked(session.id, parked) : undefined}
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
               onReorderDrop={
