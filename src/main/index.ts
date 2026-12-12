@@ -23,6 +23,13 @@ import { IPC } from '../shared/constants';
 import { createLogger, closeLogger } from './logger';
 import { countSessionsInFlight, shouldConfirmQuit } from './quit-guard';
 import { pruneLaunchSnapshots } from './session/launch-snapshots';
+import {
+  REPAIR_DISPLAY_SWITCH,
+  isRepairDisplayRequest,
+  isRepairDisplayShortcut,
+  registerRepairDisplayTask,
+  repairDisplay,
+} from './display/display-repair';
 
 // Install global error handlers before anything else so that errors thrown
 // during startup (vault resolution, SSH init, etc.) are captured and logged
@@ -276,8 +283,11 @@ const createWindow = () => {
 
   // Block browser-style refresh shortcuts (Ctrl+R, Ctrl+Shift+R, F5).
   // Tether isn't a website — an accidental refresh disconnects the renderer
-  // from live PTY sessions.
+  // from live PTY sessions. Ctrl+Shift+F5 repairs the display instead: it is
+  // handled here, ahead of the renderer, because it is needed exactly when
+  // the window has stopped repainting.
   mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (isRepairDisplayShortcut(input)) repairDisplay('shortcut');
     const ctrl = input.control || input.meta;
     if (ctrl && input.key.toLowerCase() === 'r') {
       event.preventDefault();
@@ -294,6 +304,14 @@ const createWindow = () => {
     clearRevealFallbackTimer();
     revealMainWindow('ready-to-show');
   });
+
+  // Renderer deaths and hangs go to the log, so a frozen or blank window can
+  // be diagnosed from Tether's own log.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    log.error('Main window renderer process gone', { reason: details.reason, exitCode: details.exitCode });
+  });
+  mainWindow.on('unresponsive', () => log.warn('Main window renderer stopped responding'));
+  mainWindow.on('responsive', () => log.info('Main window renderer is responding again'));
 
   registerIpcHandlers(mainWindow, getDocsWindow);
 
@@ -353,12 +371,23 @@ if (!app.isPackaged) {
   app.setName(app.getName() + '-dev');
 }
 
-const gotTheLock = app.requestSingleInstanceLock();
+// A second instance started from the Repair display Jump List task passes the
+// request on through the lock, then exits.
+const gotTheLock = app.requestSingleInstanceLock({ repairDisplay: process.argv.includes(REPAIR_DISPLAY_SWITCH) });
 
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  // Child process deaths (GPU, utility, ...) go to the log, including the GPU
+  // process a display repair ends on purpose.
+  app.on('child-process-gone', (_event, details) => {
+    log.warn('Child process gone', {
+      type: details.type, reason: details.reason, exitCode: details.exitCode, name: details.name,
+    });
+  });
+
+  app.on('second-instance', (_event, argv, _workingDirectory, additionalData) => {
+    if (isRepairDisplayRequest(argv, additionalData)) repairDisplay('jump-list');
     if (mainWindow) {
       if (!mainWindow.isVisible()) mainWindow.show();
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -380,6 +409,8 @@ if (!gotTheLock) {
     startHookService().catch((err) => {
       log.warn('startHookService threw', { error: err instanceof Error ? err.message : String(err) });
     });
+    // Dev runs start Electron itself, which this task could not relaunch.
+    if (process.platform === 'win32' && app.isPackaged) registerRepairDisplayTask(app, process.execPath);
     createWindow();
   });
 

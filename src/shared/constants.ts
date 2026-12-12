@@ -155,6 +155,7 @@ export const IPC = {
   DIAGNOSTICS_EXPORT: 'diagnostics:export',
   DIAGNOSTICS_OPEN_USER_DATA_FOLDER: 'diagnostics:open-user-data-folder',
   DIAGNOSTICS_OPEN_LOGS_FOLDER: 'diagnostics:open-logs-folder',
+  DISPLAY_REPAIR: 'display:repair',
 
   // Main -> Renderer
   USAGE_UPDATED: 'usage:updated',

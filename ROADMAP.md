@@ -43,5 +43,6 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 - **Coder remote status-hook installation:** currently deferred; Coder terminal status and child activity fall back to cadence/transcript estimates.
 - **Persistence changes:** consider a usage/transcript index through built-in `node:sqlite` only if history scale or query performance warrants it. App configuration remains atomic JSON.
 - **Pinned sessions:** a possible follow-up for keeping selected sessions at the top of their group.
+- **Sessions that outlive the window:** host PTYs in a separate long-lived process, so a renderer crash or reload no longer ends every session. Today the main process owns the PTYs, and **Repair display** (restarting only the GPU process) is the only way to recover a frozen window without losing them.
 
 Historical plans live under [docs/archive](docs/archive/). They are frozen specifications, not a current feature contract. Completed release history belongs in [CHANGELOG.md](CHANGELOG.md).

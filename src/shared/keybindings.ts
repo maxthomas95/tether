@@ -170,6 +170,12 @@ export const ACTION_GROUPS: Record<KeybindingAction, ActionGroup> = {
 
 export const ACTION_GROUP_ORDER: ActionGroup[] = ['Session', 'Switch', 'Panes', 'View', 'Window', 'Help'];
 
+/**
+ * Repairs the display (restarts the GPU process). Handled by the main process
+ * before the renderer sees the key, so it is fixed rather than remappable.
+ */
+export const REPAIR_DISPLAY_CHORD: Chord = 'ctrl+shift+f5';
+
 export const RESERVED_CHORDS: Record<Chord, string> = {
   'ctrl+c': 'Terminal interrupt (SIGINT)',
   'ctrl+d': 'Terminal EOF / exit',
@@ -184,6 +190,7 @@ export const RESERVED_CHORDS: Record<Chord, string> = {
   'ctrl+t': 'Terminal new tab in many shells',
   'ctrl+shift+r': 'Browser/Electron: hard reload',
   'ctrl+shift+i': 'Electron DevTools',
+  [REPAIR_DISPLAY_CHORD]: 'Tether: repair display',
   'alt+f4': 'OS: close window',
   'f11': 'OS: toggle fullscreen',
 };

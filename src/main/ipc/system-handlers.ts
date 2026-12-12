@@ -5,6 +5,7 @@ import { IPC } from '../../shared/constants';
 import { CLI_TOOL_REGISTRY } from '../../shared/cli-tools';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
+import { repairDisplay } from '../display/display-repair';
 
 const log = createLogger('ipc:system');
 const COMMAND_LOOKUP_TIMEOUT_MS = 3_000;
@@ -110,6 +111,8 @@ export function registerSystemHandlers(ctx: HandlerContext): void {
     }
     return { ok: true, path: target };
   });
+
+  ipc.handle(IPC.DISPLAY_REPAIR, async () => repairDisplay('menu'));
 
   ipc.handle(IPC.DIAGNOSTICS_OPEN_LOGS_FOLDER, async () => {
     const target = app.getPath('logs');
