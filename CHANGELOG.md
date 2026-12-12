@@ -1,5 +1,35 @@
 # Changelog — Tether
 
+## [0.8.0-beta.1] — 2026-12-12
+
+This Windows beta starts the final round of daily use before 1.0. It includes the changes since [0.7.2-beta.2](https://github.com/maxthomas95/tether/releases/tag/v0.7.2-beta.2).
+
+### Keyboard and sidebar
+
+- **Stop Session moves to Ctrl+Shift+W.** Ctrl+W reaches the terminal again, where many CLIs use it to delete a word. Existing custom Stop bindings are preserved. Ctrl+1 through Ctrl+9 skip collapsed groups and environments (#370).
+- **Rename a repo group** with F2 or its right-click menu. Names are saved per environment and checkout. Clear a name to reset it. You can also double-click a session label to rename that session (#379).
+- Managed worktrees use the source project name by default and show a worktree marker. Hover the header for the checkout path. The sidebar has clearer separators and leaves more room for names at narrow widths (#379).
+
+### Sessions and recovery
+
+- **Broadcast follows the sessions you chose.** Replacing a pane drops the old target without adding its replacement. A count shows how many sessions receive input, and adding another environment requires confirmation (#373, #379).
+- Stopped sessions stay stopped on relaunch. Tether remembers split positions, orientation and focus, and matches conversations more carefully after a reload. Failed workspace saves offer **Retry** (#379).
+- Tether cancels stale waiting estimates when output resumes, including after interrupting Claude Code. **Session details** shows whether status comes from a hook or an estimate. Remote resume requests are marked as unverified (#379).
+- Quitting waits briefly for local and Coder terminals to exit, addressing an intermittent shutdown crash. Settings save together, usage writes are batched, and startup removes unreferenced launch snapshots (#369, #371, #372).
+
+### Usage and release checks
+
+- Cost displays and exports identify approximate pricing when an exact model price is unavailable. CSV and JSON exports include `pricing_basis` (#375).
+- This release uses the verified Windows CI build and includes checksums. Packaging tests, test type checks, coverage and dependency checks have been updated (#368, #374, #376, #377, #378, #379).
+
+### Installing the beta
+
+Choose the installer or portable ZIP. Windows builds are unsigned and Windows may show a warning. Compare the SHA-256 of your download with the matching entry in `SHA256SUMS`. Update notifications link to the download for manual installation. Stable users stay on 0.7.0.
+
+For testing, pay particular attention to restoring split workspaces, waiting cues after interrupting a CLI, and replacing a broadcast target while switching between local, SSH and Coder sessions.
+
+---
+
 ## [0.7.2-beta.2] — 2026-12-10
 
 Beta release for testing the changes since `0.7.1-beta.1`, available on the Beta update channel. This build removes two unused integrations, Helm and J.O.B.S.
