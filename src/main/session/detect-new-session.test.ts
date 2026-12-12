@@ -77,4 +77,53 @@ describe('session transcript detection', () => {
     await expect(handle.promise).resolves.toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('polls at the idle cadence after idleAfterMs and never times out with an infinite timeout', async () => {
+    vi.useFakeTimers();
+    const list = vi.fn(() => [] as TranscriptInfo[]);
+    const handle = detectNewSession({
+      ...options, list, preexistingIds: [], pollIntervalMs: 100, idlePollIntervalMs: 1_000, idleAfterMs: 1_000, timeoutMs: Infinity,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(list).toHaveBeenCalledTimes(11);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(list).toHaveBeenCalledTimes(21);
+    handle.cancel();
+    await expect(handle.promise).resolves.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('takes one more look on a final check, then gives up', async () => {
+    vi.useFakeTimers();
+    const list = vi.fn(() => [] as TranscriptInfo[]);
+    const handle = detectNewSession({ ...options, list, preexistingIds: [], timeoutMs: Infinity });
+    await vi.advanceTimersByTimeAsync(10);
+    handle.finalCheck();
+    handle.finalCheck();
+    await expect(handle.promise).resolves.toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('claims a transcript that the final look finds', async () => {
+    vi.useFakeTimers();
+    const list = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([transcript('written-before-exit')]);
+    const handle = detectNewSession({ ...options, list, preexistingIds: [], timeoutMs: Infinity });
+    await vi.advanceTimersByTimeAsync(10);
+    handle.finalCheck();
+    await expect(handle.promise).resolves.toBe('written-before-exit');
+  });
+
+  it('reads again after a read that was in flight when the final check came', async () => {
+    let complete!: (items: TranscriptInfo[]) => void;
+    const list = vi.fn()
+      .mockReturnValueOnce(new Promise<TranscriptInfo[]>(resolve => { complete = resolve; }))
+      .mockResolvedValueOnce([transcript('fresh')]);
+    const handle = detectNewSession({ ...options, list, preexistingIds: [], timeoutMs: Infinity });
+    handle.finalCheck();
+    expect(list).toHaveBeenCalledOnce();
+    complete([]);
+    await expect(handle.promise).resolves.toBe('fresh');
+    expect(list).toHaveBeenCalledTimes(2);
+  });
 });

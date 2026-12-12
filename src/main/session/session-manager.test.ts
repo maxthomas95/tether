@@ -119,8 +119,9 @@ vi.mock('../codex/transcripts', () => ({
 }));
 
 vi.mock('../codex/session-watcher', () => ({
-  detectNewCodexSession: vi.fn(() => ({ cancel: vi.fn(), promise: new Promise<string | null>(() => undefined) })),
+  detectNewCodexSession: vi.fn(() => ({ cancel: vi.fn(), finalCheck: vi.fn(), promise: new Promise<string | null>(() => undefined) })),
   releaseCodexSessionClaim: vi.fn(),
+  claimCodexSessionId: vi.fn(() => true),
 }));
 
 vi.mock('../copilot/transcripts', () => ({
@@ -152,7 +153,7 @@ vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispos
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));
 
 import { SessionManager, findVaultRefInSession } from './session-manager';
-import { detectNewCodexSession } from '../codex/session-watcher';
+import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
 import { detectNewCopilotSession } from '../copilot/session-watcher';
 import { detectNewOpencodeSession } from '../opencode/session-watcher';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
@@ -189,6 +190,8 @@ describe('SessionManager', () => {
     vi.mocked(opencodeTranscriptExists).mockClear();
     vi.mocked(detectNewOpencodeSession).mockClear();
     vi.mocked(detectNewCodexSession).mockClear();
+    vi.mocked(claimCodexSessionId).mockClear();
+    vi.mocked(releaseCodexSessionClaim).mockClear();
     vi.mocked(detectNewCopilotSession).mockClear();
     vi.mocked(usageService.trackSession).mockClear();
     vi.mocked(usageService.untrackSession).mockClear();
@@ -378,7 +381,7 @@ describe('SessionManager', () => {
   ] as const)('keeps the %s PTY running after its metadata watcher rejects', async (cliTool, detect, cancelKey) => {
     let reject!: (error: Error) => void;
     const promise = new Promise<string | null>((_resolve, fail) => { reject = fail; });
-    vi.mocked(detect).mockReturnValueOnce({ cancel: vi.fn(), promise });
+    vi.mocked(detect).mockReturnValueOnce({ cancel: vi.fn(), finalCheck: vi.fn(), promise });
     const cb = callbacks();
     const session = await manager.createSession({ workingDir: 'C:/projects/tether', cliTool }, cb);
     reject(new Error('metadata unavailable'));
@@ -388,6 +391,95 @@ describe('SessionManager', () => {
     expect(manager.getSession(session.id)).toBe(session);
     expect(transportHarness.state.instances[0].dispose).not.toHaveBeenCalled();
     expect(cb.onData).not.toHaveBeenCalled();
+  });
+
+  describe('Codex session id capture', () => {
+    const THREAD = '01a267e6-ff81-7fd3-9321-e133cd8dee77';
+    const OTHER = '01a267f0-e76c-71c2-aeb9-23953bd5af6d';
+
+    function stubWatcher() {
+      let settle!: (id: string | null) => void;
+      const promise = new Promise<string | null>(resolve => { settle = resolve; });
+      const handle = { cancel: vi.fn(() => settle(null)), finalCheck: vi.fn(), promise };
+      vi.mocked(detectNewCodexSession).mockReturnValueOnce(handle);
+      return { handle, settle: (id: string | null) => settle(id) };
+    }
+
+    const createCodex = (cb = callbacks()) => manager.createSession({ workingDir: 'C:/projects/tether', cliTool: 'codex' }, cb);
+    const codexHook = (sessionId: string, type: string, payload: Record<string, unknown>) =>
+      manager.handleHookEvent({ tetherSessionId: sessionId, source: 'codex', type: type as 'session_start', payload });
+
+    it('ends the watcher with one last look when the CLI exits', async () => {
+      const watcher = stubWatcher();
+      await createCodex();
+      transportHarness.state.instances[0].onExit.mock.calls[0][0]({ exitCode: 0 });
+      expect(watcher.handle.finalCheck).toHaveBeenCalledOnce();
+    });
+
+    it('attaches the id the watcher finds and tracks its usage', async () => {
+      const watcher = stubWatcher();
+      const cb = callbacks();
+      const session = await createCodex(cb);
+      watcher.settle(THREAD);
+      await vi.waitFor(() => expect(session.toolSessionId).toBe(THREAD));
+      expect(usageService.trackSession).toHaveBeenCalledWith(THREAD, session.workingDir, 'codex', undefined);
+      expect(cb.onUpdate).toHaveBeenCalledWith(session.id, expect.objectContaining({ id: session.id }));
+      expect(session.codexDetectCancel).toBeNull();
+      expect(session.codexDetectFinalCheck).toBeNull();
+    });
+
+    it('takes the thread id from the pane\'s own hook while the watcher is still waiting', async () => {
+      const watcher = stubWatcher();
+      const session = await createCodex();
+      codexHook(session.id, 'session_start', { toolSessionId: THREAD });
+      expect(session.toolSessionId).toBe(THREAD);
+      expect(claimCodexSessionId).toHaveBeenCalledWith(THREAD);
+      expect(watcher.handle.cancel).toHaveBeenCalledOnce();
+      expect(usageService.trackSession).toHaveBeenCalledWith(THREAD, session.workingDir, 'codex', undefined);
+
+      // Later events for the same thread are accepted; another thread's are not adopted.
+      codexHook(session.id, 'turn_start', { toolSessionId: OTHER, turnId: 'turn-1' });
+      expect(session.toolSessionId).toBe(THREAD);
+    });
+
+    it.each([
+      ['a turn end, which a nested codex exec can send first', 'turn_complete', { toolSessionId: THREAD }],
+      ['a spawned agent thread', 'turn_start', { toolSessionId: THREAD, agentId: 'agent-1' }],
+      ['an id that is not a UUID', 'session_start', { toolSessionId: '--dangerously-bypass' }],
+    ])('does not take the id from %s', async (_label, type, payload) => {
+      stubWatcher();
+      const session = await createCodex();
+      codexHook(session.id, type, payload);
+      expect(session.toolSessionId).toBeNull();
+      expect(claimCodexSessionId).not.toHaveBeenCalled();
+    });
+
+    it('leaves the id alone when another pane already claimed it', async () => {
+      const watcher = stubWatcher();
+      vi.mocked(claimCodexSessionId).mockReturnValueOnce(false);
+      const session = await createCodex();
+      codexHook(session.id, 'session_start', { toolSessionId: THREAD });
+      expect(session.toolSessionId).toBeNull();
+      expect(watcher.handle.cancel).not.toHaveBeenCalled();
+    });
+
+    it('does not adopt from hooks once the watcher has ended', async () => {
+      const watcher = stubWatcher();
+      const session = await createCodex();
+      watcher.settle(null);
+      await vi.waitFor(() => expect(session.codexDetectCancel).toBeNull());
+      codexHook(session.id, 'session_start', { toolSessionId: THREAD });
+      expect(session.toolSessionId).toBeNull();
+    });
+
+    it('releases a watcher capture that lost the race to a hook', async () => {
+      const watcher = stubWatcher();
+      const session = await createCodex();
+      watcher.settle(OTHER);
+      codexHook(session.id, 'session_start', { toolSessionId: THREAD });
+      await vi.waitFor(() => expect(releaseCodexSessionClaim).toHaveBeenCalledWith(OTHER));
+      expect(session.toolSessionId).toBe(THREAD);
+    });
   });
 
   it('captures only selected Codex launch metadata after inherited flags are disabled', async () => {
@@ -403,7 +495,7 @@ describe('SessionManager', () => {
   });
 
   it('uses the resolved local launch environment for OpenCode identity and usage discovery', async () => {
-    vi.mocked(detectNewOpencodeSession).mockReturnValueOnce({ cancel: vi.fn(), promise: Promise.resolve('ses_native') });
+    vi.mocked(detectNewOpencodeSession).mockReturnValueOnce({ cancel: vi.fn(), finalCheck: vi.fn(), promise: Promise.resolve('ses_native') });
     const env = { OPENCODE_DB: 'custom.db' };
     const session = await manager.createSession({ workingDir: 'C:/projects/tether', cliTool: 'opencode', env }, callbacks());
     await Promise.resolve();

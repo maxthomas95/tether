@@ -1,12 +1,15 @@
 import { app } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import type { TranscriptInfo } from '../../shared/types';
 
 interface CodexSessionMeta {
   id: string;
   cwd: string;
   timestamp?: string;
+  /** False for `codex exec` runs, spawned agent threads and other non-TUI sources. */
+  interactive: boolean;
 }
 
 interface CodexHistoryEntry {
@@ -22,7 +25,7 @@ export function getCodexSessionsRoot(codexHome = getCodexHome()): string {
   return path.join(codexHome, 'sessions');
 }
 
-function normalizeCwd(cwd: string): string {
+export function normalizeCwd(cwd: string): string {
   const resolved = path.resolve(cwd);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
@@ -45,6 +48,9 @@ function parseSessionMetaLine(line: string): CodexSessionMeta | null {
         id?: string;
         cwd?: string;
         timestamp?: string;
+        source?: unknown;
+        originator?: unknown;
+        parent_thread_id?: unknown;
       };
     };
     if (entry.type !== 'session_meta') {
@@ -59,26 +65,60 @@ function parseSessionMetaLine(line: string): CodexSessionMeta | null {
       id,
       cwd,
       timestamp: entry.payload?.timestamp || entry.timestamp,
+      interactive: isInteractiveSession(entry.payload ?? {}),
     };
   } catch {
     return null;
   }
 }
 
+/**
+ * `session_meta.source` is a string for a session someone types into (Codex
+ * 0.177's TUI writes `"vscode"`, older ones `"cli"`), `"exec"` for `codex
+ * exec`, `"mcp"` for the MCP server, and an object such as `{ subagent: … }`
+ * for a thread an agent spawned. Rollouts written before the field existed
+ * have no source and were interactive.
+ */
+function isInteractiveSession(payload: { source?: unknown; originator?: unknown; parent_thread_id?: unknown }): boolean {
+  if (typeof payload.parent_thread_id === 'string' || payload.originator === 'codex_exec') return false;
+  const source = payload.source;
+  if (source === undefined) return true;
+  return typeof source === 'string' && source !== 'exec' && source !== 'mcp';
+}
+
+const SESSION_META_CHUNK_BYTES = 64 * 1024;
+/**
+ * `session_meta` carries Codex's base instructions, so its line is already
+ * 19-29 KB and grows between releases. Reading on past one chunk keeps every
+ * rollout visible once that line outgrows it.
+ */
+const SESSION_META_MAX_BYTES = 1024 * 1024;
+
 function readSessionMeta(filePath: string): CodexSessionMeta | null {
   let fd: number | null = null;
   try {
     fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(64 * 1024);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    const text = buf.slice(0, n).toString('utf-8');
-    for (const line of text.split('\n')) {
-      const meta = parseSessionMetaLine(line);
-      if (meta) {
-        return meta;
+    const buf = Buffer.alloc(SESSION_META_CHUNK_BYTES);
+    const decoder = new StringDecoder('utf8');
+    let carry = '';
+    let offset = 0;
+    while (offset < SESSION_META_MAX_BYTES) {
+      const n = fs.readSync(fd, buf, 0, buf.length, offset);
+      if (n === 0) break;
+      offset += n;
+      const lines = (carry + decoder.write(buf.subarray(0, n))).split('\n');
+      carry = lines.pop() ?? '';
+      for (const line of lines) {
+        const meta = parseSessionMetaLine(line);
+        if (meta) {
+          return meta;
+        }
       }
+      // `session_meta` leads the file, so once a whole line has been read
+      // there is no reason to read further.
+      if (lines.length > 0) break;
     }
-    return null;
+    return parseSessionMetaLine(carry + decoder.end());
   } catch {
     return null;
   } finally {
@@ -106,6 +146,87 @@ function walkJsonlFiles(root: string): string[] {
     }
   }
   return result;
+}
+
+/**
+ * Like {@link walkJsonlFiles}, but skips the `YYYY/MM/DD` folders dated before
+ * `cutoff` (`[year, month, day]`). Folders that are not numeric are walked in
+ * full, so a layout change costs speed, not results.
+ */
+function walkJsonlFilesSince(dir: string, cutoff: readonly number[], depth = 0): string[] {
+  if (depth >= cutoff.length) return walkJsonlFiles(dir);
+  const result: string[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return result;
+  }
+
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+      result.push(full);
+    } else if (entry.isDirectory()) {
+      const value = /^\d+$/.test(entry.name) ? Number(entry.name) : Number.NaN;
+      if (Number.isNaN(value) || value > cutoff[depth]) result.push(...walkJsonlFiles(full));
+      else if (value === cutoff[depth]) result.push(...walkJsonlFilesSince(full, cutoff, depth + 1));
+    }
+  }
+  return result;
+}
+
+/**
+ * Codex files a rollout under the date it started, local or UTC, so a session
+ * that started after a given moment is never in a folder dated over a day
+ * before it.
+ */
+const RECENT_ROLLOUT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns a lister of the interactive Codex sessions in `cwd` that started no
+ * earlier than a day before `sinceMs`, for a watcher that may poll for hours.
+ * Each poll reads only the recent date folders, and each rollout's
+ * `session_meta` is read once (again only if a file that did not parse yet
+ * grows). `codex exec` runs and spawned agent threads are left out: they are
+ * never the session a terminal launched.
+ */
+export function createRecentCodexSessionLister(
+  cwd: string,
+  sinceMs: number,
+  codexHome = getCodexHome(),
+): () => TranscriptInfo[] {
+  const root = getCodexSessionsRoot(codexHome);
+  const targetCwd = normalizeCwd(cwd);
+  const from = new Date(sinceMs - RECENT_ROLLOUT_LOOKBACK_MS);
+  const cutoff = [from.getFullYear(), from.getMonth() + 1, from.getDate()];
+  const cache = new Map<string, { size: number; meta: CodexSessionMeta | null; startedAt: string }>();
+
+  const metaFor = (file: string) => {
+    const known = cache.get(file);
+    if (known?.meta) return known;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(file);
+    } catch {
+      return null;
+    }
+    if (known?.size === stat.size) return known;
+    const meta = readSessionMeta(file);
+    const entry = { size: stat.size, meta, startedAt: meta?.timestamp || stat.mtime.toISOString() };
+    cache.set(file, entry);
+    return entry;
+  };
+
+  return () => {
+    const rows: TranscriptInfo[] = [];
+    for (const file of walkJsonlFilesSince(root, cutoff)) {
+      const entry = metaFor(file);
+      if (!entry?.meta?.interactive || normalizeCwd(entry.meta.cwd) !== targetCwd) continue;
+      rows.push({ id: entry.meta.id, mtime: entry.startedAt, preview: '', cliTool: 'codex', sourcePath: file });
+    }
+    return rows;
+  };
 }
 
 function readHistoryPreviews(codexHome: string): Map<string, string> {
