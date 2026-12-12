@@ -1,6 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type { EnvironmentInfo, EnvironmentType } from '../../shared/types';
-import { orderEnvironments } from '../utils/sidebar-order';
+import { moveEnvironmentId, orderEnvironments } from '../utils/sidebar-order';
 
 /**
  * Create/update handlers for the environment dialog, plus sidebar reordering.
@@ -8,6 +8,7 @@ import { orderEnvironments } from '../utils/sidebar-order';
  * dialog can stay open (with the user's input intact) after a failure.
  */
 export function useEnvironmentActions(
+  environments: readonly EnvironmentInfo[],
   setEnvironments: Dispatch<SetStateAction<EnvironmentInfo[]>>,
   notifyError: (title: string, err: unknown) => void,
 ) {
@@ -56,5 +57,21 @@ export function useEnvironmentActions(
     }
   }, [setEnvironments, notifyError]);
 
-  return { handleCreateEnvironment, handleUpdateEnvironment, handleReorderEnvironments };
+  /** Drag-and-drop: put `sourceId` directly above or below `targetId`. A drop that changes nothing saves nothing. */
+  const handleDropEnvironment = useCallback(async (sourceId: string, targetId: string, position: 'above' | 'below'): Promise<void> => {
+    const ids = environments.map(env => env.id);
+    const next = moveEnvironmentId(ids, sourceId, targetId, position);
+    if (next.some((id, index) => id !== ids[index])) await handleReorderEnvironments(next);
+  }, [environments, handleReorderEnvironments]);
+
+  /** Menu Move up / Move down: swap with the neighbour, if there is one. */
+  const handleMoveEnvironment = useCallback(async (id: string, direction: 'up' | 'down'): Promise<void> => {
+    const index = environments.findIndex(env => env.id === id);
+    if (index === -1) return;
+    const step = direction === 'up' ? -1 : 1;
+    const neighbour = environments[index + step];
+    if (neighbour) await handleDropEnvironment(id, neighbour.id, direction === 'up' ? 'above' : 'below');
+  }, [environments, handleDropEnvironment]);
+
+  return { handleCreateEnvironment, handleUpdateEnvironment, handleDropEnvironment, handleMoveEnvironment };
 }

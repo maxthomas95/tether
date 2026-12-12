@@ -59,7 +59,7 @@ import { buildSessionRestartOptions } from './utils/session-restart';
 import { selectNextWaiting } from './utils/attention-queue';
 import { isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { moveEnvironmentId, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
+import { repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -816,20 +816,9 @@ export function App() {
     applyLayout: applyRecipeLayout, focusPane: termManager.focusPane, notifyError,
   });
 
-  const { handleCreateEnvironment, handleUpdateEnvironment, handleReorderEnvironments } = useEnvironmentActions(setEnvironments, notifyError);
-
-  const handleDropEnvironment = useCallback((sourceId: string, targetId: string, position: 'above' | 'below') => {
-    const ids = environments.map(env => env.id);
-    const next = moveEnvironmentId(ids, sourceId, targetId, position);
-    if (next.some((id, index) => id !== ids[index])) void handleReorderEnvironments(next);
-  }, [environments, handleReorderEnvironments]);
-
-  const handleMoveEnvironment = useCallback((id: string, direction: 'up' | 'down') => {
-    const index = environments.findIndex(env => env.id === id);
-    const neighbour = environments[direction === 'up' ? index - 1 : index + 1];
-    if (index === -1 || !neighbour) return;
-    handleDropEnvironment(id, neighbour.id, direction === 'up' ? 'above' : 'below');
-  }, [environments, handleDropEnvironment]);
+  const {
+    handleCreateEnvironment, handleUpdateEnvironment, handleDropEnvironment, handleMoveEnvironment,
+  } = useEnvironmentActions(environments, setEnvironments, notifyError);
 
   const handleDeleteEnvironment = useCallback(async (env: EnvironmentInfo) => {
     const envSessions = sessions.filter(s => s.environmentId === env.id);

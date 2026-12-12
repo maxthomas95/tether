@@ -24,7 +24,7 @@ function Harness() {
   const [envs, setEnvs] = useState<EnvironmentInfo[]>([existing]);
   environments = envs;
   setList = setEnvs;
-  actions = useEnvironmentActions(setEnvs, notifyError);
+  actions = useEnvironmentActions(envs, setEnvs, notifyError);
   return null;
 }
 
@@ -95,11 +95,11 @@ describe('reordering', () => {
     await act(async () => setList([local, existing, coder]));
   });
 
-  it('shows the new order at once and saves it', async () => {
+  it('shows a dropped environment in its new place at once and saves the order', async () => {
     const saved = deferred<void>();
     reorder.mockReturnValue(saved.promise);
     let pending!: Promise<void>;
-    act(() => { pending = actions.handleReorderEnvironments(['coder', 'local', 'vm']); });
+    act(() => { pending = actions.handleDropEnvironment('coder', 'local', 'above'); });
     expect(environments.map(env => env.id)).toEqual(['coder', 'local', 'vm']);
     expect(reorder).toHaveBeenCalledWith(['coder', 'local', 'vm']);
     await act(async () => { saved.resolve(); await pending; });
@@ -107,11 +107,36 @@ describe('reordering', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
+  it('saves nothing for a drop that changes nothing', async () => {
+    await act(async () => { await actions.handleDropEnvironment('vm', 'vm', 'above'); });
+    await act(async () => { await actions.handleDropEnvironment('local', 'vm', 'above'); });
+    await act(async () => { await actions.handleDropEnvironment('gone', 'vm', 'below'); });
+    expect(reorder).not.toHaveBeenCalled();
+    expect(environments.map(env => env.id)).toEqual(['local', 'vm', 'coder']);
+  });
+
+  it('moves an environment up or down one place', async () => {
+    reorder.mockResolvedValue(undefined);
+    await act(async () => { await actions.handleMoveEnvironment('vm', 'up'); });
+    expect(reorder).toHaveBeenLastCalledWith(['vm', 'local', 'coder']);
+    expect(environments.map(env => env.id)).toEqual(['vm', 'local', 'coder']);
+    await act(async () => { await actions.handleMoveEnvironment('vm', 'down'); });
+    expect(reorder).toHaveBeenLastCalledWith(['local', 'vm', 'coder']);
+    expect(environments.map(env => env.id)).toEqual(['local', 'vm', 'coder']);
+  });
+
+  it('does nothing when moving past either end or moving an unknown environment', async () => {
+    await act(async () => { await actions.handleMoveEnvironment('local', 'up'); });
+    await act(async () => { await actions.handleMoveEnvironment('coder', 'down'); });
+    await act(async () => { await actions.handleMoveEnvironment('gone', 'down'); });
+    expect(reorder).not.toHaveBeenCalled();
+  });
+
   it('reports a failed save and reloads the stored order', async () => {
     const err = new Error('disk full');
     reorder.mockRejectedValue(err);
     list.mockResolvedValue([local, existing, coder]);
-    await act(async () => { await actions.handleReorderEnvironments(['vm', 'coder', 'local']); });
+    await act(async () => { await actions.handleDropEnvironment('local', 'coder', 'below'); });
     expect(notifyError).toHaveBeenCalledWith('Failed to reorder environments', err);
     expect(environments.map(env => env.id)).toEqual(['local', 'vm', 'coder']);
   });
@@ -119,7 +144,7 @@ describe('reordering', () => {
   it('keeps the order on screen when the reload also fails', async () => {
     reorder.mockRejectedValue(new Error('disk full'));
     list.mockRejectedValue(new Error('gone'));
-    await act(async () => { await actions.handleReorderEnvironments(['vm', 'coder', 'local']); });
+    await act(async () => { await actions.handleDropEnvironment('local', 'coder', 'below'); });
     expect(environments.map(env => env.id)).toEqual(['vm', 'coder', 'local']);
   });
 });
