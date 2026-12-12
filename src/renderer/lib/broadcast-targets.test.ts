@@ -3,11 +3,11 @@ import type { LayoutNode } from '../../shared/layout-types';
 import {
   getDistinctBroadcastEnvironmentIds,
   getBroadcastSessionIds,
-  pruneBroadcastPaneIds,
+  getBroadcastPaneIds,
   wouldAddingSessionCrossBroadcastEnvironments,
   type BroadcastSessionLike,
 } from './broadcast-targets';
-import { buildConstrainedLayout, getLeaves } from './layout-tree';
+import { buildConstrainedLayout, getLeaves, replaceSession, swapLeafSessions } from './layout-tree';
 
 describe('broadcast input target helpers', () => {
   const sessions: BroadcastSessionLike[] = [
@@ -19,8 +19,7 @@ describe('broadcast input target helpers', () => {
 
   it('returns selected live sessions in layout order', () => {
     const root = buildConstrainedLayout(['s1', 's2', 's3', null])!;
-    const leaves = getLeaves(root);
-    const selected = new Set(leaves.map(l => l.id));
+    const selected = new Set(['s2', 's3', 's1']);
 
     expect(getBroadcastSessionIds(root, selected, sessions)).toEqual(['s1', 's2']);
   });
@@ -37,20 +36,34 @@ describe('broadcast input target helpers', () => {
       ],
     };
 
-    expect(getBroadcastSessionIds(root, new Set(['pane-a', 'pane-b']), sessions)).toEqual(['s1']);
+    expect(getBroadcastSessionIds(root, new Set(['s1']), sessions)).toEqual(['s1']);
   });
 
   it('prunes dead, stopped, empty, and missing panes from the selection', () => {
     const root = buildConstrainedLayout(['s1', 's3', 's4', null])!;
     const leaves = getLeaves(root);
-    const selected = new Set([...leaves.map(l => l.id), 'missing-pane']);
+    const selected = new Set(['s1', 's3', 's4', 'missing']);
+    const valid = getBroadcastSessionIds(root, selected, sessions);
+    expect(Array.from(getBroadcastPaneIds(root, new Set(valid)))).toEqual([leaves[0].id]);
+  });
 
-    expect(Array.from(pruneBroadcastPaneIds(root, selected, sessions))).toEqual([leaves[0].id]);
+  it.each([null, 'ssh-a', 'coder-b'])('never sends to a replacement session on %s', environmentId => {
+    const root = buildConstrainedLayout(['s1', 'local'])!;
+    const live = [...sessions, { id: 'local', state: 'running' as const, environmentId: null },
+      { id: 'replacement', state: 'running' as const, environmentId }];
+    const selected = new Set(['s1', 'local']);
+    const [first, second] = getLeaves(root);
+    expect(getBroadcastSessionIds(root, selected, live)).toEqual(['s1', 'local']);
+    const next = replaceSession(root, second.id, 'replacement');
+    expect(getBroadcastSessionIds(next, selected, live)).toEqual(['s1']);
+    expect(getBroadcastPaneIds(next, selected)).toEqual(new Set([first.id]));
+    const swapped = swapLeafSessions(root, first.id, second.id);
+    expect(getBroadcastPaneIds(swapped, new Set(['s1']))).toEqual(new Set([second.id]));
   });
 
   it('returns an empty set when there is no layout', () => {
     expect(getBroadcastSessionIds(null, new Set(['pane-a']), sessions)).toEqual([]);
-    expect(Array.from(pruneBroadcastPaneIds(null, new Set(['pane-a']), sessions))).toEqual([]);
+    expect(Array.from(getBroadcastPaneIds(null, new Set(['s1'])))).toEqual([]);
   });
 
   it('returns each selected environment once, preserving target order', () => {

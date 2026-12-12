@@ -135,10 +135,9 @@ const api: TetherAPI = {
   },
 
   workspace: {
-    save: (sessions: Array<{ workingDir: string; label: string; environmentId?: string; cliTool?: string; customCliBinary?: string; toolSessionId?: string; claudeSessionId?: string; worktreeOf?: string }>, activeIndex: number, canvas?: import('../shared/canvas-types').SavedCanvas): Promise<void> =>
-      ipcRenderer.invoke(IPC.WORKSPACE_SAVE, sessions, activeIndex, canvas),
-    load: (): Promise<{ sessions: Array<{ workingDir: string; label: string; environmentId?: string; cliTool?: string; customCliBinary?: string; toolSessionId?: string; claudeSessionId?: string; worktreeOf?: string }>; activeIndex: number; canvas?: import('../shared/canvas-types').SavedCanvas } | null> =>
-      ipcRenderer.invoke(IPC.WORKSPACE_LOAD),
+    save: (sessions: import('../shared/types').SavedSession[], activeIndex: number, canvas?: import('../shared/canvas-types').SavedCanvas, split?: import('../shared/workspace-recipes').RecipeSplitNode): Promise<void> =>
+      ipcRenderer.invoke(IPC.WORKSPACE_SAVE, sessions, activeIndex, canvas, split),
+    load: (): Promise<import('../shared/types').SavedWorkspace | null> => ipcRenderer.invoke(IPC.WORKSPACE_LOAD),
   },
 
   workspaceRecipes: {

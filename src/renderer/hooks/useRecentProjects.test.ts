@@ -136,3 +136,10 @@ it('honors dismissals even if an old recent list still contains the location', a
   expect(recent.recentProjects).toEqual([]);
   expect(set).not.toHaveBeenCalled();
 });
+
+it('uses the selected project for managed worktrees and retains explicit checkout choices', async () => {
+  await render([{ ...session, workingDir: '/project-task', worktreeOf: '/project' }]);
+  expect(recent.recentProjects.map(project => project.workingDir)).toEqual(['/project']);
+  await render([{ ...session, id: 'two', workingDir: '/project-task' }]);
+  expect(recent.recentProjects.map(project => project.workingDir)).toEqual(['/project-task', '/project']);
+});

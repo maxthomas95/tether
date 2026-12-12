@@ -42,6 +42,12 @@ async function key(target: EventTarget, init: KeyboardEventInit) {
 }
 
 describe('status dot', () => {
+  it('distinguishes estimated waits from hook signals in grouped rows', async () => {
+    await render({ nested: true, session: session({ state: 'waiting', statusSource: 'estimated' }) });
+    expect(row().textContent).toContain('Possibly waiting');
+    await render({ nested: true, session: session({ state: 'waiting', statusSource: 'hook' }) });
+    expect(row().textContent).toContain('Waiting for you');
+  });
   it.each([
     [{ state: 'running' }, {}, 'running', 'Status: running', null],
     [{ state: 'starting' }, {}, 'running', 'Status: running', null],
@@ -92,6 +98,13 @@ describe('row', () => {
       expect(view.container.querySelector('.session-path-text')?.textContent, JSON.stringify(state)).toBe(expected);
     }
     expect(row().className).toContain('session-item--nested');
+  });
+
+  it.each(['requested', 'fresh'] as const)('does not claim a verified resume for %s history', async resumeOutcome => {
+    await render({ session: session({ resumeOutcome }), showResumeBadge: true });
+    const marker = view.container.querySelector<HTMLElement>('.session-label [title]')!;
+    expect(marker.textContent?.trim()).toBe(resumeOutcome === 'requested' ? '↻?' : 'Fresh');
+    expect(marker.title).not.toBe('Resumed from a previous chat');
   });
 
   it('marks resumed and muted sessions', async () => {
@@ -203,6 +216,19 @@ describe('actions menu', () => {
 
 describe('rename', () => {
   const input = () => view.container.querySelector<HTMLInputElement>('.session-rename-input')!;
+  it('edits by double-click or F2 and cancels a draft on Escape', async () => {
+    const { onRename } = await render();
+    await act(async () => { row().querySelector('.session-label')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(document.activeElement).toBe(input());
+    await change(input(), 'Discard');
+    await key(input(), { key: 'Escape' });
+    await key(row(), { key: 'F2' });
+    expect(input().value).toBe('api');
+    await change(input(), 'Backend');
+    await key(input(), { key: 'Enter' });
+    expect(onRename).toHaveBeenCalledExactlyOnceWith('Backend');
+  });
+
   async function startRename(props: Partial<Props> = {}) {
     const base = await render(props);
     await click(menuButton());

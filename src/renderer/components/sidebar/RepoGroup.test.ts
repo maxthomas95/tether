@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo, RepoBranchStatus } from '../../../shared/types';
 import type { ChildAgentInfo, ChildAgentList } from '../../../shared/child-agents';
-import { click, createView } from '../visibility.test-helper';
+import { change, click, createView } from '../visibility.test-helper';
 
 const sessionItemProps: Array<Record<string, unknown>> = [];
 const childRowProps: Array<Record<string, unknown>> = [];
@@ -103,6 +103,37 @@ function dragEvent(type: string, dataTransfer: ReturnType<typeof fakeDataTransfe
 }
 
 describe('header', () => {
+  it('labels managed worktrees by project while keeping their own path and branch', async () => {
+    const path = '/repo/tether-task';
+    const props = await render({ repoPath: path, sessions: [session('one', { worktreeOf: '/repo/tether', workingDir: path })] });
+    expect(header().querySelector('.repo-group-name')?.textContent).toBe('tether');
+    expect(header().querySelector('.repo-group-worktree')).toBeTruthy();
+    expect(header().title).toBe(path);
+    expect(branchStatusCalls.at(-1)).toEqual([path, true]);
+    await click(pinButton());
+    expect(props.onTogglePin).toHaveBeenCalledWith('env-1', path);
+  });
+
+  it('edits only the group name using F2 or the menu, supports cancellation and reset', async () => {
+    const onRenameGroup = vi.fn();
+    const props = await render({ onRenameGroup, displayName: 'Backend' });
+    const input = () => header().querySelector('input')!;
+    await key(header(), 'F2');
+    expect(input().value).toBe('Backend');
+    await change(input(), 'Discard');
+    await key(input(), 'Escape');
+    expect(onRenameGroup).not.toHaveBeenCalled();
+    await openMenu();
+    await click(menuItem('Rename group'));
+    await change(input(), '  Front end  ');
+    await key(input(), 'Enter');
+    expect(onRenameGroup).toHaveBeenCalledExactlyOnceWith('env-1', '/repo/tether', 'Front end');
+    expect(props.onToggleCollapsed).not.toHaveBeenCalled();
+    await openMenu();
+    await click(menuItem('Reset group name'));
+    expect(onRenameGroup).toHaveBeenLastCalledWith('env-1', '/repo/tether', '');
+  });
+
   it('shows the folder name, session count and active count, and asks for local branch status', async () => {
     await render({ repoPath: String.raw`C:\repos\tether`, staggerIndex: 3 });
     expect(view.container.querySelector('.repo-group-name')!.textContent).toBe('tether');

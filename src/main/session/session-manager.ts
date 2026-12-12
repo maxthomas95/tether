@@ -155,6 +155,7 @@ export class Session {
   readonly customCliBinary: string | undefined;
   readonly createdAt: string;
   state: SessionState = 'starting';
+  statusSource: NonNullable<SessionInfo['statusSource']> = 'estimated';
   waitingReason: WaitingReason | undefined = undefined;
   transport: SessionTransport | null = null;
   /** Tool-native session id used for resume. */
@@ -163,6 +164,7 @@ export class Session {
   claudeSessionId: string | null = null;
   /** True when this session was launched by resuming prior tool history. */
   resumed = false;
+  resumeOutcome: SessionInfo['resumeOutcome'];
   /**
    * When true, desktop notifications for this session are suppressed
    * regardless of the global prefs. Toggle via SessionManager#setNotificationsMuted.
@@ -222,6 +224,7 @@ export class Session {
       label: this.label,
       workingDir: this.workingDir,
       state: this.state,
+      statusSource: this.state === 'dead' || this.state === 'stopped' ? undefined : this.statusSource,
       waitingReason: this.waitingReason,
       createdAt: this.createdAt,
       toolSessionId: this.toolSessionId || undefined,
@@ -229,6 +232,7 @@ export class Session {
       remoteUsageStatus: this.remoteUsageStatus,
       claudeSessionId: this.claudeSessionId || undefined,
       resumed: this.resumed || undefined,
+      resumeOutcome: this.resumeOutcome,
       activity: this.activity || undefined,
       worktreeOf: this.worktreeOf || undefined,
       notificationsMuted: this.notificationsMuted || undefined,
@@ -374,6 +378,13 @@ export class SessionManager {
   private notifier: NotificationService | null = null;
 
   constructor() {
+    statusDetector.onSourceChange((id, hookDriven) => {
+      const session = this.sessions.get(id);
+      const source = hookDriven ? 'hook' : 'estimated';
+      if (!session || session.statusSource === source) return;
+      session.statusSource = source;
+      this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
+    });
     statusDetector.onStateChange((sessionId, state, waitingReason) => {
       const session = this.sessions.get(sessionId);
       if (!session) return;
@@ -688,7 +699,9 @@ export class SessionManager {
     callbacks: SessionCallbacks,
   ): Promise<Session> {
     if (this.disposed) throw new Error('Session manager is disposed');
-    const prepared = resolveLaunchOptions(opts, true);
+    const prepared = opts.restoreStopped
+      ? { opts, snapshotId: opts.launchSnapshotId, snapshotRow: undefined }
+      : resolveLaunchOptions(opts, true);
     opts = prepared.opts;
     const id = uuidv4();
     const label = opts.label || opts.workingDir.split(/[\\/]/).pop() || 'Untitled';
@@ -701,8 +714,14 @@ export class SessionManager {
       worktreeOf: opts.worktreeOf,
     });
     this.sessions.set(id, session);
-    this.creatingSessions.add(session);
     session.launchSnapshotId = prepared.snapshotId;
+    if (opts.restoreStopped) {
+      session.state = 'stopped';
+      session.toolSessionId = opts.resumeToolSessionId || opts.resumeClaudeSessionId || null;
+      session.claudeSessionId = cliTool === 'claude' ? session.toolSessionId : null;
+      return session;
+    }
+    this.creatingSessions.add(session);
     this.callbacksMap.set(id, callbacks);
     const isCurrent = () => !this.disposed && this.sessions.get(id) === session;
     const cancellationError = () => new Error('Session creation was canceled');
@@ -760,7 +779,8 @@ export class SessionManager {
       log.info('Session exited', { id, exitCode });
       session.activity = null;
       remoteUsageService.stop(id);
-      statusDetector.markExited(id, exitCode);
+      const requestedStop = this.stoppingIds.has(id);
+      statusDetector.markExited(id, requestedStop ? 0 : exitCode);
       session.transport = null;
       callbacks.onExit(id, { exitCode, signal: exitInfo.signal });
 
@@ -768,7 +788,7 @@ export class SessionManager {
       // (exitCode 0) are usually user-initiated stops and are intentionally
       // quiet — the user just clicked the menu item or typed `exit`.
       const exitKind = classifyExit(exitCode);
-      if (exitKind && this.notifier) {
+      if (!requestedStop && exitKind && this.notifier) {
         this.notifier.fire(exitKind, this.projectForNotification(session));
       }
     });
@@ -871,6 +891,7 @@ export class SessionManager {
         toolSessionId = requestedResumeId;
         session.resumed = true;
       }
+      if (requestedResumeId && !resumeId) session.resumeOutcome = 'fresh';
       session.toolSessionId = toolSessionId || null;
     }
 
@@ -882,7 +903,8 @@ export class SessionManager {
       if (requestedResumeId) {
         resumeId = requestedResumeId;
         toolSessionId = requestedResumeId;
-        session.resumed = true;
+        // Remote CLIs can start fresh even with a saved id. Never claim success from the request alone.
+        session.resumeOutcome = 'requested';
       } else if (cliTool === 'claude') {
         toolSessionId = uuidv4();
       }
@@ -1196,7 +1218,8 @@ export class SessionManager {
     if (session?.transport) {
       log.warn('Force-killing session', { id });
       remoteUsageService.stop(id);
-      session.transport.kill();
+      this.stoppingIds.add(id);
+      try { session.transport.kill(); } finally { this.stoppingIds.delete(id); }
       // kill() may fire the transport's onExit synchronously; if it did, the
       // normal exit handler already ran the full cleanup and nulled the
       // transport — nothing left to do here.
@@ -1206,7 +1229,7 @@ export class SessionManager {
       // here: without it the renderer never receives the exit event. No desktop notification on
       // purpose — a force-kill is user-initiated, not an unexpected exit.
       session.transport = null;
-      statusDetector.markExited(id, 1);
+      statusDetector.markExited(id, 0);
       this.callbacksMap.get(id)?.onExit(id, { exitCode: 1 });
     }
   }

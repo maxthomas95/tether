@@ -1339,6 +1339,15 @@ textarea:focus-visible,
   animation-delay: calc(var(--stagger-index, 0) * 50ms);
 }
 
+.repo-group-heading { position: relative; container-type: inline-size; }
+.repo-group + .repo-group { border-top: 1px solid var(--border-color); margin-top: 5px; padding-top: 5px; }
+.repo-group-rename { flex: 1; min-width: 0; }
+.repo-group-worktree { color: var(--accent); }
+.repo-group-heading button.context-menu-item { display: block; border: 0; font-family: inherit; text-align: left; width: 100%; }
+.repo-group-heading button.context-menu-item:not(:hover, :focus-visible) { background: transparent; }
+@container (max-width: 310px) { .repo-group-count .repo-group-active { display: none; } }
+@container (max-width: 220px) { .repo-group-header .repo-group-count { display: none; } }
+
 .repo-group-header {
   display: flex;
   align-items: center;
@@ -1372,7 +1381,7 @@ textarea:focus-visible,
   font-size: var(--text-xs);
   color: var(--text-muted);
   flex-shrink: 0;
-  max-width: 120px;
+  max-width: min(34%, 120px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -61,14 +61,20 @@ describe('preload bridge', () => {
     for (const { path, fn } of requests) {
       electron.invoke.mockClear();
       electron.send.mockClear();
-      fn('first', 'second', 'third');
+      fn('first', 'second', 'third', 'fourth');
       const calls = [...electron.invoke.mock.calls, ...electron.send.mock.calls];
       expect(calls, path).toHaveLength(1);
       const [channel, ...forwarded] = calls[0];
       expect(CHANNELS.has(channel as string), `${path} -> ${String(channel)}`).toBe(true);
       // Arguments reach the main process in the order the page gave them.
-      expect(['first', 'second', 'third'].slice(0, forwarded.length), path).toEqual(forwarded);
+      expect(['first', 'second', 'third', 'fourth'].slice(0, forwarded.length), path).toEqual(forwarded);
     }
+  });
+
+  it('passes the split tree to the workspace save handler', () => {
+    const split = { type: 'leaf', sessionIndex: 0 };
+    (api.workspace as { save: Fn }).save([], 0, undefined, split);
+    expect(electron.invoke).toHaveBeenCalledWith(IPC.WORKSPACE_SAVE, [], 0, undefined, split);
   });
 
   it('hides the IPC event from subscribers and removes exactly its own listener', () => {

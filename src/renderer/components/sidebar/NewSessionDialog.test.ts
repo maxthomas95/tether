@@ -124,6 +124,20 @@ async function prepareWorktree(onCreate: (...args: unknown[]) => Promise<boolean
   return onClose;
 }
 
+it('resets a manually entered worktree destination when changing projects', async () => {
+  const onCreate = vi.fn().mockResolvedValue(true);
+  await prepareWorktree(onCreate);
+  await act(async () => typeInto(byId('-worktree-path'), '/old-place'));
+  await act(async () => typeInto(container.querySelector<HTMLInputElement>('#new-session-directory')!, '/repos/second'));
+  const toggle = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    .find(box => box.parentElement?.textContent?.includes('Create as new git worktree'))!;
+  expect(toggle.checked).toBe(false);
+  await act(async () => tick(toggle));
+  expect(byId('-worktree-path').value).toBe('/repos/second-feat-x');
+  await click(primary());
+  expect(onCreate.mock.calls[0][0]).toMatchObject({ workingDir: '/repos/second-feat-x', worktreeOf: '/repos/second', label: 'second' });
+});
+
 it('removes the new worktree when the session it was made for fails to start', async () => {
   const onCreate = vi.fn().mockResolvedValue(false);
   const onClose = await prepareWorktree(onCreate);
@@ -156,6 +170,7 @@ it('keeps the worktree and closes when the session starts', async () => {
 
   await click(primary());
 
+  expect(onCreate.mock.calls[0][0]).toMatchObject({ label: 'app', workingDir: String.raw`C:\repos\app-feat-x` });
   expect(api.git.worktreeRemove).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();
 });

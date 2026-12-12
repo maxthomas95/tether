@@ -164,6 +164,35 @@ export interface EnvironmentInfo {
   sessionCount: number;
 }
 
+export interface SavedSession {
+  workingDir: string;
+  label: string;
+  environmentId?: string;
+  /** CLI tool used for this session (defaults to 'claude'). */
+  cliTool?: string;
+  /** Binary name for custom CLI tool. */
+  customCliBinary?: string;
+  /** Tool-native session id to resume on next launch. */
+  toolSessionId?: string;
+  /** Legacy UUID of the Claude conversation to resume on next launch. */
+  claudeSessionId?: string;
+  /** Source repo path when this session was created as a managed worktree. */
+  worktreeOf?: string;
+  /** Opaque id for main-only encrypted launch intent. */
+  launchSnapshotId?: string;
+  /** Renderer recovery metadata: retry this entry on the next app launch. */
+  restorePending?: boolean;
+  /** Retain a sidebar row without launching a process at startup. */
+  stopped?: boolean;
+}
+
+export interface SavedWorkspace {
+  sessions: SavedSession[];
+  activeIndex: number;
+  split?: import('./workspace-recipes').RecipeSplitNode;
+  canvas?: import('./canvas-types').SavedCanvas;
+}
+
 export interface SessionInfo {
   /** Tether profile name as captured at launch, distinct from a native Codex profile. */
   launchProfileName?: string;
@@ -179,6 +208,8 @@ export interface SessionInfo {
   label: string;
   workingDir: string;
   state: SessionState;
+  /** Evidence behind the current live status, independent of configured preferences. */
+  statusSource?: 'hook' | 'estimated';
   /** Discriminator for `state === 'waiting'`. See WaitingReason for details. */
   waitingReason?: WaitingReason;
   pid?: number;
@@ -192,6 +223,8 @@ export interface SessionInfo {
   claudeSessionId?: string;
   /** True if this session was started by resuming a prior tool transcript. */
   resumed?: boolean;
+  /** A saved id was requested but native history could not be confirmed. */
+  resumeOutcome?: 'requested' | 'fresh';
   /** Passive Codex lifecycle metadata, present only for Codex sessions that emitted hooks. */
   activity?: CodexSessionActivity;
   /** Source repo path when this session was created as a Tether-managed worktree. */
@@ -256,6 +289,8 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 };
 
 export interface CreateSessionOptions {
+  /** Restore a stopped row only. Never start a transport or run hooks. */
+  restoreStopped?: boolean;
   workingDir: string;
   label?: string;
   environmentId?: string;
@@ -526,7 +561,9 @@ export interface RepoGroupPref {
   environmentId: string;
   workingDir: string;
   pinned: boolean;
-  sortOrder: number;
+  sortOrder?: number;
+  /** Sidebar only. The checkout path remains the identity for every operation. */
+  displayName?: string;
 }
 
 /**
@@ -651,8 +688,8 @@ export interface TetherAPI {
     writeText(text: string): Promise<void>;
   };
   workspace: {
-    save(sessions: Array<{ workingDir: string; label: string; environmentId?: string; cliTool?: string; customCliBinary?: string; toolSessionId?: string; claudeSessionId?: string; worktreeOf?: string; launchSnapshotId?: string; restorePending?: boolean }>, activeIndex: number, canvas?: import('./canvas-types').SavedCanvas): Promise<void>;
-    load(): Promise<{ sessions: Array<{ workingDir: string; label: string; environmentId?: string; cliTool?: string; customCliBinary?: string; toolSessionId?: string; claudeSessionId?: string; worktreeOf?: string; launchSnapshotId?: string; restorePending?: boolean }>; activeIndex: number; canvas?: import('./canvas-types').SavedCanvas } | null>;
+    save(sessions: SavedSession[], activeIndex: number, canvas?: SavedWorkspace['canvas'], split?: SavedWorkspace['split']): Promise<void>;
+    load(): Promise<SavedWorkspace | null>;
   };
   workspaceRecipes: import('./workspace-recipes').WorkspaceRecipesAPI;
   transcripts: {

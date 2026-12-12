@@ -186,11 +186,11 @@ describe('config-handlers', () => {
         { environmentId: 'e1', workingDir: '/a', pinned: false, sortOrder: 0 },
         { environmentId: 'e2', workingDir: '/b', pinned: false, sortOrder: 0 },
       ];
-      const newPrefs = [{ environmentId: 'e1', workingDir: '/c', pinned: true, sortOrder: 1 }];
+      const newPrefs = [{ environmentId: 'e1', workingDir: '/c', pinned: true, sortOrder: 1, displayName: 'My group' }];
       await harness.invoke(IPC.REPOGROUP_SET_PREFS, 'e1', newPrefs);
       expect(dbState.repoGroupPrefs).toEqual([
         { environmentId: 'e2', workingDir: '/b', pinned: false, sortOrder: 0 },
-        { environmentId: 'e1', workingDir: '/c', pinned: true, sortOrder: 1 },
+        { environmentId: 'e1', workingDir: '/c', pinned: true, sortOrder: 1, displayName: 'My group' },
       ]);
     });
 

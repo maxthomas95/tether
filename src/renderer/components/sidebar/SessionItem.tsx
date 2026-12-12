@@ -146,6 +146,13 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
     setShowMenu(true);
   };
 
+  const beginRename = () => {
+    hidePreview();
+    setShowMenu(false);
+    setEditValue(session.label);
+    setEditing(true);
+  };
+
   const submitRename = () => {
     const trimmed = editValue.trim();
     if (trimmed && trimmed !== session.label) {
@@ -180,7 +187,9 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
       className={itemClasses}
       onClick={handleRowClick}
       onKeyDown={e => {
-        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        if (e.target === e.currentTarget && e.key === 'F2') {
+          e.preventDefault(); beginRename();
+        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           e.preventDefault(); hidePreview(); setShowMenu(true);
         } else if (e.key === 'Escape' && showMenu) {
           e.stopPropagation(); setShowMenu(false);
@@ -192,7 +201,7 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
       onContextMenu={handleContextMenu}
       onMouseEnter={handleMouseEnterRow}
       onMouseLeave={hidePreview}
-      draggable
+      draggable={!editing}
       onDragStart={(e) => {
         // Drag suppresses the mouseleave that would normally clear the
         // preview — hide it explicitly so it can't linger over the drag.
@@ -255,6 +264,7 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
           <input
             ref={inputRef}
             className="session-rename-input"
+            aria-label="Session name"
             value={editValue}
             onChange={e => setEditValue(e.target.value)}
             onBlur={submitRename}
@@ -263,6 +273,7 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
               // Space/Enter as a click) doesn't swallow the spacebar or
               // refocus the terminal and blur us out of rename mode.
               e.stopPropagation();
+              if (e.nativeEvent.isComposing) return;
               if (e.key === 'Enter') submitRename();
               if (e.key === 'Escape') setEditing(false);
             }}
@@ -270,7 +281,7 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
           />
         ) : (
           <>
-            <span className="session-label">
+            <span className="session-label" onDoubleClick={beginRename}>
               {session.label}
               {showResumeBadge && session.resumed && (
                 <span
@@ -278,6 +289,13 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
                   style={{ marginLeft: 6, opacity: 0.7, fontSize: 11 }}
                 >
                   ↻
+                </span>
+              )}
+              {showResumeBadge && session.resumeOutcome && (
+                <span title={session.resumeOutcome === 'requested'
+                  ? 'Resume requested. Remote history is unverified.'
+                  : 'Started fresh. Saved history could not be verified.'}>
+                  {session.resumeOutcome === 'requested' ? ' ↻?' : ' Fresh'}
                 </span>
               )}
               {session.notificationsMuted && (
@@ -330,8 +348,8 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
             className="context-menu-item"
             role="menuitem"
             tabIndex={0}
-            onClick={() => { setShowMenu(false); setEditing(true); setEditValue(session.label); }}
-            onKeyDown={onKeyActivate(() => { setShowMenu(false); setEditing(true); setEditValue(session.label); })}
+            onClick={beginRename}
+            onKeyDown={onKeyActivate(beginRename)}
           >
             Rename
           </div>
@@ -412,10 +430,10 @@ export function SessionItem({ session, isActive, isVisibleInLayout, bangSuppress
   );
 }
 
-function getStateText({ state, waitingReason }: SessionInfo): string {
+function getStateText({ state, waitingReason, statusSource }: SessionInfo): string {
   if ((state === 'waiting' || state === 'idle') && waitingReason === 'permission') return 'Needs permission';
   switch (state) {
-    case 'waiting': return 'Waiting for you';
+    case 'waiting': return statusSource === 'estimated' ? 'Possibly waiting' : 'Waiting for you';
     case 'dead':
     case 'stopped': return ENDED_STATUS[state].text;
     case 'starting': return 'Starting';

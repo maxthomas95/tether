@@ -43,6 +43,15 @@ const session: InspectableSession = {
 };
 
 describe('session inspector formatting', () => {
+  it.each(['hook', 'estimated'] as const)('reports the observed Claude status source, including %s', statusSource => {
+    const result = buildInspectorViewModel({
+      session: { ...session, cliTool: 'claude', statusSource, resumeOutcome: 'requested' },
+      environment: localEnv, usage: null, config: { cliHooksEnabled: true, codexLifecycleHooksEnabled: false },
+    });
+    expect(result.rows.find(row => row.label === 'Status source')?.value).toBe(statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity');
+    expect(result.rows.find(row => row.label === 'Resumed')?.value).toContain('unverified');
+  });
+
   it('does not refresh an old model observation when an unrelated hook arrives', () => {
     expect(latestModel({ ...baseUsage, currentModel: 'new-model', observedAt: '2026-09-07T11:00:00Z' }, {
       ...session, activity: { phase: 'running', activeSubagentIds: [], compactionCount: 0,

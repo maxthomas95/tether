@@ -1,6 +1,6 @@
 # Keyboard Shortcuts
 
-The title bar's **Find session** button opens the session switcher and displays its current shortcut, including custom bindings. Session rows also support **Shift+F10** for their action menu; use arrow keys to move and **Escape** to dismiss it.
+The title bar's **Find session** button opens the session switcher and displays its current shortcut, including custom bindings. Press **F2** on a focused session or repo group header to rename it. Press **Enter** to save or **Escape** to cancel. Both support **Shift+F10** for their action menu. On session rows, use arrow keys to move and **Escape** to dismiss it.
 
 The app-action shortcuts below are defaults and are **remappable** in [Settings → Shortcuts](settings.md#shortcuts). Click a row, press a new chord, and it saves immediately. Reserved chords (e.g. **Ctrl+C** for copy / SIGINT) prompt for confirmation before rebinding. Clipboard shortcuts, **Shift+F10**, and mouse gestures such as **Ctrl+scroll** and **Ctrl+click** are not entries in that editor.
 

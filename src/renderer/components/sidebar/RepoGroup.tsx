@@ -9,6 +9,8 @@ import { useBranchStatus } from '../../hooks/useBranchStatus';
 
 interface RepoGroupProps {
   repoPath: string;
+  displayName?: string;
+  onRenameGroup?: (environmentId: string, workingDir: string, name: string) => void;
   environmentId: string;
   /** Local repo groups get a branch + uncommitted-change badge; SSH/Coder never do. */
   environmentType: EnvironmentType;
@@ -76,6 +78,8 @@ interface RepoGroupProps {
 
 export function RepoGroup({
   repoPath,
+  displayName,
+  onRenameGroup,
   environmentId,
   environmentType,
   sessions,
@@ -117,6 +121,16 @@ export function RepoGroup({
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (editing) {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    }
+    if (showMenu) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [editing, showMenu]);
   const branchStatus = useBranchStatus(repoPath, environmentType === 'local');
 
   // Close context menu on outside click
@@ -135,7 +149,18 @@ export function RepoGroup({
     s => s.state === 'running' || s.state === 'waiting',
   ).length;
 
-  const dirName = repoPath.split(/[\\/]/).pop() || repoPath;
+  const sourceRepo = environmentType === 'local' ? sessions.find(s => s.worktreeOf)?.worktreeOf : undefined;
+  const projectPath = sourceRepo || repoPath;
+  const dirName = projectPath.split(/[\\/]/).findLast(Boolean) || projectPath;
+  const beginRename = () => {
+    setShowMenu(false);
+    setEditing(true);
+  };
+  const commitRename = () => {
+    const next = nameInput.current?.value.trim();
+    setEditing(false);
+    if (next !== undefined && next !== (displayName ?? dirName)) onRenameGroup?.(environmentId, repoPath, next);
+  };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -195,139 +220,170 @@ export function RepoGroup({
         ? ({ '--stagger-index': staggerIndex } as React.CSSProperties)
         : undefined}
     >
-      <div
-        className={headerClasses}
-        onClick={onToggleCollapsed}
-        onKeyDown={onKeyActivate(onToggleCollapsed)}
-        role="button"
-        tabIndex={0}
-        onContextMenu={handleContextMenu}
-        draggable
-        onDragStart={handleDragStartGroup}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        <span className="repo-group-chevron">
-          {collapsed ? '\u25b8' : '\u25be'}
-        </span>
-        <span className="repo-group-name">{dirName}</span>
-        {branchStatus && (
-          <span
-            className="repo-group-branch"
-            title={`Branch ${branchStatus.branch}${branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : ''}`}
-          >
-            {branchStatus.branch}
-            {branchStatus.dirtyCount > 0 && <span className="repo-group-dirty">●{branchStatus.dirtyCount}</span>}
-          </span>
-        )}
-        <span className="repo-group-count">
-          {sessions.length}
-          {runningCount > 0 && (
-            <span className="repo-group-active"> / {runningCount} active</span>
-          )}
-        </span>
-        <span
-          className="repo-group-pin-btn"
-          title={pinned ? 'Unpin' : 'Pin to top'}
+      <div className="repo-group-heading">
+        <div
+          ref={headerRef}
+          className={headerClasses}
+          title={repoPath}
+          aria-expanded={!collapsed}
+          onClick={editing ? undefined : onToggleCollapsed}
+          onKeyDown={e => {
+            if (e.currentTarget !== e.target) return;
+            if (e.key === 'F2' && onRenameGroup) { e.preventDefault(); beginRename(); }
+            else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setShowMenu(true); }
+            else onKeyActivate(onToggleCollapsed)(e);
+          }}
           role="button"
           tabIndex={0}
-          onClick={(e) => { e.stopPropagation(); onTogglePin(environmentId, repoPath); }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              e.stopPropagation();
-              onTogglePin(environmentId, repoPath);
-            }
-          }}
+          onContextMenu={handleContextMenu}
+          draggable={!editing}
+          onDragStart={handleDragStartGroup}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
         >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ display: 'block' }}>
-            <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5v6l1 1 1-1v-6h5v-2z" />
-          </svg>
-        </span>
-      </div>
-      {showMenu && (
-        <div ref={menuRef} className="context-menu" onClick={e => e.stopPropagation()} onKeyDown={stopPropagationOnKey} role="menu" tabIndex={-1}>
-          <div
-            className="context-menu-item"
-            role="menuitem"
-            tabIndex={0}
-            onClick={() => {
-              setShowMenu(false);
-              onTogglePin(environmentId, repoPath);
+          <span className="repo-group-chevron">
+            {collapsed ? '\u25b8' : '\u25be'}
+          </span>
+          {editing ? <input
+            ref={nameInput} aria-label="Repo group name" className="session-rename-input repo-group-rename"
+            defaultValue={displayName ?? dirName} placeholder={dirName} maxLength={80}
+            onBlur={commitRename}
+            onKeyDown={event => {
+              event.stopPropagation();
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); headerRef.current?.focus(); }
+              if (event.key === 'Escape') {
+                event.currentTarget.value = displayName ?? dirName;
+                setEditing(false); headerRef.current?.focus();
+              }
             }}
-            onKeyDown={onKeyActivate(() => {
-              setShowMenu(false);
-              onTogglePin(environmentId, repoPath);
-            })}
+          /> : <span className="repo-group-name">{displayName || dirName}</span>}
+          {!editing && sourceRepo && <span className="repo-group-worktree" aria-label="Managed worktree" title={repoPath}>⑂</span>}
+          {!editing && branchStatus && (
+            <span
+              className="repo-group-branch"
+              title={`Branch ${branchStatus.branch}${branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : ''}`}
+            >
+              {branchStatus.branch}
+              {branchStatus.dirtyCount > 0 && <span className="repo-group-dirty">●{branchStatus.dirtyCount}</span>}
+            </span>
+          )}
+          {!editing && <span className="repo-group-count">
+            {sessions.length}
+            {runningCount > 0 && (
+              <span className="repo-group-active"> / {runningCount} active</span>
+            )}
+          </span>}
+          <span
+            className="repo-group-pin-btn"
+            title={pinned ? 'Unpin' : 'Pin to top'}
+            role="button"
+            tabIndex={0}
+            onClick={(e) => { e.stopPropagation(); onTogglePin(environmentId, repoPath); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onTogglePin(environmentId, repoPath);
+              }
+            }}
           >
-            {pinned ? 'Unpin' : 'Pin to top'}
-          </div>
-          {(onStopAllInGroup || onRestartAllInGroup || onClearAllInGroup) && (
-            <div className="context-menu-separator" role="separator" />
-          )}
-          {onStopAllInGroup && (
-            <div
-              className={`context-menu-item ${runningCount === 0 ? 'context-menu-item--disabled' : ''}`}
-              role="menuitem"
-              tabIndex={runningCount === 0 ? -1 : 0}
-              aria-disabled={runningCount === 0 || undefined}
-              onClick={() => {
-                if (runningCount === 0) return;
-                setShowMenu(false);
-                onStopAllInGroup(environmentId, repoPath);
-              }}
-              onKeyDown={onKeyActivate(() => {
-                if (runningCount === 0) return;
-                setShowMenu(false);
-                onStopAllInGroup(environmentId, repoPath);
-              })}
-            >
-              Stop all{runningCount > 0 ? ` (${runningCount})` : ''}
-            </div>
-          )}
-          {onRestartAllInGroup && (
-            <div
-              className={`context-menu-item ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
-              role="menuitem"
-              tabIndex={sessions.length === 0 ? -1 : 0}
-              aria-disabled={sessions.length === 0 || undefined}
-              onClick={() => {
-                if (sessions.length === 0) return;
-                setShowMenu(false);
-                onRestartAllInGroup(environmentId, repoPath);
-              }}
-              onKeyDown={onKeyActivate(() => {
-                if (sessions.length === 0) return;
-                setShowMenu(false);
-                onRestartAllInGroup(environmentId, repoPath);
-              })}
-            >
-              Restart all
-            </div>
-          )}
-          {onClearAllInGroup && (
-            <div
-              className={`context-menu-item context-menu-item--danger ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
-              role="menuitem"
-              tabIndex={sessions.length === 0 ? -1 : 0}
-              aria-disabled={sessions.length === 0 || undefined}
-              onClick={() => {
-                if (sessions.length === 0) return;
-                setShowMenu(false);
-                onClearAllInGroup(environmentId, repoPath);
-              }}
-              onKeyDown={onKeyActivate(() => {
-                if (sessions.length === 0) return;
-                setShowMenu(false);
-                onClearAllInGroup(environmentId, repoPath);
-              })}
-            >
-              Clear all
-            </div>
-          )}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ display: 'block' }}>
+              <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5v6l1 1 1-1v-6h5v-2z" />
+            </svg>
+          </span>
         </div>
-      )}
+        {showMenu && (
+          <div ref={menuRef} className="context-menu" onClick={e => e.stopPropagation()} onKeyDown={event => {
+            stopPropagationOnKey(event);
+            if (event.key === 'Escape') { setShowMenu(false); headerRef.current?.focus(); }
+          }} role="menu" tabIndex={-1}>
+            {onRenameGroup && <button type="button" role="menuitem" className="context-menu-item" onClick={beginRename}>Rename group</button>}
+            {displayName && onRenameGroup && <button type="button" role="menuitem" className="context-menu-item" onClick={() => {
+              setShowMenu(false); onRenameGroup(environmentId, repoPath, '');
+            }}>Reset group name</button>}
+            <div
+              className="context-menu-item"
+              role="menuitem"
+              tabIndex={0}
+              onClick={() => {
+                setShowMenu(false);
+                onTogglePin(environmentId, repoPath);
+              }}
+              onKeyDown={onKeyActivate(() => {
+                setShowMenu(false);
+                onTogglePin(environmentId, repoPath);
+              })}
+            >
+              {pinned ? 'Unpin' : 'Pin to top'}
+            </div>
+            {(onStopAllInGroup || onRestartAllInGroup || onClearAllInGroup) && (
+              <div className="context-menu-separator" role="separator" />
+            )}
+            {onStopAllInGroup && (
+              <div
+                className={`context-menu-item ${runningCount === 0 ? 'context-menu-item--disabled' : ''}`}
+                role="menuitem"
+                tabIndex={runningCount === 0 ? -1 : 0}
+                aria-disabled={runningCount === 0 || undefined}
+                onClick={() => {
+                  if (runningCount === 0) return;
+                  setShowMenu(false);
+                  onStopAllInGroup(environmentId, repoPath);
+                }}
+                onKeyDown={onKeyActivate(() => {
+                  if (runningCount === 0) return;
+                  setShowMenu(false);
+                  onStopAllInGroup(environmentId, repoPath);
+                })}
+              >
+                Stop all{runningCount > 0 ? ` (${runningCount})` : ''}
+              </div>
+            )}
+            {onRestartAllInGroup && (
+              <div
+                className={`context-menu-item ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
+                role="menuitem"
+                tabIndex={sessions.length === 0 ? -1 : 0}
+                aria-disabled={sessions.length === 0 || undefined}
+                onClick={() => {
+                  if (sessions.length === 0) return;
+                  setShowMenu(false);
+                  onRestartAllInGroup(environmentId, repoPath);
+                }}
+                onKeyDown={onKeyActivate(() => {
+                  if (sessions.length === 0) return;
+                  setShowMenu(false);
+                  onRestartAllInGroup(environmentId, repoPath);
+                })}
+              >
+                Restart all
+              </div>
+            )}
+            {onClearAllInGroup && (
+              <div
+                className={`context-menu-item context-menu-item--danger ${sessions.length === 0 ? 'context-menu-item--disabled' : ''}`}
+                role="menuitem"
+                tabIndex={sessions.length === 0 ? -1 : 0}
+                aria-disabled={sessions.length === 0 || undefined}
+                onClick={() => {
+                  if (sessions.length === 0) return;
+                  setShowMenu(false);
+                  onClearAllInGroup(environmentId, repoPath);
+                }}
+                onKeyDown={onKeyActivate(() => {
+                  if (sessions.length === 0) return;
+                  setShowMenu(false);
+                  onClearAllInGroup(environmentId, repoPath);
+                })}
+              >
+                Clear all
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       {!collapsed && sessions.map(session => {
         const location = paneLocations?.get(session.id);
         const children = childAgents?.get(session.id);

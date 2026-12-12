@@ -42,6 +42,8 @@ Local Git operations require a full, absolute directory path. Spaces and Unicode
 
 If a session cannot start, the dialog stays open with your settings so you can correct them and try again. A worktree created for that attempt is removed.
 
+For a new managed worktree, Tether uses the source repository name as the default session label and records that project in Recent projects. An explicit label wins. Opening an existing checkout directly still uses the selected folder.
+
 Install Git in an absolute directory listed on your system PATH. Tether's Git operations skip relative PATH entries and do not search the project folder for Git. On Windows, they use `git.exe` directly; batch-file wrappers are not supported for these operations.
 
 ## Resume Conversation
@@ -91,6 +93,8 @@ Each session has a state, shown by the colored dot in the sidebar:
 | **Stopped** | Gray (dim) | Session was stopped gracefully |
 | **Dead** | Red | The process exited with an error, or the transport failed. Shown as **Failed** in the sidebar |
 
+A grouped row marked **Possibly waiting** is an estimate from activity, including during fallback after an interruption. **Waiting for you** indicates a reported pause. **Session details → Status source** shows whether Tether is using a CLI hook or an estimate. Tether cancels a pending silence estimate if activity resumes.
+
 State detection is passive — Tether watches output cadence; it does not parse or filter the terminal stream. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
 
 Hook-confirmed completion and permission waits survive terminal redraws, typing
@@ -136,7 +140,7 @@ Pane headers show the environment alongside the session label, including when th
 
 ### Renaming
 
-Double-click the label in the sidebar, or right-click and choose **Rename**. Enter to confirm, Escape to cancel.
+Double-click the session label, press **F2** on the focused sidebar row, or right-click and choose **Rename**. Press **Enter** to confirm or **Escape** to cancel. To name the whole group, use **F2** on its header or choose **Rename group** from its menu.
 
 ### Stopping
 
@@ -193,7 +197,7 @@ running; restart or resume them when ready after an update. See [CLI updates](se
 
 Broadcast input is available in split layouts. Entering Canvas clears broadcast targets; typing in Canvas goes to the focused terminal.
 
-Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Each selected pane shows a compact **Broadcast to _n_** badge with the current recipient count. Input from an unselected pane stays in that pane. Dead or stopped sessions are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
+Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Each selected pane shows a compact **Broadcast to _n_** badge with the current recipient count. Input from an unselected pane stays in that pane. Selection follows the chosen sessions when panes swap. Replacing a pane never adds its new occupant to broadcast. Sessions that leave the layout, stop or fail are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
 
 When adding a target on a different environment, Tether asks for confirmation and names the environments involved before input can be broadcast across machines. Adding targets on the same environment does not prompt.
 
@@ -219,6 +223,8 @@ Right-click a repo-group header in the sidebar for bulk actions across every ses
 ## Session Grouping
 
 Sessions are grouped by environment in the sidebar (Local, then each SSH host, then each Coder deployment). Within each environment they are further grouped by working directory. Groups are collapsible and reorderable.
+
+Group names are display preferences saved separately for each environment and folder. Use **Reset group name** or clear the name to restore its default. A managed worktree shows its source project and a worktree marker. Hover the header for the actual checkout path. Renaming never changes directories, merges groups, or changes which sessions a group action affects.
 
 For **local** repo groups, the header also shows the current git branch and, if there are uncommitted changes, a dot with the count (e.g. `main ●2`). This refreshes when the window regains focus and periodically in the background. Not shown for SSH or Coder groups.
 
@@ -305,6 +311,10 @@ Hover any session row for about a third of a second and a small popover shows it
 ## Workspace Persistence
 
 Tether saves open sessions and their order to `{userData}/data.json` as the workspace changes. Writes are atomic (tmp file → fsync → rename) and survive AV / OneDrive transient locks via a short retry loop. On next launch, saved sessions reopen when **Restore sessions on launch** is enabled.
+
+Tether remembers split orientation, slot assignments and focus within the selected pane limit. Older workspaces without split information use session order. Stopped sessions stay in the sidebar without starting a process. Choose **Restart in this pane** to run one again. An unexpected failure can still be retried on the next launch.
+
+If a workspace write fails, a notification offers **Retry**. Check disk space and permissions before retrying. The retry uses your latest changes.
 
 Closing Tether while sessions are working asks for confirmation first. Idle sessions close without a prompt and can be restored on the next launch.
 

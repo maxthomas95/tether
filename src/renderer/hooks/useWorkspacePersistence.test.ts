@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SessionInfo, TetherAPI } from '../../shared/types';
 import { useWorkspacePersistence } from './useWorkspacePersistence';
-import { initializeWorkspace } from '../utils/workspace-initialization';
+import { initializeWorkspace, reconnectWorkspace } from '../utils/workspace-initialization';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -55,7 +55,7 @@ it('keeps the original saved entry when every session fails to restore', () => {
   expect(save).not.toHaveBeenCalled();
   render(noSessions, true);
   flushSave();
-  expect(save).toHaveBeenLastCalledWith([{ ...failed, restorePending: true }], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([{ ...failed, restorePending: true }], 0, undefined, undefined);
 });
 
 it('keeps failed entries through successful session changes and forgets them only explicitly', () => {
@@ -75,10 +75,10 @@ it('keeps failed entries through successful session changes and forgets them onl
   expect(saved[1]).toEqual({ ...failed, restorePending: true });
   render(noSessions, true);
   flushSave();
-  expect(save).toHaveBeenLastCalledWith([{ ...failed, restorePending: true }], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([{ ...failed, restorePending: true }], 0, undefined, undefined);
   act(() => controls.forgetFailedSessions());
   flushSave();
-  expect(save).toHaveBeenLastCalledWith([], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([], 0, undefined, undefined);
 });
 
 it('requires confirmation to forget failed entries from a recovery notification', async () => {
@@ -92,11 +92,11 @@ it('requires confirmation to forget failed entries from a recovery notification'
   expect(notice.message).toContain('retried');
   await act(async () => notice.action.onClick());
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ danger: true }));
-  expect(save).toHaveBeenLastCalledWith([{ ...saved, restorePending: true }], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([{ ...saved, restorePending: true }], 0, undefined, undefined);
   confirm.mockResolvedValueOnce({ confirmed: true, checkboxValue: false });
   await act(async () => notice.action.onClick());
   flushSave();
-  expect(save).toHaveBeenLastCalledWith([], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([], 0, undefined, undefined);
 });
 
 it('reattaches pending entries after a renderer reload without retaining live rows twice', () => {
@@ -107,7 +107,7 @@ it('reattaches pending entries after a renderer reload without retaining live ro
   act(() => controls.retainPendingRestores([{ workingDir: '/live', label: 'Live' }, pending]));
   render(noSessions, true);
   flushSave();
-  expect(save).toHaveBeenLastCalledWith([pending], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([pending], 0, undefined, undefined);
   expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'warning' }));
 });
 
@@ -145,13 +145,55 @@ it('enables saving after a successful empty restore and ignores completion after
     isMounted: () => true, onReady: () => render(noSessions, true), onError: notify,
   }));
   flushSave();
-  expect(save).toHaveBeenCalledExactlyOnceWith([], 0, undefined);
+  expect(save).toHaveBeenCalledExactlyOnceWith([], 0, undefined, undefined);
   const ready = vi.fn();
   for (const restore of [async () => {}, async () => { throw new Error('late failure'); }]) {
     await initializeWorkspace(restore, { isMounted: () => false, onReady: ready, onError: notify });
   }
   expect(ready).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
+});
+
+it('keeps the identical failed payload available until an explicit retry or unload', async () => {
+  const session = { id: 's1', workingDir: '/repo', label: 'Original', state: 'running' } as SessionInfo;
+  save.mockRejectedValueOnce(new Error('Disk full'));
+  render([session], true);
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  render([{ ...session, state: 'waiting' }], true);
+  flushSave();
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => notify.mock.calls[0][0].action.onClick());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+});
+
+it('retries the latest workspace after failure without reverting a newer label', async () => {
+  const session = { id: 's1', workingDir: '/repo', label: 'Original', state: 'stopped' } as SessionInfo;
+  save.mockRejectedValueOnce(new Error('Disk full'));
+  render([session], true);
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  const notice = notify.mock.calls[0][0];
+  expect(notice.title).toBe('Could not save workspace');
+  render([{ ...session, label: 'New' }], true);
+  await act(async () => notice.action.onClick());
+  flushSave();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1][0][0]).toMatchObject({ label: 'New', stopped: true });
+});
+
+it('ignores an older late failure and does not resubmit a saved workspace', async () => {
+  let fail!: () => void;
+  save.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('Failed')); }));
+  const session = { id: 's1', workingDir: '/repo', label: 'Original' } as SessionInfo;
+  render([session], true);
+  flushSave();
+  render([], true);
+  flushSave();
+  await act(async () => fail());
+  expect(notify).not.toHaveBeenCalled();
+  render([], true);
+  flushSave();
+  expect(save).toHaveBeenCalledTimes(2);
 });
 
 it('does not save a state-only session change', () => {
@@ -172,7 +214,7 @@ it('saves a label change once after the trailing debounce', () => {
   expect(save).toHaveBeenCalledTimes(1);
   flushSave();
   expect(save).toHaveBeenCalledTimes(2);
-  expect(save).toHaveBeenLastCalledWith([expect.objectContaining({ label: 'Backend' })], 0, undefined);
+  expect(save).toHaveBeenLastCalledWith([expect.objectContaining({ label: 'Backend' })], 0, undefined, undefined);
 });
 
 it('coalesces rapid canvas changes into the final save', () => {
@@ -181,12 +223,27 @@ it('coalesces rapid canvas changes into the final save', () => {
   render(noSessions, true, canvas(2));
   render(noSessions, true, canvas(3));
   flushSave();
-  expect(save).toHaveBeenCalledExactlyOnceWith([], 0, canvas(3));
+  expect(save).toHaveBeenCalledExactlyOnceWith([], 0, canvas(3), undefined);
 });
 
 it('flushes a pending workspace save on pagehide', () => {
   const session = { id: 's1', workingDir: '/repo', label: 'API', state: 'running' } as SessionInfo;
   render([session], true);
   act(() => window.dispatchEvent(new Event('pagehide')));
-  expect(save).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ label: 'API' })], 0, undefined);
+  expect(save).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ label: 'API' })], 0, undefined, undefined);
+});
+
+it('reconnects identical labels by conversation, environment, tool and checkout before falling back to names', () => {
+  const row = { workingDir: '/project', label: 'project' };
+  const original = { ...row, toolSessionId: 'known' };
+  const live = [
+    { ...original, id: 'remote', environmentId: 'ssh' },
+    { ...original, id: 'codex', cliTool: 'codex' },
+    { ...original, id: 'other-checkout', workingDir: '/worktree' },
+    { ...original, id: 'exact', environmentId: 'local' },
+    { ...row, id: 'fallback', environmentId: null },
+  ] as SessionInfo[];
+  const result = reconnectWorkspace([row, original, { ...row, restorePending: true }], live, 'local');
+  expect(result.slotIds).toEqual(['fallback', 'exact', null]);
+  expect(result.orderedSessions.map(s => s.id)).toEqual(['fallback', 'exact', 'remote', 'codex', 'other-checkout']);
 });

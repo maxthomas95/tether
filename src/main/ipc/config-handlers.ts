@@ -140,14 +140,21 @@ export function registerConfigHandlers(ctx: HandlerContext): void {
     return getDb().repoGroupPrefs;
   });
 
-  ipc.handle(IPC.REPOGROUP_SET_PREFS, async (_event, environmentId: string, prefs: Array<{ environmentId: string; workingDir: string; pinned: boolean; sortOrder: number }>) => {
+  ipc.handle(IPC.REPOGROUP_SET_PREFS, async (_event, environmentId: string, prefs: import('../../shared/types').RepoGroupPref[]) => {
     const { getDb, saveDb } = await import('../db/database');
     const db = getDb();
+    const previous = db.repoGroupPrefs;
     db.repoGroupPrefs = [
-      ...db.repoGroupPrefs.filter(p => p.environmentId !== environmentId),
-      ...prefs,
+      ...previous.filter(p => p.environmentId !== environmentId),
+      ...prefs.map(({ workingDir, pinned, sortOrder, displayName }) => ({
+        environmentId, workingDir, pinned, sortOrder,
+        ...(typeof displayName === 'string' && displayName.trim() ? { displayName: displayName.trim().slice(0, 80) } : {}),
+      })),
     ];
-    saveDb();
+    try { saveDb(); } catch (error) {
+      db.repoGroupPrefs = previous;
+      throw error;
+    }
   });
 
   // === Session order preferences (within a repo group) ===

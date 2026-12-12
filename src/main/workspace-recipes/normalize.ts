@@ -66,7 +66,7 @@ export function normalizeRecipeSession(value: unknown): WorkspaceRecipeSession {
   return out;
 }
 
-function normalizeSplitNode(value: unknown, sessionCount: number, depth = 0): { node: RecipeSplitNode; leaves: number } {
+export function normalizeSplitNode(value: unknown, sessionCount: number, depth = 0): { node: RecipeSplitNode; leaves: number } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Split layout is invalid');
   if (depth > MAX_SPLIT_DEPTH) throw new Error('Split layout is too deep');
   const input = value as Record<string, unknown>;

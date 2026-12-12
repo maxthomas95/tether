@@ -276,17 +276,22 @@ function phasePreflight() {
   ok('preflight passed');
 }
 
+export function localBranchExists(branch, cwd = REPO_ROOT) {
+  // List local refs with a fixed command. An empty list is valid, while Git errors still propagate.
+  const refs = sh('git for-each-ref --format="%(refname)" refs/heads/', { cwd });
+  return refs.split(/\r?\n/).includes(`refs/heads/${branch}`);
+}
+
 function phaseReleaseBranch(version, prereleaseTag) {
   log(`Phase 2/12: release branch`);
   const branch = releaseBranchName(version, prereleaseTag);
   const currentBranch = sh('git rev-parse --abbrev-ref HEAD');
-  const branchExists = sh(`git rev-parse --verify --quiet ${branch} || true`);
 
   if (currentBranch === branch) {
     ok(`already on ${branch}`);
     return branch;
   }
-  if (branchExists) {
+  if (localBranchExists(branch)) {
     sh(`git checkout ${branch}`, { mutating: true });
     ok(`checked out existing ${branch}`);
     return branch;

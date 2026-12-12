@@ -21,9 +21,9 @@ Use **Save** to apply settings changes. Theme selection previews immediately and
 
 Controls what happens to your sessions when you quit and relaunch Tether:
 
-- **Restore sessions on launch** — automatically reopen your saved workspace (sessions and pane layout) when Tether starts.
+- **Restore sessions on launch** — reopen your saved workspace when Tether starts. Split orientation, slots and focus are restored within your pane limit. Stopped sessions stay stopped until restarted.
 - **Resume previous conversations** — reopen a saved Claude Code, Codex CLI, GitHub Copilot CLI, or OpenCode conversation when its local history is available. SSH and Coder Claude/Codex sessions also resume when Tether saved their native conversation ID and the remote history still exists; a remote Claude session without that history starts fresh under the same ID.
-- **Show a badge on resumed sessions** — adds a small ↻ marker next to sessions that were resumed from a prior conversation.
+- **Show a badge on resumed sessions** — shows ↻ for verified local history, ↻? when a remote resume was requested but history is unverified, and **Fresh** when the local history check fell back to a new conversation. Session details also shows the outcome.
 - **Enable conversation resume** — lets you manually pick an older conversation for any of those four tools in a local working directory. See [Sessions](sessions.md#resume-conversation).
 
 Restore, automatic conversation resume, and the manual resume picker are on by default. The resumed-session badge is off by default.

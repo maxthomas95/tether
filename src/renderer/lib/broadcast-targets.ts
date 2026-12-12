@@ -29,17 +29,17 @@ export function wouldAddingSessionCrossBroadcastEnvironments(
 
 export function getBroadcastSessionIds(
   root: LayoutNode | null,
-  paneIds: ReadonlySet<PaneId>,
+  selectedSessionIds: ReadonlySet<string>,
   sessions: ReadonlyArray<BroadcastSessionLike>,
 ): string[] {
-  if (!root || paneIds.size === 0) return [];
+  if (!root || selectedSessionIds.size === 0) return [];
 
   const sessionById = new Map(sessions.map(s => [s.id, s]));
   const seen = new Set<string>();
   const out: string[] = [];
 
   for (const leaf of getLeaves(root)) {
-    if (!paneIds.has(leaf.id) || !leaf.sessionId) continue;
+    if (!leaf.sessionId || !selectedSessionIds.has(leaf.sessionId)) continue;
     if (!isBroadcastableSession(sessionById.get(leaf.sessionId))) continue;
     if (seen.has(leaf.sessionId)) continue;
     seen.add(leaf.sessionId);
@@ -49,20 +49,6 @@ export function getBroadcastSessionIds(
   return out;
 }
 
-export function pruneBroadcastPaneIds(
-  root: LayoutNode | null,
-  paneIds: ReadonlySet<PaneId>,
-  sessions: ReadonlyArray<BroadcastSessionLike>,
-): Set<PaneId> {
-  if (!root || paneIds.size === 0) return new Set();
-
-  const sessionById = new Map(sessions.map(s => [s.id, s]));
-  const valid = new Set<PaneId>();
-
-  for (const leaf of getLeaves(root)) {
-    if (!leaf.sessionId || !isBroadcastableSession(sessionById.get(leaf.sessionId))) continue;
-    if (paneIds.has(leaf.id)) valid.add(leaf.id);
-  }
-
-  return valid;
+export function getBroadcastPaneIds(root: LayoutNode | null, sessionIds: ReadonlySet<string>): Set<PaneId> {
+  return new Set(getLeaves(root).filter(leaf => leaf.sessionId && sessionIds.has(leaf.sessionId)).map(leaf => leaf.id));
 }

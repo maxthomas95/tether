@@ -3,6 +3,7 @@ import type { ITheme } from '@xterm/xterm';
 import { SplitLayout } from './components/SplitLayout';
 import { CanvasLayout } from './components/CanvasLayout';
 import { adjacentCanvasPanel, saveCanvas, visibleCanvasPanels } from './lib/canvas-layout';
+import { captureSplit, restoreRecipeSplit } from './lib/workspace-recipes';
 import { RepoGroup } from './components/sidebar/RepoGroup';
 import { NewSessionDialog } from './components/sidebar/NewSessionDialog';
 import { NewEnvironmentDialog } from './components/sidebar/NewEnvironmentDialog';
@@ -38,7 +39,6 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useTerminalSearch } from './hooks/useTerminalSearch';
 import { useTheme } from './hooks/useTheme';
 import {
-  addPane,
   clampMaxPanes,
   collectVisibleSessionIds,
   generatePaneId,
@@ -48,19 +48,18 @@ import {
   getLeafCount,
   getPaneLocationForSession,
   isConstrainedLayout,
-  normalizeToConstrained,
 } from './lib/layout-tree';
 import type { PaneLocation } from './lib/layout-tree';
 import { toolSupportsHistory } from '../shared/cli-tools';
 import { onKeyActivate, stopPropagationOnKey } from './utils/a11y';
 import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
-import { initializeWorkspace } from './utils/workspace-initialization';
+import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
 import { nextDuplicateLabel } from './utils/duplicate-label';
 import { buildSessionRestartOptions } from './utils/session-restart';
 import { selectNextWaiting } from './utils/attention-queue';
 import { isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { repoGroupKey, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
+import { repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -76,12 +75,7 @@ import {
   type KeybindingAction,
   type KeybindingOverrides,
 } from '../shared/keybindings';
-import {
-  getBroadcastSessionIds,
-  getDistinctBroadcastEnvironmentIds,
-  pruneBroadcastPaneIds,
-  wouldAddingSessionCrossBroadcastEnvironments,
-} from './lib/broadcast-targets';
+import { useBroadcastTargets } from './hooks/useBroadcastTargets';
 import type { MenuDef } from './components/MenuBar';
 import { WelcomePane } from './components/WelcomePane';
 import { Icon } from './components/Icon';
@@ -158,7 +152,6 @@ export function App() {
   const [resumePickerFor, setResumePickerFor] = useState<{ sessionId: string; workingDir: string; cliTool: CreateSessionOptions['cliTool']; currentTranscriptId?: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
-  const [broadcastPaneIds, setBroadcastPaneIds] = useState<Set<string>>(new Set());
   const [repoGroupPrefs, setRepoGroupPrefs] = useState<RepoGroupPref[]>([]);
   const [sessionOrderPrefs, setSessionOrderPrefs] = useState<SessionOrderPref[]>([]);
   const [hideTerminalCursor, setHideTerminalCursor] = useState(true);
@@ -230,6 +223,12 @@ export function App() {
     notify(codexResetNotice(outcome));
   }, [notify]);
   const { confirm: confirmDialog, dialogProps: confirmDialogProps } = useConfirmDialog();
+  const currentLeafCount = getLeafCount(layoutState.root);
+  const { broadcastPaneIds, broadcastSessionIds, broadcastActive, handleToggleBroadcastTarget, handleClearBroadcastTargets } =
+    useBroadcastTargets({
+      root: layoutState.root, enabled: !canvasEnabled && enablePaneSplitting && currentLeafCount >= 2,
+      sessions, environments, confirmDialog, termManager,
+    });
   const [vaultPrompt, setVaultPrompt] = useState<{ reason?: string; onDone: (loggedIn: boolean) => void } | null>(null);
   const expectedSessionExitIds = useRef<Set<string>>(new Set());
   // Pending ack-drop timers, keyed by session id. When a session transitions
@@ -267,10 +266,10 @@ export function App() {
       }
     }
     setCanvasEnabled(enabled);
-    setBroadcastPaneIds(new Set());
+    handleClearBroadcastTargets();
     void window.electronAPI.config.set('sessionLayoutMode', enabled ? 'canvas' : 'split')
       .catch(error => notifyError('Could not save the layout mode', error));
-  }, [sessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError]);
+  }, [sessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError, handleClearBroadcastTargets]);
 
   const markExpectedSessionExit = useCallback((sessionId: string) => {
     expectedSessionExitIds.current.add(sessionId);
@@ -342,8 +341,10 @@ export function App() {
     ? findLeaf(layoutState.root, layoutState.focusedPaneId)
     : null;
   const activeSessionId = focusedLeaf?.sessionId ?? null;
+  const savedSplit = useMemo(() => captureSplit(splitLayoutState.root, sessions.map(s => s.id)) ?? undefined,
+    [splitLayoutState.root, sessions]);
   const { reportRestoreFailures, retainPendingRestores } = useWorkspacePersistence(
-    sessions, activeSessionId, savedCanvas, workspaceReady, { notify, confirm: confirmDialog },
+    sessions, activeSessionId, savedCanvas, workspaceReady, { notify, confirm: confirmDialog }, savedSplit,
   );
   // Sessions currently mounted AND visible (maximize hides everything else).
   // Used by the sidebar to decide which sessions get the amber-with-bang
@@ -517,9 +518,7 @@ export function App() {
 
         // --- Reconnect path: renderer reload while main process has live sessions ---
         const liveSessions = await window.electronAPI.session.list();
-        const activeSessions = liveSessions.filter(s => s.state !== 'stopped');
-
-        if (activeSessions.length > 0) {
+        if (liveSessions.length > 0) {
           // This is a reconnect scenario (renderer refreshed, not a fresh app launch).
           // The main process still owns the PTY processes — just rebuild UI state.
           const splittingSetting = await window.electronAPI.config.get?.('enablePaneSplitting');
@@ -530,98 +529,26 @@ export function App() {
           const workspace = await window.electronAPI.workspace?.load?.();
           if (mounted && workspace) retainPendingRestores(workspace.sessions);
 
-          // Determine session order: use workspace ordering if available, otherwise
-          // use the order from the main process session list.
-          let orderedSessions: SessionInfo[];
-          let activeIndex = 0;
-          const reconnectedCanvasIds: Array<string | null> = [];
+          const { orderedSessions, slotIds } = reconnectWorkspace(
+            workspace?.sessions ?? [], liveSessions, envs.find(env => env.type === 'local')?.id,
+          );
+          const activeIndex = workspace?.activeIndex ?? 0;
+          const activeId = slotIds[activeIndex] ?? orderedSessions[0]?.id;
 
-          if (workspace && workspace.sessions.length > 0) {
-            // Match workspace order to live sessions by toolSessionId or workingDir+label
-            const matched: SessionInfo[] = [];
-            const remaining = new Set(activeSessions.map(s => s.id));
-
-            for (const saved of workspace.sessions) {
-              if (saved.restorePending) {
-                reconnectedCanvasIds.push(null);
-                continue;
-              }
-              const found = activeSessions.find(s =>
-                remaining.has(s.id) && (
-                  (saved.toolSessionId && s.toolSessionId === saved.toolSessionId) ||
-                  (saved.claudeSessionId && s.claudeSessionId === saved.claudeSessionId) ||
-                  (s.workingDir === saved.workingDir && s.label === (saved.label || ''))
-                )
-              );
-              if (found) {
-                matched.push(found);
-                remaining.delete(found.id);
-              }
-              reconnectedCanvasIds.push(found?.id ?? null);
-            }
-            // Append any sessions not matched by workspace (created after last save)
-            for (const s of activeSessions) {
-              if (remaining.has(s.id)) matched.push(s);
-            }
-            orderedSessions = matched;
-            activeIndex = workspace.activeIndex ?? 0;
-          } else {
-            orderedSessions = activeSessions;
-          }
-
-          // Also include stopped sessions so they remain visible in the sidebar
-          const stoppedSessions = liveSessions.filter(s => s.state === 'stopped');
-          const allSessions = [...orderedSessions, ...stoppedSessions];
-
-          // Build layout tree from reconnected sessions
-          let root: LayoutNode | null = null;
-          let focusPaneId: string | null = null;
-
-          for (let i = 0; i < orderedSessions.length; i++) {
-            const session = orderedSessions[i];
-            termManager.getOrCreate(session.id);
-
-            const paneId = generatePaneId();
-            if (!root) {
-              root = { type: 'leaf', id: paneId, sessionId: session.id };
-              focusPaneId = paneId;
-            } else {
-              const leaves = getLeaves(root);
-              if (leaves.length > 0) {
-                root = addPane(root, leaves[leaves.length - 1].id, session.id, 'right');
-              }
-            }
-
-            if (i === activeIndex) {
-              const leaves = getLeaves(root!);
-              const leaf = leaves.find(l => l.sessionId === session.id);
-              if (leaf) focusPaneId = leaf.id;
-            }
-          }
-
-          // Also register terminals for stopped sessions (sidebar visibility)
-          for (const session of stoppedSessions) {
-            termManager.getOrCreate(session.id);
-          }
-
+          for (const session of orderedSessions) termManager.getOrCreate(session.id);
           if (mounted) {
-            setSessions(allSessions);
-            canvasDispatch({ type: 'RESTORE', saved: workspace?.canvas, sessionIds: reconnectedCanvasIds });
+            setSessions(orderedSessions);
+            canvasDispatch({ type: 'RESTORE', saved: workspace?.canvas, sessionIds: slotIds });
             if (restoreCanvasMode && !workspace?.canvas) {
-              canvasDispatch({ type: 'SEED', sessionIds: orderedSessions.map(s => s.id), focusedSessionId: orderedSessions[activeIndex]?.id ?? null });
+              canvasDispatch({ type: 'SEED', sessionIds: orderedSessions.map(s => s.id), focusedSessionId: activeId ?? null });
             }
 
-            if (root) {
-              const normalizedRoot = normalizeToConstrained(root, reconnectMaxPanes, focusPaneId);
-              const focusedSessionId = focusPaneId ? findLeaf(root, focusPaneId)?.sessionId : null;
-              const normalizedFocusPaneId = normalizedRoot
-                ? getLeaves(normalizedRoot).find(l => l.sessionId === focusedSessionId)?.id
-                  ?? getLeaves(normalizedRoot).find(l => l.sessionId !== null)?.id
-                  ?? getLeaves(normalizedRoot)[0]?.id
-                : null;
-              splitDispatch({ type: 'SET_ROOT', root: normalizedRoot });
-              if (normalizedFocusPaneId) splitDispatch({ type: 'SET_FOCUS', paneId: normalizedFocusPaneId });
-            }
+            const restoreSlots = workspace?.split && slotIds.some(Boolean) ? slotIds : orderedSessions.map(s => s.id);
+            const restored = restoreRecipeSplit({
+              mode: 'split', split: workspace?.split ?? null, activeSessionIndex: restoreSlots.indexOf(activeId),
+            }, restoreSlots, reconnectMaxPanes);
+            splitDispatch({ type: 'SET_ROOT', root: restored.root });
+            splitDispatch({ type: 'SET_FOCUS', paneId: restored.focusedPaneId });
           }
           return;
         }
@@ -640,9 +567,6 @@ export function App() {
         if (!workspace || !workspace.sessions.length) return;
         const restoredCanvasIds: Array<string | null> = workspace.sessions.map(() => null);
 
-        // Build layout tree from restored sessions
-        let root: LayoutNode | null = null;
-        let focusPaneId: string | null = null;
         const restoreFailures: WorkspaceRestoreFailure[] = [];
 
         for (let i = 0; i < workspace.sessions.length; i++) {
@@ -654,7 +578,8 @@ export function App() {
               environmentId: saved.environmentId,
               cliTool: saved.cliTool as CreateSessionOptions['cliTool'],
               customCliBinary: saved.customCliBinary,
-              resumeToolSessionId: resumeChats ? saved.toolSessionId || saved.claudeSessionId : undefined,
+              restoreStopped: saved.stopped,
+              resumeToolSessionId: resumeChats || saved.stopped ? saved.toolSessionId || saved.claudeSessionId : undefined,
               resumeClaudeSessionId: resumeChats && (!saved.cliTool || saved.cliTool === 'claude')
                 ? saved.claudeSessionId || saved.toolSessionId
                 : undefined,
@@ -665,24 +590,6 @@ export function App() {
             restoredCanvasIds[i] = session.id;
             termManager.getOrCreate(session.id);
             setSessions(prev => [...prev, session]);
-
-            const paneId = generatePaneId();
-            if (!root) {
-              root = { type: 'leaf', id: paneId, sessionId: session.id };
-              focusPaneId = paneId;
-            } else {
-              // Stack subsequent sessions to the right of the first leaf
-              const leaves = getLeaves(root);
-              if (leaves.length > 0) {
-                root = addPane(root, leaves[leaves.length - 1].id, session.id, 'right');
-              }
-            }
-
-            if (i === workspace.activeIndex) {
-              const leaves = getLeaves(root!);
-              const leaf = leaves.find(l => l.sessionId === session.id);
-              if (leaf) focusPaneId = leaf.id;
-            }
           } catch (err) {
             // Skip sessions that fail to restore
             restoreFailures.push({
@@ -699,17 +606,10 @@ export function App() {
         if (restoreCanvasMode && !workspace.canvas) {
           canvasDispatch({ type: 'SEED', sessionIds: restoredCanvasIds.filter((id): id is string => id !== null), focusedSessionId: restoredCanvasIds[workspace.activeIndex] ?? null });
         }
-        if (root) {
-          const normalizedRoot = normalizeToConstrained(root, restoreMaxPanes, focusPaneId);
-          const focusedSessionId = focusPaneId ? findLeaf(root, focusPaneId)?.sessionId : null;
-          const normalizedFocusPaneId = normalizedRoot
-            ? getLeaves(normalizedRoot).find(l => l.sessionId === focusedSessionId)?.id
-              ?? getLeaves(normalizedRoot).find(l => l.sessionId !== null)?.id
-              ?? getLeaves(normalizedRoot)[0]?.id
-            : null;
-          splitDispatch({ type: 'SET_ROOT', root: normalizedRoot });
-          if (normalizedFocusPaneId) splitDispatch({ type: 'SET_FOCUS', paneId: normalizedFocusPaneId });
-        }
+        const restored = restoreRecipeSplit({ mode: 'split', split: workspace.split ?? null, activeSessionIndex: workspace.activeIndex },
+          restoredCanvasIds, restoreMaxPanes);
+        splitDispatch({ type: 'SET_ROOT', root: restored.root });
+        splitDispatch({ type: 'SET_FOCUS', paneId: restored.focusedPaneId });
     }, {
       isMounted: () => mounted,
       onReady: () => setWorkspaceReady(true),
@@ -899,8 +799,8 @@ export function App() {
     splitDispatch({ type: 'SET_FOCUS', paneId: opened.split.focusedPaneId });
     canvasDispatch({ type: 'RESTORE', saved: opened.canvas, sessionIds: opened.sessionIds });
     setCanvasEnabled(opened.mode === 'canvas');
-    setBroadcastPaneIds(new Set());
-  }, [splitDispatch, canvasDispatch, setCanvasEnabled]);
+    handleClearBroadcastTargets();
+  }, [splitDispatch, canvasDispatch, setCanvasEnabled, handleClearBroadcastTargets]);
   const workspaceRecipes = useWorkspaceRecipeController({
     activeSessionId, splitState: splitLayoutState, canvasState, canvasEnabled,
     maxPanes,
@@ -1384,6 +1284,21 @@ export function App() {
     return sortRepoGroupEntries(entries, repoGroupPrefs.filter(p => p.environmentId === envId));
   }, [repoGroupPrefs]);
 
+  const handleRenameGroup = useCallback(async (environmentId: string, workingDir: string, name: string) => {
+    const prefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
+    const existing = prefs.find(p => p.workingDir === workingDir);
+    const displayName = name.trim() || undefined;
+    if (existing?.displayName === displayName) return;
+    const updated = [...prefs.filter(p => p !== existing),
+      { pinned: false, ...existing, environmentId, workingDir, displayName }];
+    try {
+      await window.electronAPI.repoGroup.setPrefs(environmentId, updated);
+      setRepoGroupPrefs(prev => [...prev.filter(p => p.environmentId !== environmentId), ...updated]);
+    } catch (err) {
+      notifyError('Failed to rename repo group', err);
+    }
+  }, [repoGroupPrefs, notifyError]);
+
   const handleTogglePin = useCallback(async (environmentId: string, workingDir: string) => {
     const envPrefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
     const existing = envPrefs.find(p => p.workingDir === workingDir);
@@ -1479,15 +1394,7 @@ export function App() {
     without.splice(insertIdx, 0, sourceDir);
     // Build updated prefs preserving pinned status
     const envPrefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
-    const updated = without.map((dir, index) => {
-      const existing = envPrefs.find(p => p.workingDir === dir);
-      return {
-        environmentId,
-        workingDir: dir,
-        pinned: existing?.pinned ?? false,
-        sortOrder: index,
-      };
-    });
+    const updated = reorderRepoPrefs(environmentId, without, envPrefs);
     setRepoGroupPrefs(prev => [
       ...prev.filter(p => p.environmentId !== environmentId),
       ...updated,
@@ -1705,82 +1612,6 @@ export function App() {
   const isAlive = activeSession
     ? activeSession.state !== 'stopped' && activeSession.state !== 'dead'
     : false;
-  const currentLeafCount = getLeafCount(layoutState.root);
-  const broadcastSessionIds = useMemo(
-    () => getBroadcastSessionIds(layoutState.root, broadcastPaneIds, sessions),
-    [layoutState.root, broadcastPaneIds, sessions],
-  );
-  const broadcastActive = !canvasEnabled && broadcastSessionIds.length > 1;
-  // A session with no environment runs on the local one; compare them as equal.
-  const localEnvironmentId = useMemo(
-    () => environments.find(environment => environment.type === 'local')?.id ?? null,
-    [environments],
-  );
-  const broadcastTargetEnvironmentIds = useMemo(() => {
-    const sessionsById = new Map(sessions.map(session => [session.id, session]));
-    return getDistinctBroadcastEnvironmentIds(
-      broadcastSessionIds.flatMap(sessionId => {
-        const session = sessionsById.get(sessionId);
-        return session ? [{ environmentId: session.environmentId ?? localEnvironmentId }] : [];
-      }),
-    );
-  }, [broadcastSessionIds, sessions, localEnvironmentId]);
-
-  useEffect(() => {
-    termManager.setBroadcastTargets(broadcastActive ? broadcastSessionIds : []);
-  }, [broadcastActive, broadcastSessionIds, termManager]);
-
-  useEffect(() => {
-    setBroadcastPaneIds(prev => {
-      if (canvasEnabled || !enablePaneSplitting || currentLeafCount < 2) {
-        return prev.size === 0 ? prev : new Set();
-      }
-
-      const next = pruneBroadcastPaneIds(layoutState.root, prev, sessions);
-      return setsEqual(prev, next) ? prev : next;
-    });
-  }, [currentLeafCount, enablePaneSplitting, layoutState.root, sessions, canvasEnabled]);
-
-  const handleToggleBroadcastTarget = useCallback(async (paneId: string) => {
-    if (broadcastPaneIds.has(paneId)) {
-      setBroadcastPaneIds(prev => {
-        const next = new Set(prev);
-        next.delete(paneId);
-        return next;
-      });
-      return;
-    }
-
-    const sessionId = layoutState.root ? findLeaf(layoutState.root, paneId)?.sessionId : null;
-    const session = sessionId ? sessions.find(candidate => candidate.id === sessionId) : undefined;
-    if (!session) return;
-
-    const sessionEnvironmentId = session.environmentId ?? localEnvironmentId;
-    if (wouldAddingSessionCrossBroadcastEnvironments(broadcastTargetEnvironmentIds, { environmentId: sessionEnvironmentId })) {
-      const environmentName = (environmentId: string | null) => {
-        if (environmentId === null) return environments.find(environment => environment.type === 'local')?.name ?? 'Local';
-        return environments.find(environment => environment.id === environmentId)?.name ?? 'Unknown environment';
-      };
-      const environmentNames = Array.from(new Set([
-        ...broadcastTargetEnvironmentIds,
-        sessionEnvironmentId,
-      ].map(environmentName)));
-      const result = await confirmDialog({
-        title: 'Broadcast across environments?',
-        message: `Input will be sent to sessions on different machines: ${environmentNames.join(', ')}.\n\nContinue?`,
-        confirmLabel: 'Broadcast input',
-        cancelLabel: 'Cancel',
-      });
-      if (!result.confirmed) return;
-    }
-
-    setBroadcastPaneIds(prev => new Set(prev).add(paneId));
-  }, [broadcastPaneIds, broadcastTargetEnvironmentIds, confirmDialog, environments, layoutState.root, localEnvironmentId, sessions]);
-
-  const handleClearBroadcastTargets = useCallback(() => {
-    setBroadcastPaneIds(prev => prev.size === 0 ? prev : new Set());
-  }, []);
-
   const paneLocations = useMemo<Map<string, PaneLocation>>(() => {
     const map = new Map<string, PaneLocation>();
     if (canvasEnabled || !enablePaneSplitting || !layoutState.root) return map;
@@ -2132,6 +1963,8 @@ export function App() {
                         visibleSessionIds={visibleSessionIds}
                         bangSuppressedIds={bangSuppressedIds}
                         pinned={repoGroupPrefs.find(p => p.environmentId === env.id && p.workingDir === dir)?.pinned ?? false}
+                        displayName={repoGroupPrefs.find(p => p.environmentId === env.id && p.workingDir === dir)?.displayName}
+                        onRenameGroup={handleRenameGroup}
                         onTogglePin={handleTogglePin}
                         onDropRepoGroup={handleDropRepoGroup}
                         onSelectSession={handleSelectSession}
@@ -2401,14 +2234,6 @@ function withHiddenXtermCursor(theme: ITheme): ITheme {
     cursor: background,
     cursorAccent: theme.foreground ?? background,
   };
-}
-
-function setsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
-  if (a.size !== b.size) return false;
-  for (const value of a) {
-    if (!b.has(value)) return false;
-  }
-  return true;
 }
 
 /**
