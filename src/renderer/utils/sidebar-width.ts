@@ -6,6 +6,9 @@
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 400;
 
+/** How far one arrow-key press moves the sidebar edge when the resize handle has focus. */
+export const SIDEBAR_KEY_STEP = 20;
+
 /** Config key holding a width the user chose by dragging. */
 export const SIDEBAR_WIDTH_CONFIG_KEY = 'sidebarWidth';
 

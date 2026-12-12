@@ -153,8 +153,8 @@ describe('environment-repo', () => {
   });
 
   it('update is no-op for unknown id', () => {
-    // Should not throw
-    updateEnvironment('nonexistent', { name: 'whatever' });
+    expect(() => updateEnvironment('nonexistent', { name: 'whatever' })).not.toThrow();
+    expect(listEnvironments()).toHaveLength(0);
   });
 
   it('deletes an environment', () => {

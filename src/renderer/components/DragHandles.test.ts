@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SplitDivider } from './SplitDivider';
 import { PaneLocationBadge } from './sidebar/PaneLocationBadge';
 import { SidebarResizeHandle } from './sidebar/SidebarResizeHandle';
-import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../utils/sidebar-width';
+import { SIDEBAR_KEY_STEP, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../utils/sidebar-width';
 import { click, createView } from './visibility.test-helper';
 
 let view: ReturnType<typeof createView>;
@@ -15,13 +15,20 @@ async function mouse(target: EventTarget, type: string, init: MouseEventInit = {
   await act(async () => { target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init })); });
 }
 
+/** Presses a key on the target; resolves to whether the component handled it (prevented the default). */
+async function key(target: EventTarget, name: string): Promise<boolean> {
+  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+  await act(async () => { target.dispatchEvent(event); });
+  return event.defaultPrevented;
+}
+
 describe('SidebarResizeHandle', () => {
   const handle = () => view.container.querySelector<HTMLElement>('.sidebar-resize-handle')!;
 
   it('resizes while dragging, within the sidebar bounds, and reports the final width once', async () => {
     const onResize = vi.fn();
     const onResizeEnd = vi.fn();
-    await view.render(React.createElement(SidebarResizeHandle, { onResize, onResizeEnd }));
+    await view.render(React.createElement(SidebarResizeHandle, { width: 260, onResize, onResizeEnd }));
 
     await mouse(handle(), 'mousedown');
     expect(document.body.style.cursor).toBe('col-resize');
@@ -43,12 +50,53 @@ describe('SidebarResizeHandle', () => {
 
   it('does not report a width for a click that never moved', async () => {
     const onResizeEnd = vi.fn();
-    await view.render(React.createElement(SidebarResizeHandle, { onResize: vi.fn(), onResizeEnd }));
+    await view.render(React.createElement(SidebarResizeHandle, { width: 260, onResize: vi.fn(), onResizeEnd }));
 
     await mouse(handle(), 'mousedown');
     await mouse(document, 'mouseup');
 
     expect(onResizeEnd).not.toHaveBeenCalled();
+  });
+
+  it('is a focusable separator that reports the current width and its bounds', async () => {
+    await view.render(React.createElement(SidebarResizeHandle, { width: 260, onResize: vi.fn() }));
+
+    expect(handle().getAttribute('role')).toBe('separator');
+    expect(handle().getAttribute('aria-orientation')).toBe('vertical');
+    expect(handle().getAttribute('aria-valuenow')).toBe('260');
+    expect(handle().getAttribute('aria-valuemin')).toBe(String(SIDEBAR_MIN_WIDTH));
+    expect(handle().getAttribute('aria-valuemax')).toBe(String(SIDEBAR_MAX_WIDTH));
+    expect(handle().tabIndex).toBe(0);
+  });
+
+  it('resizes with the arrow keys and saves each step', async () => {
+    const onResize = vi.fn();
+    const onResizeEnd = vi.fn();
+    await view.render(React.createElement(SidebarResizeHandle, { width: 260, onResize, onResizeEnd }));
+
+    expect(await key(handle(), 'ArrowRight')).toBe(true);
+    expect(onResize).toHaveBeenLastCalledWith(260 + SIDEBAR_KEY_STEP);
+    expect(onResizeEnd).toHaveBeenLastCalledWith(260 + SIDEBAR_KEY_STEP);
+    expect(await key(handle(), 'ArrowLeft')).toBe(true);
+    expect(onResize).toHaveBeenLastCalledWith(260 - SIDEBAR_KEY_STEP);
+    expect(onResizeEnd).toHaveBeenLastCalledWith(260 - SIDEBAR_KEY_STEP);
+
+    // Other keys are left alone, so Tab still moves on.
+    expect(await key(handle(), 'Tab')).toBe(false);
+    expect(onResize).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops at the sidebar bounds without reporting a width that did not change', async () => {
+    const onResize = vi.fn();
+    const onResizeEnd = vi.fn();
+    await view.render(React.createElement(SidebarResizeHandle, { width: SIDEBAR_MAX_WIDTH - 5, onResize, onResizeEnd }));
+    await key(handle(), 'ArrowRight');
+    expect(onResize).toHaveBeenLastCalledWith(SIDEBAR_MAX_WIDTH);
+
+    await view.render(React.createElement(SidebarResizeHandle, { width: SIDEBAR_MIN_WIDTH, onResize, onResizeEnd }));
+    await key(handle(), 'ArrowLeft');
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResizeEnd).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -118,6 +118,7 @@ it('loads local themes and follows saved palette edits, including light/dark con
   changeTheme(local.name, [edited]);
   expect(document.documentElement.style.getPropertyValue('--surface-3')).toBe('#123456');
   expect(document.documentElement.style.colorScheme).toBe('dark');
+  expect(document.documentElement.dataset.colorScheme).toBe('dark');
 });
 
 it('does not let a late initial catalog overwrite a newer saved palette', async () => {

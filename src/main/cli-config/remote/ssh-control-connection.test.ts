@@ -187,6 +187,6 @@ describe('SSH control resident process', () => {
     const exited = new Promise<void>(resolve => probe.onExit(resolve));
     await host.ready();
     connection.end();
-    await exited;
+    await expect(exited).resolves.toBeUndefined();
   });
 });
