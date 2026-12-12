@@ -25,6 +25,7 @@ import type {
   SessionExitInfo,
   DiagnosticsExportResult,
   OpenFolderResult,
+  DisplayRepairResult,
   WaitingReason,
   NotificationPrefs,
 } from '../shared/types';
@@ -310,6 +311,9 @@ const api: TetherAPI = {
     export: (): Promise<DiagnosticsExportResult> => ipcRenderer.invoke(IPC.DIAGNOSTICS_EXPORT),
     openUserDataFolder: (): Promise<OpenFolderResult> => ipcRenderer.invoke(IPC.DIAGNOSTICS_OPEN_USER_DATA_FOLDER),
     openLogsFolder: (): Promise<OpenFolderResult> => ipcRenderer.invoke(IPC.DIAGNOSTICS_OPEN_LOGS_FOLDER),
+  },
+  display: {
+    repair: (): Promise<DisplayRepairResult> => ipcRenderer.invoke(IPC.DISPLAY_REPAIR),
   },
   keybindings: {
     get: (): Promise<KeybindingOverrides> => ipcRenderer.invoke(IPC.KEYBINDINGS_GET),

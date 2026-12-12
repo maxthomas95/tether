@@ -51,6 +51,8 @@ Window zoom affects the whole app. **Ctrl+scroll** sets a font-size override for
 | **Ctrl+,** | Open Settings |
 | **Ctrl+/** | Show this Keyboard Shortcuts dialog |
 
+**Ctrl+Shift+F5** repairs the display: it restarts Tether's graphics process so a window that stopped redrawing comes back, without ending any session. It is handled before every other shortcut, so it works while the screen is frozen. It cannot be remapped, and the shortcut editor warns before assigning it to another action. See [If the window stops updating](getting-started.md#if-the-window-stops-updating).
+
 ## Terminal
 
 Most keyboard input goes to the active CLI. Tether handles app shortcuts, clipboard actions and terminal-protocol key encoding; supported multiline input follows the target CLI as described below. The CLI retains its own editing and permission controls.

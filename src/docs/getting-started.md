@@ -114,6 +114,18 @@ Maximize a panel from its header, then restore it to return to the same arrangem
 
 Tether can post OS notifications or generic outbound webhooks when a session goes waiting, idle, rings the terminal bell, or dies unexpectedly. Configure triggers in [Settings](settings.md#notifications), and mute individual sessions from their right-click menu.
 
+## If the window stops updating
+
+Sometimes the window stays on one frame while Tether keeps running: clicks and shortcuts seem to do nothing, and resizing does not redraw it. This has happened after Windows' desktop compositor (`dwm.exe`) crashed and restarted, which left Tether's graphics process no longer drawing. Your sessions are not affected and keep running behind the frozen frame.
+
+To redraw the window without ending any session, do one of these:
+
+- Press **Ctrl+Shift+F5** in the Tether window. It works even though nothing on screen changes.
+- Right-click Tether's taskbar icon and choose **Repair display** (installed Windows builds).
+- Choose **View → Repair Display** while the window still responds.
+
+Tether restarts only its graphics (GPU) process, which Chromium replaces at once. Repairs must be at least 30 seconds apart, with at most 3 per launch. Repeated GPU restarts can make Chromium switch to software rendering and, eventually, close the app, which would end every session. Quitting Tether also clears a frozen window, but it ends your sessions.
+
 ## Next Steps
 
 - [Sessions](sessions.md) — lifecycle, states, multi-CLI, bulk actions

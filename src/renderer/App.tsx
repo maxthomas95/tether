@@ -66,11 +66,12 @@ import {
 import { readLastLines } from './utils/terminal-preview';
 import type { LayoutNode } from '../shared/layout-types';
 import { relaunchRequest, withLegacyClaudeResume } from './utils/create-session-request';
-import type { SessionInfo, SessionState, EnvironmentInfo, EnvironmentType, LaunchProfileInfo, CreateSessionOptions, UpdateCheckResult, RepoGroupPref, SessionOrderPref, HostVerifyRequest } from '../shared/types';
+import type { SessionInfo, SessionState, EnvironmentInfo, EnvironmentType, LaunchProfileInfo, CreateSessionOptions, UpdateCheckResult, RepoGroupPref, SessionOrderPref, HostVerifyRequest, DisplayRepairResult } from '../shared/types';
 import {
   DEFAULT_KEYBINDINGS,
   resolveBindings,
   formatChord,
+  REPAIR_DISPLAY_CHORD,
   type Chord,
   type KeybindingAction,
   type KeybindingOverrides,
@@ -101,6 +102,13 @@ const ACK_DROP_DELAY_MS = 5000;
 
 /** How long a remove or clear can be undone from its toast. */
 const UNDO_TOAST_TTL_MS = 8000;
+
+const DISPLAY_REPAIR_REFUSALS: Record<Extract<DisplayRepairResult, { ok: false }>['reason'], string> = {
+  cooldown: 'The display was just repaired. Wait half a minute before trying again.',
+  limit: 'The display was already repaired 3 times since Tether started. More GPU restarts could make Chromium close the app and end every session.',
+  'no-gpu-process': 'Tether is not using a separate GPU process, so there is nothing to restart.',
+  failed: 'Tether could not restart the GPU process. The log has the details.',
+};
 
 type CreateSessionOutcome =
   | { status: 'created'; session: SessionInfo }
@@ -1715,6 +1723,15 @@ export function App() {
     }
   }, [notify, notifyError]);
 
+  const handleRepairDisplay = useCallback(async () => {
+    try {
+      const result = await window.electronAPI.display.repair();
+      if (!result.ok) notify({ type: 'warning', title: 'Display not repaired', message: DISPLAY_REPAIR_REFUSALS[result.reason] });
+    } catch (err) {
+      notifyError('Display repair failed', err);
+    }
+  }, [notify, notifyError]);
+
   // Listen for background update check result from main process
   useEffect(() => {
     const cleanup = window.electronAPI.update.onUpdateAvailable((result: UpdateCheckResult) => {
@@ -1806,6 +1823,8 @@ export function App() {
         { label: 'GIF Panel', checked: gifPanel.settings?.enabled ?? false, disabled: !gifPanel.settings, onClick: () => { void gifPanel.toggle(); setSidebarVisible(true); } },
         { label: 'Pip Sidebar Pet', checked: pip.settings?.enabled ?? false, disabled: !pip.settings || pip.busy, onClick: () => { void pip.toggle(); setSidebarVisible(true); } },
         { separator: true },
+        { label: 'Repair Display', shortcut: formatChord(REPAIR_DISPLAY_CHORD), onClick: () => { void handleRepairDisplay(); } },
+        { separator: true },
         ...themeList.map(t => ({
           label: t.label,
           checked: themeName === t.name,
@@ -1827,7 +1846,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
 
   return (
     <div className="app-layout" data-density={uiDensity}>

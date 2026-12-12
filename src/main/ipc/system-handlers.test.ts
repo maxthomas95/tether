@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHarness, makeElectronMockBase, type IpcRegistry } from './ipc-test-harness.test-helper';
+import type { DisplayRepairResult } from '../../shared/types';
 
 const registry = vi.hoisted<IpcRegistry>(() => ({ handlers: new Map(), listeners: new Map() }));
 const shellMock = vi.hoisted(() => ({ openExternal: vi.fn() }));
@@ -22,6 +23,9 @@ const diagnosticsMock = vi.hoisted(() => ({
   defaultExportFilename: vi.fn(() => 'tether-diagnostics-test.zip'),
 }));
 vi.mock('../diagnostics/diagnostics-service', () => diagnosticsMock);
+
+const displayRepairMock = vi.hoisted(() => ({ repairDisplay: vi.fn((): DisplayRepairResult => ({ ok: true })) }));
+vi.mock('../display/display-repair', () => displayRepairMock);
 
 import { IPC } from '../../shared/constants';
 import { registerSystemHandlers } from './system-handlers';
@@ -176,6 +180,14 @@ describe('system-handlers', () => {
       const result = await harness.invoke(IPC.DIAGNOSTICS_EXPORT);
       expect(diagnosticsMock.exportDiagnostics).toHaveBeenCalledWith(fakePath);
       expect(result).toEqual({ ok: true, path: fakePath, bytes: 100, files: [] });
+    });
+  });
+
+  describe('DISPLAY_REPAIR', () => {
+    it('repairs the display on behalf of the menu and returns the outcome', async () => {
+      displayRepairMock.repairDisplay.mockReturnValueOnce({ ok: false, reason: 'cooldown' });
+      expect(await harness.invoke(IPC.DISPLAY_REPAIR)).toEqual({ ok: false, reason: 'cooldown' });
+      expect(displayRepairMock.repairDisplay).toHaveBeenCalledWith('menu');
     });
   });
 });

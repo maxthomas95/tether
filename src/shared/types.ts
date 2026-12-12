@@ -609,6 +609,13 @@ export interface DiagnosticsExportResult {
   error?: string;
 }
 
+/** What asked for a display repair (for the log). */
+export type DisplayRepairTrigger = 'shortcut' | 'menu' | 'jump-list';
+
+export type DisplayRepairResult =
+  | { ok: true }
+  | { ok: false; reason: 'cooldown' | 'limit' | 'no-gpu-process' | 'failed' };
+
 export interface OpenFolderResult {
   ok: boolean;
   /** Absolute path of the folder that was opened (or attempted) — useful for showing in the UI. */
@@ -810,6 +817,10 @@ export interface TetherAPI {
     openUserDataFolder(): Promise<OpenFolderResult>;
     /** Reveal the Electron logs folder in the OS file manager. */
     openLogsFolder(): Promise<OpenFolderResult>;
+  };
+  display: {
+    /** Restart Chromium's GPU process so a window that stopped repainting redraws. Sessions keep running. */
+    repair(): Promise<DisplayRepairResult>;
   };
   keybindings: {
     get(): Promise<KeybindingOverrides>;
