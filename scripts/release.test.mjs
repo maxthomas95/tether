@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { hasChangelogPlaceholders, parseSha256Sums, verifySha256Sums } from './release.mjs';
+import { hasChangelogPlaceholders, localBranchExists, parseSha256Sums, verifySha256Sums } from './release.mjs';
+
+test('checks local release branches without a shell and distinguishes Git errors', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tether branch test-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  const branch = 'release/v0.8.0-beta.1';
+  assert.throws(() => localBranchExists(branch, join(cwd, 'missing')));
+  git('init', '-q');
+  git('-c', 'user.name=Tether', '-c', 'user.email=test@example.invalid', 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'fixture');
+  git('tag', branch);
+  assert.equal(localBranchExists(branch, cwd), false);
+  git('branch', branch);
+  assert.equal(localBranchExists(branch, cwd), true);
+});
 
 const shaA = 'a'.repeat(64);
 const shaB = 'b'.repeat(64);

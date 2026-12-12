@@ -276,17 +276,25 @@ function phasePreflight() {
   ok('preflight passed');
 }
 
+export function localBranchExists(branch, cwd = REPO_ROOT) {
+  // A missing ref is expected for a new release. Propagate other Git failures.
+  const result = spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.status === 1) return false;
+  if (result.status !== 0) throw new Error(result.stderr.trim() || 'Could not check local release branch');
+  return true;
+}
+
 function phaseReleaseBranch(version, prereleaseTag) {
   log(`Phase 2/12: release branch`);
   const branch = releaseBranchName(version, prereleaseTag);
   const currentBranch = sh('git rev-parse --abbrev-ref HEAD');
-  const branchExists = sh(`git rev-parse --verify --quiet ${branch} || true`);
 
   if (currentBranch === branch) {
     ok(`already on ${branch}`);
     return branch;
   }
-  if (branchExists) {
+  if (localBranchExists(branch)) {
     sh(`git checkout ${branch}`, { mutating: true });
     ok(`checked out existing ${branch}`);
     return branch;
