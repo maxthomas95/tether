@@ -47,6 +47,7 @@ export function PipPanel({ settings, sessions, activeSessionId, childCounts, upd
   // and the collapsed panel's shortcut. Opening one to read keeps it quiet.
   const followed = useMemo(() => sessions.filter(session => !session.parked), [sessions]);
   const pip = usePip(followed, activeSessionId, settings, childCounts, nudges);
+  const moodLabel = PIP_MOOD_LABELS[pip.mood];
   const contentId = useId();
   const waiting = followed.filter(session => session.id !== activeSessionId && session.state === 'waiting');
   const nextWaiting = waiting.find(session => session.waitingReason === 'permission') ?? waiting[0];
@@ -79,13 +80,13 @@ export function PipPanel({ settings, sessions, activeSessionId, childCounts, upd
       <span className="pip-announcement" role="status" aria-atomic="true">{pip.announcement}</span>
       <div className="pip-stage">
         <span className="pip-ground" aria-hidden="true" />
-        <button type="button" className="pip-pet-button" aria-label={`Pet Pip. ${PIP_MOOD_LABELS[pip.mood]}.`}
+        <button type="button" className="pip-pet-button" aria-label={`Pet Pip. ${moodLabel}.`}
           title="Pet Pip" onClick={pip.pet}><PipArtwork /></button>
         <span className="pip-emote" aria-hidden="true">{pip.emote}</span>
       </div>
       <div className="pip-footer">
         <span className="pip-following" title={pip.following}>{pip.following}</span>
-        {waitingButton ?? <span className="pip-mood">{PIP_MOOD_LABELS[pip.mood]}</span>}
+        {waitingButton ?? (moodLabel !== pip.following && <span className="pip-mood">{moodLabel}</span>)}
       </div>
     </div>}
   </section>;

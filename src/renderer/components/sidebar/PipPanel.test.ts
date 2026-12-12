@@ -93,6 +93,7 @@ describe('Pip sidebar interactions', () => {
     await render();
     expect(panel().dataset.mood).toBe('curious');
     expect(container.querySelector('.pip-announcement')?.textContent).toBe('');
+    expect(container.querySelector('.pip-footer')?.textContent).toBe('Keeping you company');
     await state('running');
     await state('waiting', 'permission');
     await act(async () => reportPipActivity('a'));
