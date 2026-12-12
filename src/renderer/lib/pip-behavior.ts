@@ -4,7 +4,7 @@ import { PIP_LINES, type PipEventKind } from './pip-lines';
 
 export type { PipEventKind } from './pip-lines';
 
-export type PipSession = Pick<SessionInfo, 'id' | 'label' | 'workingDir' | 'state' | 'waitingReason'>;
+export type PipSession = Pick<SessionInfo, 'id' | 'label' | 'workingDir' | 'state' | 'waitingReason' | 'parked'>;
 export type PipMood = 'curious' | 'busy' | 'permission' | 'waiting' | 'happy' | 'sleepy' | 'dizzy' | 'concerned' | 'typing';
 /** `sessionId` names the session a line is about, so the line can be retired once it stops being true. */
 export interface PipEvent {
@@ -124,7 +124,8 @@ export function pipEventHolds(event: PipEvent, sessions: readonly PipSession[], 
   const subject = sessions.find(session => session.id === event.sessionId);
   switch (event.kind) {
     case 'attention': return !!subject && subject.id !== activeId && subject.state === 'waiting';
-    case 'switch': return event.sessionId === activeId;
+    case 'submitted':
+    case 'switch': return !!subject && subject.id === activeId;
     case 'longTurn': return !!subject && subject.id === activeId && stateEventKind(subject) === 'ready';
     case 'delegated': return !!subject && subject.id === activeId && isWorking(subject);
     case 'working':

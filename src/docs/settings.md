@@ -301,9 +301,7 @@ The generic webhook is disabled while its URL is blank. When enabled, Tether sen
 
 Configure the optional **Webhook token** separately instead of embedding credentials in the endpoint URL. Tether sends it as a Bearer token and stores it encrypted with the OS keychain; it is sent only to HTTPS endpoints or loopback HTTP addresses, and saving it fails rather than falling back to plaintext when the keychain is unavailable.
 
-Muting a session suppresses both desktop notifications and generic webhook posts for that session.
-
-Individual sessions can be muted from the right-click menu in the sidebar — see [Sessions](sessions.md#muting-notifications).
+Right-click a session in the sidebar and choose [**Mute notifications**](sessions.md#muting-notifications) to silence its desktop alerts and webhook posts. Choose [**Park session**](sessions.md#parking-a-session) to also skip it in the waiting queue and Pip reminders.
 
 ## Shortcuts
 
@@ -385,7 +383,7 @@ The panel is off by default and ships without media. Files stay on your computer
 
 Choose **View → Pip Sidebar Pet** to invite Pip into the sidebar. Pip is a small cable gremlin with a terminal face, a linked-cable badge, and a looped tether tail. Its colors follow your Tether theme. It is off by default and can live alongside the GIF panel. **Show Pip in the sidebar** in **Settings → Pip** is the same switch.
 
-- Pip follows your focused session in single, split, and Canvas layouts. It reacts to starting or working agents, input and permission waits, idle sessions, stopped sessions, and sessions that ended unexpectedly. A ready-for-input reaction means the agent is waiting for you; it does not certify that a task or test succeeded.
+- Pip follows your focused session in single, split, and Canvas layouts and ignores parked sessions. It reacts to starting or working agents, input and permission waits, idle sessions, stopped sessions, and sessions that ended unexpectedly. A ready-for-input reaction means the agent is waiting for you. Check the terminal for the outcome of a task or test.
 - When a turn Pip watched from its start runs five minutes or longer, the ready reaction mentions how long it took. Pip also notices when the focused Claude or Codex session starts its first subagent or `codex exec` run; this follows **Show subagents in sidebar**, and OpenCode sessions have no child rows to notice.
 - When another session is waiting, the **waiting** button switches to it, prioritizing permission prompts. The button stays in the header while the panel is collapsed. While any session is blocked on a permission prompt, Pip stays alert until it is answered. Switching sessions quickly can make Pip dizzy. Click Pip, or focus it and press **Enter** or **Space**, to pet it.
 - Pip perks up and taps a tiny keyboard while you type in the focused terminal. Pressing **Enter** gets an occasional reaction; this signals a keypress, not proof that the CLI accepted a prompt. Keys, pasted text, and composed text count as typing; focus changes, mouse movement, and the terminal's own replies do not. Draft text is never collected for this animation.

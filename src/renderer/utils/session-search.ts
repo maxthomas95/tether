@@ -165,6 +165,7 @@ export interface SearchableSession {
   workingDir: string;
   environmentName: string;
   cliToolId: string;
+  parked?: boolean;
 }
 
 /** A ranked search hit: the original candidate plus its match metadata. */
@@ -185,9 +186,13 @@ export function searchSessions<T extends SearchableSession>(
   sessions: T[],
 ): Array<SearchHit<T>> {
   const hits: Array<{ hit: SearchHit<T>; index: number }> = [];
+  const trimmed = query.trim();
+  const parkedOnly = trimmed.split(' ', 1)[0].toLowerCase() === 'is:parked';
+  const text = parkedOnly ? trimmed.slice('is:parked'.length).trimStart() : trimmed;
 
   sessions.forEach((session, index) => {
-    const result = matchFields(query, [
+    if (parkedOnly && !session.parked) return;
+    const result = matchFields(text, [
       { key: 'label', text: session.label, weight: FIELD_WEIGHTS.label },
       { key: 'dir', text: session.workingDir, weight: FIELD_WEIGHTS.dir },
       { key: 'env', text: session.environmentName, weight: FIELD_WEIGHTS.env },

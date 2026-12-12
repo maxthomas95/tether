@@ -13,6 +13,12 @@ export interface AttentionCandidate {
   id: string;
   state: string;
   waitingReason?: string;
+  parked?: boolean;
+}
+
+/** Shared by the waiting count and all ways of jumping to the next wait. */
+export function needsAttention(session: AttentionCandidate): boolean {
+  return !session.parked && session.state === 'waiting';
 }
 
 /**
@@ -41,7 +47,7 @@ export function selectNextWaiting(
 
   const queue = sessions
     .map((session, index) => ({ session, index }))
-    .filter(({ session }) => session.state === 'waiting')
+    .filter(({ session }) => needsAttention(session))
     .sort((a, b) => {
       const aPermission = a.session.waitingReason === 'permission' ? 0 : 1;
       const bPermission = b.session.waitingReason === 'permission' ? 0 : 1;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENDED_STATUS, isEndedState, isSessionWorking, plainStatusDotClass } from './session-status';
+import { ENDED_STATUS, isEndedState, isSessionActive, isSessionWorking, plainStatusDotClass } from './session-status';
 
 describe('ended session presentation', () => {
   it('keeps a clean stop and a failure distinct', () => {
@@ -28,6 +28,17 @@ describe('ended session presentation', () => {
 });
 
 describe('isSessionWorking', () => {
+  it('keeps parked work out of active counts without bypassing stop confirmation', () => {
+    for (const state of ['running', 'waiting'] as const) {
+      const session = { state, waitingReason: 'permission' as const, parked: true };
+      expect(isSessionActive(session)).toBe(false);
+      expect(isSessionWorking(session)).toBe(true);
+      expect(plainStatusDotClass(state, true)).toBe('parked');
+    }
+    expect(plainStatusDotClass('dead', true)).toBe('dead');
+    expect(plainStatusDotClass('stopped', true)).toBe('stopped');
+  });
+
   it('is true while a turn is in flight or a permission prompt is open', () => {
     expect(isSessionWorking({ state: 'starting' })).toBe(true);
     expect(isSessionWorking({ state: 'running' })).toBe(true);

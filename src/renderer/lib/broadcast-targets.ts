@@ -5,13 +5,14 @@ import { getLeaves } from './layout-tree';
 export interface BroadcastSessionLike {
   id: string;
   state: SessionState;
+  parked?: boolean;
   environmentId: string | null;
 }
 
 export type BroadcastEnvironmentId = string | null;
 
 export function isBroadcastableSession(session: BroadcastSessionLike | undefined): boolean {
-  return !!session && session.state !== 'dead' && session.state !== 'stopped';
+  return !!session && !session.parked && session.state !== 'dead' && session.state !== 'stopped';
 }
 
 export function getDistinctBroadcastEnvironmentIds(

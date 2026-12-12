@@ -70,6 +70,7 @@ const api: TetherAPI = {
     list: (): Promise<SessionInfo[]> => ipcRenderer.invoke(IPC.SESSION_LIST),
     stop: (id: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_STOP, id),
     rename: (id: string, label: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_RENAME, id, label),
+    setParked: (id: string, parked: boolean): Promise<void> => ipcRenderer.invoke(IPC.SESSION_SET_PARKED, id, parked),
     remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_REMOVE, id),
     sendInput: (id: string, data: string): void => { ipcRenderer.send(IPC.SESSION_INPUT, id, data); },
     resize: (id: string, cols: number, rows: number): void => { ipcRenderer.send(IPC.SESSION_RESIZE, id, cols, rows); },

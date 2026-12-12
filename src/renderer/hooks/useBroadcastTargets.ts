@@ -9,6 +9,7 @@ import {
   getBroadcastSessionIds,
   getDistinctBroadcastEnvironmentIds,
   getBroadcastPaneIds,
+  isBroadcastableSession,
   wouldAddingSessionCrossBroadcastEnvironments,
 } from '../lib/broadcast-targets';
 
@@ -60,7 +61,7 @@ export function useBroadcastTargets({ root, enabled, sessions, environments, con
     if (!enabled) return;
     const sessionId = root ? findLeaf(root, paneId)?.sessionId : null;
     const session = sessionId ? sessions.find(candidate => candidate.id === sessionId) : undefined;
-    if (!session || session.state === 'stopped' || session.state === 'dead') return;
+    if (!session || !isBroadcastableSession(session)) return;
     if (selectedBroadcastIds.has(session.id)) {
       setSelectedBroadcastIds(prev => {
         const next = new Set(prev);

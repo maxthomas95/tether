@@ -48,6 +48,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('saves parking on its own, ignores status churn and respects a live unpark on reload', () => {
+  const session: SessionInfo = { id: 's1', workingDir: '/repo', label: 'Read later', environmentId: null,
+    createdAt: '', state: 'waiting', notificationsMuted: true, toolSessionId: 'native' };
+  render([session], true);
+  flushSave();
+  render([{ ...session, parked: true }], true);
+  flushSave();
+  const saved = save.mock.calls.at(-1)![0];
+  expect(saved).toEqual([{ workingDir: '/repo', label: 'Read later', toolSessionId: 'native', parked: true }]);
+  render([{ ...session, parked: true, state: 'idle' }], true);
+  flushSave();
+  expect(save).toHaveBeenCalledTimes(2);
+  const { orderedSessions } = reconnectWorkspace(saved, [session]);
+  expect(orderedSessions[0].parked).toBeUndefined();
+  render(orderedSessions, true);
+  flushSave();
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(save.mock.calls.at(-1)![0][0].parked).toBeUndefined();
+});
+
 it('keeps the original saved entry when every session fails to restore', () => {
   render();
   const failed = { workingDir: '/repo', label: 'Saved', launchSnapshotId: 'protected-1', toolSessionId: 'native-1' };

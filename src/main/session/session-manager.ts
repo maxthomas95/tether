@@ -176,6 +176,8 @@ export class Session {
    * stable across launches, which today only `savedWorkspace` provides).
    */
   notificationsMuted = false;
+  /** Independent of detector state and the user's separate notification mute. */
+  parked = false;
   /** Active codex session-id watcher, so we can cancel on removal. */
   codexDetectCancel: (() => void) | null = null;
   /** Ends the codex watcher after one last look, once the CLI has exited. */
@@ -241,6 +243,7 @@ export class Session {
       activity: this.activity || undefined,
       worktreeOf: this.worktreeOf || undefined,
       notificationsMuted: this.notificationsMuted || undefined,
+      parked: this.parked || undefined,
       launchProfileName: this.launchProfileName,
       launchSnapshotId: this.launchSnapshotId,
       codexLaunch: this.codexLaunch,
@@ -459,6 +462,7 @@ export class SessionManager {
       workingDir: session.workingDir,
       environmentName,
       notificationsMuted: session.notificationsMuted,
+      parked: session.parked,
     };
   }
 
@@ -473,6 +477,14 @@ export class SessionManager {
     const session = this.sessions.get(id);
     if (!session || session.notificationsMuted === muted) return;
     session.notificationsMuted = muted;
+    this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
+  }
+
+  /** Only publish metadata. The detector and transport keep running without replaying alerts on unpark. */
+  setParked(id: string, parked: boolean): void {
+    const session = this.sessions.get(id);
+    if (!session || session.parked === parked) return;
+    session.parked = parked;
     this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
   }
 
@@ -749,6 +761,8 @@ export class SessionManager {
       worktreeOf: opts.worktreeOf,
     });
     this.sessions.set(id, session);
+    this.callbacksMap.set(id, callbacks);
+    session.parked = opts.parked === true;
     session.launchSnapshotId = prepared.snapshotId;
     if (opts.restoreStopped) {
       session.state = 'stopped';
@@ -757,7 +771,6 @@ export class SessionManager {
       return session;
     }
     this.creatingSessions.add(session);
-    this.callbacksMap.set(id, callbacks);
     const isCurrent = () => !this.disposed && this.sessions.get(id) === session;
     const cancellationError = () => new Error('Session creation was canceled');
     const assertCurrent = (lateTransport?: SessionTransport) => {

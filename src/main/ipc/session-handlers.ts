@@ -36,8 +36,8 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
       send(IPC.SESSION_UPDATED, sessionId, info);
     },
     onExit(sessionId: string, exitInfo: SessionExitInfo) {
-      send(IPC.SESSION_EXITED, sessionId, exitInfo);
       const s = sessionManager.getSession(sessionId);
+      send(IPC.SESSION_EXITED, sessionId, s?.parked ? { ...exitInfo, parked: true } : exitInfo);
       if (s?.claudeSessionId && !s.usageSessionId) {
         usageService.untrackSession(s.claudeSessionId);
       }
@@ -91,6 +91,11 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
 
   ipc.handle(IPC.SESSION_RENAME, async (_event, sessionId: string, label: string) => {
     sessionManager.renameSession(sessionId, label);
+  });
+
+  ipc.handle(IPC.SESSION_SET_PARKED, (_event, sessionId: string, parked: boolean) => {
+    if (typeof sessionId !== 'string' || typeof parked !== 'boolean') throw new TypeError('Invalid session parking request');
+    sessionManager.setParked(sessionId, parked);
   });
 
   ipc.handle(IPC.SESSION_REMOVE, async (_event, sessionId: string) => {
@@ -185,5 +190,6 @@ function projectSavedSession(input: SavedSession): SavedSession {
     launchSnapshotId: input.launchSnapshotId,
     restorePending: input.restorePending === true ? true : undefined,
     stopped: input.stopped === true ? true : undefined,
+    parked: input.parked === true ? true : undefined,
   };
 }

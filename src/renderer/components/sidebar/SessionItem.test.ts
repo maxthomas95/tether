@@ -42,6 +42,20 @@ async function key(target: EventTarget, init: KeyboardEventInit) {
 }
 
 describe('status dot', () => {
+  it('shows a quiet Parked label through hook, cadence and permission changes, including off screen', async () => {
+    for (const state of ['running', 'starting', 'waiting', 'idle'] as const) {
+      await render({ nested: true, isVisibleInLayout: false,
+        session: session({ state, parked: true, waitingReason: state === 'waiting' ? 'permission' : undefined }) });
+      expect(dot().className).toBe('status-dot status-dot--parked');
+      expect(dot().getAttribute('aria-label')).toBe('Status: parked');
+      expect(dot().title).not.toMatch(/waiting|permission/i);
+      expect(view.container.querySelector('.session-path-text')?.textContent).toBe('Parked');
+    }
+    await render({ nested: true, session: session({ state: 'dead', parked: true }) });
+    expect(dot().className).toContain('status-dot--dead');
+    expect(row().textContent).toContain('Parked · Failed');
+  });
+
   it('distinguishes estimated waits from hook signals in grouped rows', async () => {
     await render({ nested: true, session: session({ state: 'waiting', statusSource: 'estimated' }) });
     expect(row().textContent).toContain('Possibly waiting');
@@ -136,6 +150,30 @@ describe('row', () => {
 });
 
 describe('actions menu', () => {
+  it('parks without selecting or stopping, stays parked when viewed, and unparks explicitly by keyboard', async () => {
+    const onToggleParked = vi.fn();
+    const onToggleNotificationsMuted = vi.fn();
+    const actions = await render({ onToggleParked, onToggleNotificationsMuted });
+    await click(menuButton());
+    await click(menuItem('Park session'));
+    expect(menu()).toBeNull();
+    expect(actions.onClick).not.toHaveBeenCalled();
+    expect(actions.onStop).not.toHaveBeenCalled();
+    expect(onToggleParked).toHaveBeenCalledExactlyOnceWith(true);
+    const parked = await render({ onToggleParked, onToggleNotificationsMuted,
+      session: session({ parked: true, notificationsMuted: true }) });
+    await click(row());
+    expect(parked.onClick).toHaveBeenCalledOnce();
+    expect(onToggleParked).toHaveBeenCalledOnce();
+    await key(row(), { key: 'ContextMenu' });
+    expect(menuLabels()).not.toContain('Unmute notifications');
+    await key(menuItem('Unpark session'), { key: 'Enter' });
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(row());
+    expect(onToggleParked.mock.calls).toEqual([[true], [false]]);
+    expect(onToggleNotificationsMuted).not.toHaveBeenCalled();
+  });
+
   it('offers only the actions that apply to the session', async () => {
     await render();
     await click(menuButton());

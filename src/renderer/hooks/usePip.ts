@@ -97,8 +97,9 @@ export function usePip(
   const active = settings.enabled && !settings.collapsed && visible;
   const motionAllowed = active && settings.motion && !reducedMotion;
   const session = sessions.find(item => item.id === activeSessionId);
+  const followedId = session?.id ?? null;
   const permissionPending = pipPermissionPending(sessions);
-  const comments = usePipComments(speech, activeSessionId, active, settings);
+  const comments = usePipComments(speech, followedId, active, settings);
   // Nudge occurrences already mentioned since Pip was turned on. Each is mentioned once.
   const mentioned = useRef(new Set<string>());
 
@@ -150,6 +151,7 @@ export function usePip(
     if (event) showEvent(event);
     // Retire a line once the state it describes has ended.
     setSpeech(moment => moment && !pipEventHolds(moment.event, sessions, activeSessionId) ? null : moment);
+    setExpression(moment => moment?.event.sessionId && !sessions.some(s => s.id === moment.event.sessionId) ? null : moment);
   }, [sessions, activeSessionId, active, showEvent, childCounts]);
 
   useEffect(() => {
@@ -184,21 +186,21 @@ export function usePip(
 
   useEffect(() => {
     setTyping(false);
-    if (!active || !activeSessionId) return;
+    if (!active || !followedId) return;
     let timer: ReturnType<typeof setTimeout>;
     const stop = onPipActivity(activity => {
-      if (activity.sessionId !== activeSessionId) return;
+      if (activity.sessionId !== followedId) return;
       clearTimeout(timer);
       if (activity.submitted) {
         setTyping(false);
-        showEvent({ kind: 'submitted', label: '' });
+        showEvent({ kind: 'submitted', label: '', sessionId: followedId });
       } else {
         setTyping(true);
         timer = setTimeout(() => setTyping(false), 1200);
       }
     });
     return () => { clearTimeout(timer); stop(); };
-  }, [active, activeSessionId, showEvent]);
+  }, [active, followedId, showEvent]);
 
   useEffect(() => {
     if (!active) return;

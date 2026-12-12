@@ -21,6 +21,7 @@ export interface NotifiedSession {
   environmentName?: string;
   /** When true, the session opted out of notifications. */
   notificationsMuted?: boolean;
+  parked?: boolean;
 }
 
 /**
@@ -147,7 +148,7 @@ export class NotificationService {
     if (!this.isSupportedFn()) return 'unsupported';
     const prefs = this.opts.getPrefs();
     if (!prefs[KIND_TO_PREF[kind]]) return 'pref-disabled';
-    if (session.notificationsMuted) return 'session-muted';
+    if (session.notificationsMuted || session.parked) return 'session-muted';
     if (prefs.suppressWhenFocused && this.isWindowFocused()) return 'window-focused';
 
     try {
