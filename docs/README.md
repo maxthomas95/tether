@@ -17,6 +17,8 @@ both on GitHub and inside Tether.
 - [Usage and quota](../src/docs/usage-quota.md) — estimates, remote collection, exports and privacy.
 - [Vault](../src/docs/vault.md) and [Git providers](../src/docs/git-providers.md).
 
+For firewall setup and opt-in services, see [Network destinations and privacy controls](NETWORK.md).
+
 ## Development and releases
 
 - [Architecture](ARCHITECTURE.md) — ownership, lifecycle, persistence and side channels.
