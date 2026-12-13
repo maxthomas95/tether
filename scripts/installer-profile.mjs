@@ -11,16 +11,18 @@ import { chromium } from 'playwright-core';
 const [, , mode, version] = process.argv;
 const { USERNAME, LOCALAPPDATA, RUNNER_TEMP } = process.env;
 assert.match(USERNAME, /^TetherCI[a-f0-9]{8}$/i);
-assert.ok(mode === 'seed' || mode === 'verify');
+assert.ok(['seed', 'verify', 'portable'].includes(mode));
 assert.ok(version === '0.7.0' || version === '0.8.1');
 const setup = join(import.meta.dirname, '..', 'Setup.exe');
 const legacy = version === '0.7.0' ? 'app-0.7.0' : 'app-0.8.1';
 const destination = version === '0.7.0'
   ? join(LOCALAPPDATA, 'Programs', 'Tether')
   : join(RUNNER_TEMP, USERNAME, 'Tools & SDKs \u03a9', 'Tether');
-const exe = mode === 'seed'
-  ? join(LOCALAPPDATA, 'tether', legacy, 'Tether.exe')
-  : join(destination, 'Tether.exe');
+const exe = {
+  seed: join(LOCALAPPDATA, 'tether', legacy, 'Tether.exe'),
+  verify: join(destination, 'Tether.exe'),
+  portable: join(import.meta.dirname, '..', 'portable', 'Tether.exe'),
+}[mode];
 const data = join(process.env.APPDATA, 'Tether', 'data.json');
 const app = spawn(exe, ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0'],
   { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -48,6 +50,9 @@ try {
       await config.set('setupComplete', 'true');
       await config.set('updateCheckEnabled', 'false');
       await config.set('theme', 'nord');
+      await config.setDefaultCliFlagsForTool('claude', ['--verbose']);
+      await config.setDefaultCliFlagsForTool('codex', ['--model trial']);
+      await config.setDefaultCliFlagsForTool('opencode', ['--pure']);
       await config.set('installerTestSecret', 'synthetic-profile-check');
     });
     const saved = JSON.parse(readFileSync(data, 'utf8'));
@@ -62,6 +67,10 @@ try {
     return Promise.all([config.get('theme'), config.get('installerTestSecret')]);
   });
   assert.deepEqual(values, ['nord', 'synthetic-profile-check']);
+  const flags = await page.evaluate(() => window.electronAPI.config.getDefaultCliFlagsPerTool());
+  assert.deepEqual(flags.claude, ['--verbose']);
+  assert.deepEqual(flags.codex, ['--model trial']);
+  assert.deepEqual(flags.opencode, ['--pure']);
   assert.equal(app.exitCode, null);
   const exited = once(app, 'exit');
   await page.getByRole('button', { name: 'File', exact: true }).click();

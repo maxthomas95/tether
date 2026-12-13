@@ -105,7 +105,16 @@ try {
   await fs.mkdir(isolatedHome, { recursive: true });
   await fs.copyFile(path.join(root, 'scripts', 'fixtures', 'terminal-smoke.cjs'), path.join(scratch, 'terminal-smoke.cjs'));
   const output = await launch();
+  assert.ok(await page.evaluate(() => typeof window.require === 'undefined' && typeof window.process === 'undefined'));
   await page.getByRole('dialog', { name: 'Setup wizard', exact: true }).getByRole('button', { name: 'Skip Setup', exact: true }).click();
+
+  assert.notEqual(await page.evaluate(() => window.electronAPI.config.get('cliHooksEnabled')), 'true');
+  const docsOpened = page.context().waitForEvent('page', { timeout });
+  await page.evaluate(() => window.electronAPI.docs.open({ page: 'getting-started' }));
+  const docs = await docsOpened;
+  await docs.getByRole('heading', { name: 'Installing on Windows', exact: true }).waitFor({ timeout });
+  await docs.evaluate(() => { setTimeout(() => window.close(), 50); });
+  await waitFor(() => docs.isClosed(), 'closing the documentation window');
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -163,7 +172,7 @@ try {
   assert.equal(saved.config.confirmQuitWithActiveSessions, 'false', 'saved quit confirmation preference');
   assert.deepEqual(errors, [], 'renderer errors after restart');
   await closeCleanly();
-  console.log('Windows packaged smoke passed: fresh setup, saved theme, local PTY, ordinary typing, resize, Stop, clean exit, restart.');
+  console.log('Windows packaged smoke passed: fresh setup, preload isolation, hooks off, shipped docs, saved theme, local PTY, ordinary typing, resize, Stop, clean exit, restart.');
 } catch (error) {
   await fs.mkdir(diagnostics, { recursive: true });
   await fs.writeFile(path.join(diagnostics, 'failure.txt'), `${error.stack}\n${errors.join('\n')}`);
