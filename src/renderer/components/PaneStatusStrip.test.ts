@@ -45,13 +45,22 @@ describe('remote usage pane smoke', () => {
 
   it('shows the native conversation identity and stale coverage in remote session details', async () => {
     getSession.mockResolvedValue(usage);
-    const session = { id: 'pane', cliTool: 'codex', toolSessionId: 'native-id', usageSessionId: usage.sessionId, remoteUsageStatus: 'unavailable', workingDir: '/work' } as SessionInfo;
+    const session = { id: 'pane', label: 'Route tests', cliTool: 'codex', toolSessionId: 'native-id', usageSessionId: usage.sessionId, remoteUsageStatus: 'unavailable', workingDir: '/work' } as SessionInfo;
     await act(async () => root.render(React.createElement(PaneStatusStrip, { sessionId: usage.sessionId, session, remoteStatus: 'unavailable' })));
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show session details"]')!.click());
     const rows = [...document.querySelectorAll('.session-inspector-row')];
     const value = (label: string) => rows.find(row => row.querySelector('dt')?.textContent === label)?.querySelector('dd')?.textContent;
     expect(value('Native ID')).toBe('native-id');
     expect(value('Usage Tracking')).toBe('Last collected remote totals; retrying');
+    expect(document.querySelector('.session-inspector-subtitle')?.textContent).toBe('Route tests');
+    const sections = [...document.querySelectorAll('.session-inspector-body section')];
+    expect(sections.map(section => section.querySelector('h3')?.textContent)).toEqual([
+      'Overview', 'Model and context', 'Activity', 'Usage',
+    ]);
+    expect(sections[2].textContent).toContain('Hook Health');
+    expect(sections[3].textContent).toContain('Last collected remote totals');
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('ignores an old pending-id response after remote discovery and a stale snapshot after a live update', async () => {
@@ -94,6 +103,16 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage strip availabi
     expect(await inspectorValue('Cost')).toBe('Unknown');
     expect(await inspectorValue('Messages')).toBe('Unknown');
     expect(await inspectorValue('Usage Tracking')).toBe('Unavailable; retrying');
+  });
+
+  it('keeps the full model and cost basis available in narrow panes', async () => {
+    const model = 'provider/a-very-long-model-name-that-needs-truncation';
+    await renderUsage({ ...usage, currentModel: model, models: [{ ...usage.models[0], model, pricingBasis: 'approximate' }] });
+    expect(container.querySelector('.pane-status-strip-model')?.getAttribute('title')).toBe(model);
+    expect(container.querySelector('.pane-status-strip-cost')?.getAttribute('title')).toBe('API equivalent (approx. pricing)');
+    expect(await inspectorValue('Cost Basis')).toContain(model);
+    const headings = [...document.querySelectorAll('.session-inspector-body h3')].map(node => node.textContent);
+    expect(headings.includes('Activity')).toBe(cliTool === 'codex');
   });
 
   it.each([undefined, 'unavailable'] as const)('retains known totals with a single stale label for remote status %s', async remoteStatus => {

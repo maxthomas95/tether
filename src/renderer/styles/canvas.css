@@ -43,7 +43,7 @@
 }
 .canvas-panel > .terminal-pane { border-radius: 5px; }
 .canvas-panel--focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 12px rgba(0, 0, 0, .18); }
-.canvas-panel .terminal-pane--focused { outline: none; }
+.canvas-panel .terminal-pane--focused::after { content: none; }
 .canvas-panel .terminal-pane-header { touch-action: none; }
 .canvas-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 380px; width: calc(100% - 48px); text-align: center; color: var(--text-secondary); cursor: default; }
 .canvas-empty strong { color: var(--text-primary); font-weight: 500; font-size: var(--text-lg); }

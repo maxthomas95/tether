@@ -193,11 +193,13 @@ If a session inside a split pane dies, the pane shows an in-pane overlay with **
 
 ### Session details
 
-The **⋯** button at the end of a pane's status strip opens **Session details**: the CLI, environment and project,
-the model and reasoning effort requested at launch and those last observed, context window and last request size,
-token, cache and cost totals with their cost basis, usage-tracking and hook health, active subagents, and the
-session's native ID. Values Tether has not observed are shown as unknown rather than guessed. Press **Esc** or click
-outside to close it.
+Click **⋯** at the bottom right of a pane to open **Session details**. Narrow panes hide some labels in the status strip, but you can still see the full breakdown here.
+
+- **Overview** shows the CLI, project, environment, model, launch profile, status source and session IDs.
+- **Usage** includes tracking status, message and token counts, cache totals, cost and how it was calculated.
+- For Codex, **Model and context** shows launch settings, observed reasoning effort, context window and last request size. **Activity** includes hook health, active subagents and compactions.
+
+Missing measurements appear as **Unknown**. Press **Esc** or click outside to close the dialog.
 
 ### Checking and updating a session's CLI
 

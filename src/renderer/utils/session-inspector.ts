@@ -33,6 +33,12 @@ export interface InspectorConfig {
   codexLifecycleHooksEnabled: boolean;
 }
 
+interface InspectorRow {
+  label: string;
+  value: string;
+  muted?: boolean;
+}
+
 export interface InspectorViewModel {
   stripModel: string | null;
   costLabel: string;
@@ -40,8 +46,7 @@ export interface InspectorViewModel {
   messageLabel: string;
   usageAvailable: boolean;
   collectionUnavailable: boolean;
-  hookHealth: HookHealthStatus;
-  rows: Array<{ label: string; value: string; muted?: boolean }>;
+  sections: Array<{ title: string; rows: InspectorRow[] }>;
 }
 
 export function shortenModel(model: string): string {
@@ -108,6 +113,40 @@ function statusDescription(session?: InspectableSession): string {
   return session?.statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity';
 }
 
+function tokenRow(label: string, count: number | null | undefined, unit = ''): InspectorRow {
+  return { label, value: formatTokens(count) + unit, muted: count === null || count === undefined };
+}
+
+function messageCountLabel(count: number | null): string {
+  if (count === null) return 'Unknown msgs';
+  return `${count} ${count === 1 ? 'msg' : 'msgs'}`;
+}
+
+function costDescription(usage: SessionUsage | null, cliReported: boolean) {
+  if (cliReported) {
+    return { costSourceLabel: 'CLI reported', costBasis: 'CLI reported; not a subscription invoice' };
+  }
+  const approximate = usage?.models?.filter(model => model.pricingBasis === 'approximate' || model.pricingBasis === 'unpriced');
+  if (approximate?.length) {
+    return {
+      costSourceLabel: 'API equivalent (approx. pricing)',
+      costBasis: `API-equivalent estimate; approximate or unpriced models: ${approximate.map(model => model.model).join(', ')}; not a subscription invoice`,
+    };
+  }
+  return { costSourceLabel: 'API equivalent', costBasis: 'API-equivalent estimate; not a subscription invoice' };
+}
+
+function activityRows(activity: CodexSessionActivity | undefined, hookHealth: HookHealthStatus): InspectorRow[] {
+  return [
+    { label: 'Hook Health', value: hookHealthLabel(hookHealth) },
+    { label: 'Activity Phase', value: activity?.phase ?? 'Unknown', muted: !activity?.phase },
+    { label: 'Last Hook Event', value: formatTimestamp(activity?.lastHookAt), muted: !activity?.lastHookAt },
+    { label: 'Active Subagents', value: activity ? String(activity.activeSubagentIds.length) : 'Unknown', muted: !activity },
+    { label: 'Compactions', value: activity ? String(activity.compactionCount) : 'Unknown', muted: !activity },
+    { label: 'Observed Activity Model', value: activity?.observedModel ? shortenModel(activity.observedModel) : 'Unknown', muted: !activity?.observedModel },
+  ];
+}
+
 export function buildInspectorViewModel(args: {
   nativeSessionId?: string;
   tetherSessionId?: string | null;
@@ -121,85 +160,68 @@ export function buildInspectorViewModel(args: {
   const remoteStatus = args.remoteStatus ?? session?.remoteUsageStatus;
   const collectionUnavailable = args.usage?.collectionStatus === 'unavailable' || remoteStatus === 'unavailable';
   const usage = args.usage?.collectionStatus === 'unavailable' && !args.usage.observedAt ? null : args.usage;
-  const model = latestModel(usage, session);
   const usageAvailable = usage !== null;
   const messageCount = usage?.messageCount ?? null;
   const costLabel = usageAvailable ? formatCost(usage.totalCost) : 'Unknown';
-  const cliReportedCost = args.usage?.costSource === 'reported';
-  const nonExactPricingModels = cliReportedCost
-    ? []
-    : (usage?.models ?? []).filter(model => model.pricingBasis === 'approximate' || model.pricingBasis === 'unpriced');
-  let costSourceLabel = 'API equivalent';
-  let costBasis = 'API-equivalent estimate; not a subscription invoice';
-  if (cliReportedCost) {
-    costSourceLabel = 'CLI reported';
-    costBasis = 'CLI reported; not a subscription invoice';
-  } else if (nonExactPricingModels.length > 0) {
-    costSourceLabel = 'API equivalent (approx. pricing)';
-    costBasis = `API-equivalent estimate; approximate or unpriced models: ${nonExactPricingModels.map(model => model.model).join(', ')}; not a subscription invoice`;
-  }
-  const hookHealth = describeHookHealth(session, environment, config);
-  const activity = session?.activity;
+  const { costSourceLabel, costBasis } = costDescription(usage, args.usage?.costSource === 'reported');
   const cliTool = session?.cliTool ?? args.usage?.cliTool ?? 'claude';
   const isCodex = cliTool === 'codex';
   const launchProfile = session?.launchProfileName ?? 'Default';
-  const stripModel = isCodex ? model : usageModel(usage);
-  const rows: InspectorViewModel['rows'] = [
-    { label: 'Native ID', value: nativeSessionId ?? 'Unknown', muted: !nativeSessionId },
-    { label: 'Tether ID', value: tetherSessionId ?? session?.id ?? 'Unknown', muted: !(tetherSessionId ?? session?.id) },
+  const model = isCodex ? latestModel(usage, session) : usageModel(usage);
+  const stripModel = model ? shortenModel(model) : null;
+  const fallbackEnvironment = session?.environmentId ? 'Unknown environment' : 'Local';
+  const overview: InspectorRow[] = [
     { label: 'CLI', value: cliTool },
     { label: 'Project', value: session?.workingDir ?? 'Unknown', muted: !session?.workingDir },
-    { label: 'Environment', value: environment ? `${environment.name} (${environment.type})` : session?.environmentId ? 'Unknown environment' : 'Local' },
+    { label: 'Environment', value: environment ? `${environment.name} (${environment.type})` : fallbackEnvironment },
+    { label: isCodex ? 'Latest Observed Model' : 'Usage Model', value: stripModel ?? 'Unknown', muted: !stripModel },
     { label: 'Resumed', value: resumeDescription(session) },
     { label: 'Tether Launch Profile', value: launchProfile },
     { label: 'Status source', value: statusDescription(session) },
+    { label: 'Native ID', value: nativeSessionId ?? 'Unknown', muted: !nativeSessionId },
+    { label: 'Tether ID', value: tetherSessionId ?? session?.id ?? 'Unknown', muted: !(tetherSessionId ?? session?.id) },
   ];
 
+  const sections: InspectorViewModel['sections'] = [{ title: 'Overview', rows: overview }];
   if (isCodex) {
-    rows.push(
+    const hookHealth = describeHookHealth(session, environment, config);
+    const context: InspectorRow[] = [
       { label: 'Native Codex Profile', value: session?.codexLaunch?.profile ?? 'Unknown', muted: !session?.codexLaunch?.profile },
       { label: 'Requested Launch Model', value: session?.codexLaunch?.model ?? 'Unknown', muted: !session?.codexLaunch?.model },
       { label: 'Requested Launch Reasoning', value: session?.codexLaunch?.reasoningEffort ?? 'Unknown', muted: !session?.codexLaunch?.reasoningEffort },
-      { label: 'Latest Observed Model', value: model ? shortenModel(model) : 'Unknown', muted: !model },
       { label: 'Observed Reasoning Effort', value: usage?.currentReasoningEffort ?? 'Unknown', muted: !usage?.currentReasoningEffort },
-      { label: 'Last Request Size', value: `${formatTokens(usage?.contextUsedTokens)} tokens`, muted: usage?.contextUsedTokens === null || usage?.contextUsedTokens === undefined },
+      tokenRow('Last Request Size', usage?.contextUsedTokens, ' tokens'),
       { label: 'Context Note', value: 'Last reported request size; not live remaining context' },
-      { label: 'Context Window', value: `${formatTokens(usage?.contextWindowTokens)} tokens`, muted: usage?.contextWindowTokens === null || usage?.contextWindowTokens === undefined },
+      tokenRow('Context Window', usage?.contextWindowTokens, ' tokens'),
       { label: 'Metadata Observed', value: formatTimestamp(usage?.observedAt), muted: !usage?.observedAt },
-      { label: 'Activity Phase', value: activity?.phase ?? 'Unknown', muted: !activity?.phase },
-      { label: 'Last Hook Event', value: formatTimestamp(activity?.lastHookAt), muted: !activity?.lastHookAt },
-      { label: 'Active Subagents', value: activity ? String(activity.activeSubagentIds.length) : 'Unknown', muted: !activity },
-      { label: 'Compactions', value: activity ? String(activity.compactionCount) : 'Unknown', muted: !activity },
-      { label: 'Observed Activity Model', value: activity?.observedModel ? shortenModel(activity.observedModel) : 'Unknown', muted: !activity?.observedModel },
-      { label: 'Hook Health', value: hookHealthLabel(hookHealth) },
+    ];
+    sections.push(
+      { title: 'Model and context', rows: context },
+      { title: 'Activity', rows: activityRows(session?.activity, hookHealth) },
     );
-  } else {
-    rows.push({ label: 'Usage Model', value: stripModel ? shortenModel(stripModel) : 'Unknown', muted: !stripModel });
   }
 
-  rows.push(
+  const totals: InspectorRow[] = [
+    { label: 'Usage Tracking', value: usageTrackingLabel(collectionUnavailable, usageAvailable, remoteStatus, environment), muted: !usageAvailable || collectionUnavailable },
     { label: 'Cost', value: costLabel, muted: !usageAvailable },
     { label: 'Cost Basis', value: costBasis },
     { label: 'Messages', value: messageCount === null ? 'Unknown' : String(messageCount), muted: messageCount === null },
-    { label: 'Input Tokens', value: formatTokens(usage?.inputTokens), muted: usage?.inputTokens === null || usage?.inputTokens === undefined },
-    { label: 'Output Tokens', value: formatTokens(usage?.outputTokens), muted: usage?.outputTokens === null || usage?.outputTokens === undefined },
-    { label: 'Reasoning Tokens', value: formatTokens(usage?.reasoningTokens), muted: usage?.reasoningTokens === null || usage?.reasoningTokens === undefined },
-    { label: 'Cache Created', value: formatTokens(usage?.cacheCreationTokens), muted: usage?.cacheCreationTokens === null || usage?.cacheCreationTokens === undefined },
-    { label: 'Cache Read', value: formatTokens(usage?.cacheReadTokens), muted: usage?.cacheReadTokens === null || usage?.cacheReadTokens === undefined },
-    { label: 'Usage Tracking', value: usageTrackingLabel(collectionUnavailable, usageAvailable, remoteStatus, environment), muted: !usageAvailable || collectionUnavailable },
-  );
+    tokenRow('Input Tokens', usage?.inputTokens),
+    tokenRow('Output Tokens', usage?.outputTokens),
+    tokenRow('Reasoning Tokens', usage?.reasoningTokens),
+    tokenRow('Cache Created', usage?.cacheCreationTokens),
+    tokenRow('Cache Read', usage?.cacheReadTokens),
+  ];
+  sections.push({ title: 'Usage', rows: totals });
 
   return {
-    stripModel: stripModel ? shortenModel(stripModel) : null,
+    stripModel,
     costLabel,
     costSourceLabel,
-    messageLabel: messageCount === null
-      ? 'Unknown msgs'
-      : `${messageCount} ${messageCount === 1 ? 'msg' : 'msgs'}`,
+    messageLabel: messageCountLabel(messageCount),
     usageAvailable,
     collectionUnavailable,
-    hookHealth,
-    rows,
+    sections,
   };
 }
 

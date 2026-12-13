@@ -37,7 +37,10 @@ describe('CLI maintenance dialog', () => {
   it('preserves fast raw output and completion events that precede the IPC reply', async () => {
     const pending = deferred<CliMaintenanceRun>(); mocks.start.mockReturnValue(pending.promise);
     await view.render(React.createElement(CliMaintenanceDialog, { environments, sessions: [], theme: {}, onClose: vi.fn() }));
+    const tabs = view.container.querySelector<HTMLElement>('[role="tablist"]')!;
+    expect(tabs.hidden).toBe(true);
     await click(button(view.container, 'Check version'));
+    expect(tabs.hidden).toBe(false);
     const request = mocks.start.mock.calls[0][0];
     expect(request).toMatchObject({ tool: 'codex', action: 'check', method: 'native' });
     expect(control('Target').disabled).toBe(true);
@@ -49,6 +52,8 @@ describe('CLI maintenance dialog', () => {
     expect(mocks.write).toHaveBeenCalledWith('\x1b[32m原始\r\n');
     expect(view.container.querySelector('[role="status"]')?.textContent).toContain('Commands finished');
     expect(control('Target').disabled).toBe(false);
+    await change(control('CLI'), 'claude');
+    expect(tabs.hidden).toBe(true);
   });
   it('preselects Claude and the SSH session context, and cancels when the dialog closes', async () => {
     const sessions: SessionInfo[] = [{ id: 'session', label: 'Work', workingDir: '/repo', environmentId: 'ssh', state: 'waiting', createdAt: '' }];

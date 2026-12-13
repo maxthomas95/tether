@@ -17,6 +17,7 @@ import {
 } from '../utils/usage-explorer';
 import { CLI_TOOL_REGISTRY, type CliToolId } from '../../shared/cli-tools';
 import type { EnvironmentInfo, SessionInfo, UsageInfo } from '../../shared/types';
+import { Icon } from './Icon';
 import '../styles/usage-explorer.css';
 
 interface UsageHistoryDialogProps {
@@ -85,7 +86,7 @@ function FilterGroup({ label, options, selected, onToggle }: FilterGroupProps) {
       <legend>{label}</legend>
       <div className="usage-explorer-filter__choices">
         {options.map(option => (
-          <label key={option.value} className="usage-explorer-check" title={option.title}>
+          <label key={option.value} className="usage-explorer-check" title={option.title ?? option.label}>
             <input
               type="checkbox"
               checked={selected.includes(option.value)}
@@ -133,12 +134,14 @@ function SessionRow({ row, expanded, onToggle }: SessionRowProps) {
         aria-expanded={expanded}
       >
         <td>
-          <span className="usage-explorer-chevron" aria-hidden="true">{expanded ? 'v' : '>'}</span>
-          <span>{row.label}</span>
-          {row.approximate && <span className="usage-explorer-badge">approx</span>}
+          <div className="usage-explorer-session">
+            <Icon name="chevron" size={13} />
+            <span title={row.label}>{row.label}</span>
+            {row.approximate && <span className="usage-explorer-badge">approx</span>}
+          </div>
         </td>
         <td>{cliToolName(row.cliTool)}</td>
-        <td>{row.environmentLabel}</td>
+        <td title={row.environmentLabel}>{row.environmentLabel}</td>
         <td title={row.project}>{projectDisplayName(row.project)}</td>
         <td>{row.lastDate ?? 'Unknown'}</td>
         <td className="usage-explorer-number">{formatTokens(row.tokens)}</td>
@@ -290,7 +293,21 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
   if (!isOpen) return null;
 
   const maxDailyCost = Math.max(0, ...explorer.daily.map(day => day.cost));
+  const tickInterval = Math.max(1, Math.ceil(explorer.daily.length / 8));
   const empty = !dialogUsage || explorer.sessions.length === 0;
+
+  const sortHeader = (key: UsageSortKey, label: string) => {
+    const active = sortKey === key;
+    const direction = sortDirection === 'asc' ? 'ascending' : 'descending';
+    return (
+      <th aria-sort={active ? direction : undefined} className={key === 'cost' || key === 'tokens' ? 'usage-explorer-number' : undefined}>
+        <button onClick={() => chooseSort(key)}>
+          {label}
+          {active && <Icon name="chevron" size={12} />}
+        </button>
+      </th>
+    );
+  };
 
   return (
     <div className="dialog-overlay" onClick={onClose} onKeyDown={onKeyActivate(onClose)} role="button" tabIndex={-1}>
@@ -299,38 +316,40 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
         if (event.key === 'Escape') onClose();
       }} role="dialog" aria-modal="true" aria-label="Usage history" tabIndex={-1}>
         <div className="dialog-header">
-          <span>Usage history</span>
-          <button className="dialog-close" aria-label="Close dialog" onClick={onClose}>&times;</button>
-        </div>
-        <div className="dialog-body usage-explorer">
-          <div className="usage-explorer-presets" aria-label="Date range">
+          <h2 className="dialog-title">Usage history</h2>
+          <div className="usage-explorer-presets" role="group" aria-label="Date range">
             {DATE_PRESETS.map(preset => (
               <button
                 key={preset.value}
-                className={`usage-explorer-preset ${filters.datePreset === preset.value ? 'usage-explorer-preset--active' : ''}`}
+                className="usage-explorer-preset"
                 onClick={() => setDatePreset(preset.value)}
                 aria-pressed={filters.datePreset === preset.value}
               >
                 {preset.label}
               </button>
             ))}
-            {filters.datePreset === 'custom' && (
-              <div className="usage-explorer-custom-range">
-                <input
-                  type="date"
-                  value={filters.customStartDate}
-                  onChange={event => setFilters(prev => ({ ...prev, customStartDate: event.target.value }))}
-                  aria-label="Custom start date"
-                />
-                <input
-                  type="date"
-                  value={filters.customEndDate}
-                  onChange={event => setFilters(prev => ({ ...prev, customEndDate: event.target.value }))}
-                  aria-label="Custom end date"
-                />
-              </div>
-            )}
           </div>
+          <button className="dialog-close" aria-label="Close dialog" onClick={onClose}><Icon name="close" /></button>
+        </div>
+        <div className="dialog-body usage-explorer">
+          {filters.datePreset === 'custom' && (
+            <div className="usage-explorer-custom-range">
+              <span>Date range (UTC)</span>
+              <input
+                type="date"
+                value={filters.customStartDate}
+                onChange={event => setFilters(prev => ({ ...prev, customStartDate: event.target.value }))}
+                aria-label="Custom start date"
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={filters.customEndDate}
+                onChange={event => setFilters(prev => ({ ...prev, customEndDate: event.target.value }))}
+                aria-label="Custom end date"
+              />
+            </div>
+          )}
 
           <div className="usage-explorer-filters">
             <FilterGroup label="CLI" options={explorer.options.cliTools.map(option => ({ ...option, label: cliToolName(option.value) }))} selected={filters.cliTools} onToggle={value => setFilterList('cliTools', value as CliToolId)} />
@@ -340,7 +359,7 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
           </div>
 
           <div className="usage-explorer-tiles">
-            <SummaryTile label={explorer.dateRange.label} value={formatCost(explorer.totals.cost)} meta={`${explorer.totals.sessions} sessions, ${formatTokens(explorer.totals.tokens)} tokens`} />
+            <SummaryTile label={explorer.dateRange.label} value={formatCost(explorer.totals.cost)} meta={`${explorer.totals.sessions} ${explorer.totals.sessions === 1 ? 'session' : 'sessions'}, ${formatTokens(explorer.totals.tokens)} tokens`} />
             <SummaryTile label={explorer.comparison.label} value={explorer.comparison.available ? formatCost(explorer.comparison.totals.cost) : 'n/a'} meta={explorer.comparison.available ? `${percentDelta(explorer.totals.cost, explorer.comparison.totals.cost)} vs prior` : 'No finite comparison'} />
             <SummaryTile label="Messages" value={formatMessageCount(explorer.totals.messages)} meta={`${formatTokens(explorer.totals.inputTokens)} in, ${formatTokens(explorer.totals.outputTokens)} out`} />
             <SummaryTile label="Cache" value={cacheHitLabel(explorer.totals.inputTokens, explorer.totals.cacheReadTokens, explorer.totals.cacheCreationTokens)} meta={`${formatTokens(explorer.totals.cacheReadTokens)} read`} />
@@ -362,18 +381,18 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
             </p>
           )}
 
-          <div className="usage-explorer-chart" aria-label="Daily usage trend">
+          <div className="usage-explorer-chart" role="group" aria-label="Daily usage trend">
             {explorer.daily.map((day, index) => (
               <button
                 key={day.date}
                 className={`usage-explorer-chart__bar ${day.approximate ? 'usage-explorer-chart__bar--approx' : ''} ${day.cost === 0 ? 'usage-explorer-chart__bar--zero' : ''}`}
-                style={{ '--bar-height': `${maxDailyCost > 0 ? (day.cost / maxDailyCost) * 84 : 0}px` } as React.CSSProperties}
+                style={{ '--bar-height': `${maxDailyCost > 0 ? (day.cost / maxDailyCost) * 100 : 0}%` } as React.CSSProperties}
                 onClick={() => selectDay(day.date)}
                 title={`${day.date} UTC: ${formatCost(day.cost)}`}
                 aria-label={`${day.date} UTC: ${formatCost(day.cost)}`}
               >
                 <span />
-                <small>{index % Math.max(1, Math.ceil(explorer.daily.length / 10)) === 0 ? day.date.slice(8) : ''}</small>
+                {index % tickInterval === 0 && <small>{day.date.slice(5)}</small>}
               </button>
             ))}
           </div>
@@ -392,13 +411,13 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
               <table className="usage-explorer-ledger">
                 <thead>
                   <tr>
-                    <th><button onClick={() => chooseSort('session')}>Session</button></th>
+                    {sortHeader('session', 'Session')}
                     <th>CLI</th>
                     <th>Environment</th>
                     <th>Project</th>
-                    <th><button onClick={() => chooseSort('lastActivity')}>Last</button></th>
-                    <th><button onClick={() => chooseSort('tokens')}>Tokens</button></th>
-                    <th><button onClick={() => chooseSort('cost')}>Cost</button></th>
+                    {sortHeader('lastActivity', 'Last')}
+                    {sortHeader('tokens', 'Tokens')}
+                    {sortHeader('cost', 'Cost')}
                   </tr>
                 </thead>
                 <tbody>
@@ -415,9 +434,9 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
             )}
           </div>
         </div>
-        <div className="dialog-footer">
-          <p className="form-hint usage-explorer-footer">
-            API estimates or CLI-reported costs; not subscription invoices. Reasoning tokens are shown separately and are already included in output totals.
+        <div className="dialog-footer dialog-footer--hint">
+          <p className="form-hint">
+            Costs use API estimates or CLI reports and may differ from subscription bills. Output totals include reasoning tokens.
           </p>
           <button className="form-btn" onClick={onClose}>Close</button>
         </div>

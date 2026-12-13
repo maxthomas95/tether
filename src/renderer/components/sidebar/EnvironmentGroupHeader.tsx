@@ -120,8 +120,9 @@ export function EnvironmentGroupHeader({
         if (sourceId && sourceId !== environment.id) onDropEnvironment(sourceId, environment.id, dropPositionFor(e));
       }}
     >
-      <span>
-        {collapsed ? '▶' : '▼'} {environment.name}
+      <span className="env-group-label">
+        <Icon name="chevron" size={14} style={{ transform: collapsed ? undefined : 'rotate(90deg)' }} />
+        <span className="env-group-name" title={environment.name}>{environment.name}</span>
         {runningCount > 0 && (
           <span className="env-group-active"> {runningCount} active</span>
         )}

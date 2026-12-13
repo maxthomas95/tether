@@ -85,7 +85,9 @@ Requirements and limits:
 
 ## Per-Session Cost Strip
 
-The pane footer shows available usage and its cost source: **API equivalent** for estimates, or **CLI reported** for native OpenCode and legacy Crush amounts. Click its details control to inspect the native conversation ID, working directory, environment, launch profile, tracking coverage and cost basis. Costs do not represent subscription invoices.
+The pane footer shows available usage and its cost source. **API equivalent** marks estimates and **CLI reported** marks native OpenCode and legacy Crush amounts. Neither is a subscription invoice.
+
+In a narrow pane, hover over the model or cost to see the full model name or cost source. Click **⋯** to open [Session details](sessions.md#session-details) for the complete breakdown, including tracking coverage and cost basis.
 
 For Codex, details distinguish requested launch overrides from the latest observed model and reasoning effort. The last reported request size and context-window capacity are shown when available. This is a transcript observation, not a live measurement of remaining context. Missing metadata is labelled unavailable instead of being presented as a measured zero.
 
@@ -99,7 +101,9 @@ The sidebar footer shows today's cost and a seven-day sparkline. Click it to ope
 
 Filter by CLI, project, environment, model and UTC date range. Compare the selected period with the preceding period of the same length, inspect the daily trend and click a day to narrow the session ledger. Projects are listed by folder name, with the parent folder added when two share a name; hover a name for the full path. Claude sessions that Tether did not launch take their path from the transcript, and fall back to Claude's own project folder name (for example `C--repo-tether`) only when the transcript records none.
 
-Filter checkboxes use the current theme's accent color and follow its light or dark appearance.
+Filter checkboxes use the current theme's accent color and follow its light or dark appearance. Choose a date range in the header. The chart labels show UTC month and day. Hover a bar for the full date and cost.
+
+Select **Session**, **Last**, **Tokens**, or **Cost** to sort the table. The arrow shows the current direction. Select the same heading again to reverse it.
 
 The sortable ledger expands into per-model input, output, cache and reasoning breakdowns. Model and date filters use the matching daily model usage rather than a conversation's entire lifetime. Unknown daily timing is included only in all-time views and is labelled; approximate snapshots remain distinguishable. No conversation text is displayed.
 

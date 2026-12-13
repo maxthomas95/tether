@@ -1,6 +1,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react';
 import { SessionItem } from './SessionItem';
 import { ChildAgentRows } from './ChildAgentRows';
+import { Icon } from '../Icon';
 import type { ChildAgentInfo, ChildAgentList } from '../../../shared/child-agents';
 import type { SessionInfo, EnvironmentType } from '../../../shared/types';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
@@ -137,6 +138,7 @@ export function RepoGroup({
     if (showMenu) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [editing, showMenu]);
   const branchStatus = useBranchStatus(repoPath, environmentType === 'local');
+  const dirtyHint = branchStatus && branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : '';
 
   // Close context menu on outside click
   useEffect(() => {
@@ -263,9 +265,7 @@ export function RepoGroup({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          <span className="repo-group-chevron">
-            {collapsed ? '\u25b8' : '\u25be'}
-          </span>
+          <Icon name="chevron" size={12} style={{ transform: collapsed ? undefined : 'rotate(90deg)' }} />
           {editing ? <input
             ref={nameInput} aria-label="Repo group name" className="session-rename-input repo-group-rename"
             defaultValue={displayName ?? dirName} placeholder={dirName} maxLength={80}
@@ -284,7 +284,7 @@ export function RepoGroup({
           {!editing && branchStatus && (
             <span
               className="repo-group-branch"
-              title={`Branch ${branchStatus.branch}${branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : ''}`}
+              title={`Branch ${branchStatus.branch}${dirtyHint}`}
             >
               {branchStatus.branch}
               {branchStatus.dirtyCount > 0 && <span className="repo-group-dirty">●{branchStatus.dirtyCount}</span>}

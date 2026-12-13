@@ -7,6 +7,7 @@ import type { CoderWorkspace, EnvironmentInfo, SessionInfo } from '../../shared/
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { extractErrorMessage } from '../utils/errors';
+import { Icon } from './Icon';
 import '../styles/cli-maintenance.css';
 
 const TOOLS: MaintainableCliTool[] = ['codex', 'claude', 'opencode'];
@@ -14,6 +15,16 @@ const PHASES = { locate: 'Locating executable', before: 'Checking installed vers
 type Phase = CliMaintenanceRun['phase'];
 const OUTPUT_LABELS: Record<Phase, string> = { locate: 'Executable path', before: 'Version before', update: 'Updater', after: 'Version after' };
 const PHASE_IDS = Object.keys(PHASES) as Phase[];
+
+function maintenanceStatus(run: CliMaintenanceRun | null) {
+  if (!run) return 'Run a version check to see the executable path and installed version.';
+  switch (run.status) {
+    case 'running': return `${PHASES[run.phase]}…`;
+    case 'failed': return run.error ?? `Command failed (exit ${run.exitCode}).`;
+    case 'cancelled': return 'Maintenance cancelled.';
+    case 'completed': return 'Commands finished. Review the installed version below.';
+  }
+}
 
 interface Props {
   environments: EnvironmentInfo[];
@@ -37,12 +48,14 @@ export function CliMaintenanceDialog({ environments, sessions, initialEnvironmen
   const [shownPhase, setShownPhase] = useState<Phase>('locate');
   const [visitedPhases, setVisitedPhases] = useState<Set<Phase>>(new Set(['locate']));
   const dialogRef = useRef<HTMLDivElement>(null);
+  const outputRef = useRef<HTMLDivElement>(null);
   const terminalContainers = useRef<Partial<Record<Phase, HTMLDivElement | null>>>({});
   const terminals = useRef<Partial<Record<Phase, { terminal: Terminal; fit: FitAddon }>>>({});
   const activePhase = useRef<Phase>('locate');
   const runId = useRef<string | null>(null);
   const running = useRef(false);
   const busy = run?.status === 'running';
+  const commandId = run?.id;
   const sessionId = target.startsWith('session:') ? target.slice(8) : undefined;
   const session = sessions.find(s => s.id === sessionId);
   const environmentId = sessionId ? session?.environmentId ?? undefined : target.slice(4) || undefined;
@@ -59,6 +72,11 @@ export function CliMaintenanceDialog({ environments, sessions, initialEnvironmen
   }, [onClose]);
   useEscapeKey(close);
   useFocusTrap(dialogRef);
+
+  // Reveal the new terminal on short windows, without scrolling again on phase changes.
+  useEffect(() => {
+    if (commandId) outputRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [commandId]);
 
   useEffect(() => {
     setWorkspaces([]);
@@ -170,10 +188,12 @@ export function CliMaintenanceDialog({ environments, sessions, initialEnvironmen
   return (
     <div className="dialog-overlay">
       <div ref={dialogRef} className="dialog cli-maintenance-dialog" role="dialog" aria-modal="true" aria-labelledby="cli-maintenance-title">
-        <div className="dialog-header"><h2 id="cli-maintenance-title">CLI tools</h2><button className="dialog-close" onClick={close} aria-label={busy ? 'Cancel maintenance and close' : 'Close CLI tools'}>×</button></div>
+        <div className="dialog-header">
+          <h2 className="dialog-title" id="cli-maintenance-title">CLI tools</h2>
+          <button className="dialog-close" onClick={close} aria-label={busy ? 'Cancel maintenance and close' : 'Close CLI tools'}><Icon name="close" /></button>
+        </div>
         <div className="dialog-body">
-          <p className="form-hint">Check and update the CLI installed on a selected machine or workspace.</p>
-          <div className="cli-maintenance-controls">
+          <div className={`cli-maintenance-controls${coder && !sessionId ? ' cli-maintenance-controls--workspace' : ''}`}>
             <label className="form-label">CLI<select aria-label="CLI" className="form-input" value={tool} disabled={busy} onChange={e => { setTool(e.target.value as MaintainableCliTool); setMethod('native'); resetOutput(); }}>
               {TOOLS.map(id => <option key={id} value={id}>{CLI_TOOL_REGISTRY[id].displayName}</option>)}
             </select></label>
@@ -190,11 +210,18 @@ export function CliMaintenanceDialog({ environments, sessions, initialEnvironmen
           </div>
           {workspaceError && <p role="alert" className="cli-maintenance-error">{workspaceError}</p>}
           <p className="form-hint">Target: <strong>{targetName}</strong>{coder ? ` · ${session?.workingDir.split('::')[0] ?? (workspace || 'workspace required')}` : ''}. {session ? 'Uses this session’s PATH and CLI home settings.' : 'Uses app and environment variables.'}</p>
-          <p className="form-hint">Choose the method used to install this CLI. Updates can affect every session using that installation. Tool updaters use their existing settings; package-manager options use the indicated package or channel.</p>
-          <div className="cli-maintenance-command"><span>Update command</span><code>{selectedMethod.file} {selectedMethod.args.join(' ')}</code></div>
-          <div className="cli-maintenance-actions"><button className="form-btn" disabled={!ready} onClick={() => void start('check')}>Check version</button><button className="form-btn form-btn--primary" disabled={!ready} onClick={() => void start('update')}>Update {CLI_TOOL_REGISTRY[tool].displayName}</button>{busy && <button className="form-btn" onClick={() => { if (runId.current) void window.electronAPI.cliMaintenance.cancel(runId.current).catch(() => {}); }}>Cancel</button>}</div>
-          <p className="cli-maintenance-status" role="status" aria-live="polite">{run?.status === 'running' ? `${PHASES[run.phase]}…` : run?.status === 'failed' ? run.error ?? `Command failed (exit ${run.exitCode}).` : run?.status === 'cancelled' ? 'Maintenance cancelled.' : run?.status === 'completed' ? 'Commands finished. Review the installed version in the terminal below.' : 'Ready. Version checks show the executable path and installed version.'}</p>
-          <div className="cli-maintenance-output-tabs" role="tablist" aria-label="Maintenance command output" onKeyDown={e => {
+          <p className="form-hint">Choose the original installation method. Tool updaters keep their settings. Package managers use the package or channel shown below. <strong>Updates can affect every session using this installation.</strong></p>
+          <div className="cli-maintenance-actions">
+            <div className="cli-maintenance-command">
+              <span>Update command</span>
+              <code>{selectedMethod.file} {selectedMethod.args.join(' ')}</code>
+            </div>
+            <button className="form-btn" disabled={!ready} onClick={() => void start('check')}>Check version</button>
+            <button className="form-btn form-btn--primary" disabled={!ready} onClick={() => void start('update')}>Update {CLI_TOOL_REGISTRY[tool].displayName}</button>
+            {busy && <button className="form-btn" onClick={() => { if (runId.current) void window.electronAPI.cliMaintenance.cancel(runId.current).catch(() => {}); }}>Cancel</button>}
+          </div>
+          <p className="cli-maintenance-status" data-status={run?.status} role="status" aria-live="polite">{maintenanceStatus(run)}</p>
+          <div className="cli-tool-tabs" hidden={!run} role="tablist" aria-label="Maintenance command output" onKeyDown={e => {
             if (busy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
             e.preventDefault();
             const phases = PHASE_IDS.filter(phase => visitedPhases.has(phase));
@@ -205,14 +232,18 @@ export function CliMaintenanceDialog({ environments, sessions, initialEnvironmen
           }}>
             {PHASE_IDS.filter(phase => visitedPhases.has(phase)).map(phase => <button key={phase} role="tab"
               id={`maintenance-tab-${phase}`} aria-selected={shownPhase === phase} aria-controls={`maintenance-output-${phase}`}
-              className="form-btn" disabled={busy} tabIndex={shownPhase === phase ? 0 : -1} onClick={() => setShownPhase(phase)}>{OUTPUT_LABELS[phase]}</button>)}
+              className="cli-tool-tab" disabled={busy} tabIndex={shownPhase === phase ? 0 : -1} onClick={() => setShownPhase(phase)}>{OUTPUT_LABELS[phase]}</button>)}
           </div>
-          {PHASE_IDS.map(phase => <div key={phase} id={`maintenance-output-${phase}`} role="tabpanel"
-            aria-labelledby={`maintenance-tab-${phase}`} hidden={shownPhase !== phase}
-            className="cli-maintenance-terminal" ref={el => { terminalContainers.current[phase] = el; }} />)}
-          <p className="form-hint">Existing conversations keep running. After an update, restart or resume affected sessions when ready. If an executable is in use on Windows, stop those sessions and retry.</p>
+          <div className="cli-maintenance-output" ref={outputRef} aria-hidden={!run}>
+            {PHASE_IDS.map(phase => <div key={phase} id={`maintenance-output-${phase}`} role="tabpanel"
+              aria-labelledby={`maintenance-tab-${phase}`} hidden={shownPhase !== phase}
+              className="cli-maintenance-terminal" ref={el => { terminalContainers.current[phase] = el; }} />)}
+          </div>
         </div>
-        <div className="dialog-footer"><button className="form-btn" onClick={close}>{busy ? 'Cancel and close' : 'Close'}</button></div>
+        <div className="dialog-footer dialog-footer--hint">
+          <p className="form-hint">Existing conversations keep running. Restart or resume affected sessions to use the new version. If Windows says the executable is in use, stop those sessions and retry.</p>
+          <button className="form-btn" onClick={close}>{busy ? 'Cancel and close' : 'Close'}</button>
+        </div>
       </div>
     </div>
   );

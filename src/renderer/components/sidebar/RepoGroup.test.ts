@@ -176,7 +176,7 @@ describe('header', () => {
   it('hides sessions while collapsed', async () => {
     await render({ collapsed: true });
     expect(view.container.querySelectorAll('.mock-session')).toHaveLength(0);
-    expect(view.container.querySelector('.repo-group-chevron')!.textContent).toBe('\u25b8');
+    expect(header().getAttribute('aria-expanded')).toBe('false');
   });
 
   it('toggles the pin from the pin button without collapsing', async () => {
