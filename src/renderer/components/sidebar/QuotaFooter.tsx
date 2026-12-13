@@ -39,12 +39,14 @@ interface QuotaBarProps {
   resetsAt: string | null;
 }
 
-function QuotaBar({ label, used, resetsAt }: QuotaBarProps) {
+function QuotaBar({ label, used, resetsAt }: Readonly<QuotaBarProps>) {
   if (used === null) return null;
   const remaining = Math.max(0, Math.round(100 - used));
+  const reset = resetsAt ? formatResetTime(resetsAt) : '';
+  const resetHint = reset ? ` · resets in ${reset}` : '';
   return (
-    <div className="quota-row" title={`${Math.round(used)}% used · ${remaining}% left${resetsAt ? ` · resets in ${formatResetTime(resetsAt)}` : ''}`}>
-      <span className="quota-label">{label}</span>
+    <div className="quota-row" title={`${Math.round(used)}% used · ${remaining}% left${resetHint}`}>
+      <span className="quota-label" title={label}>{label}</span>
       <div className="quota-bar-track">
         <div
           className={`quota-bar-fill ${remainingBarClass(remaining)}`}
@@ -52,7 +54,7 @@ function QuotaBar({ label, used, resetsAt }: QuotaBarProps) {
         />
       </div>
       <span className="quota-pct">{remaining}% left</span>
-      {resetsAt && <span className="quota-reset">{formatResetTime(resetsAt)}</span>}
+      {reset && <span className="quota-reset">{reset}</span>}
     </div>
   );
 }
@@ -147,7 +149,7 @@ export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterPr
   if (!showClaude && !showCodex) return null;
 
   return (
-    <div className="sidebar-footer" onClick={refresh} onKeyDown={onKeyActivate(refresh)} role="button" tabIndex={0} title="Click to refresh quota">
+    <div className="sidebar-footer quota-footer" onClick={refresh} onKeyDown={onKeyActivate(refresh)} role="button" tabIndex={0} title="Click to refresh quota">
       {/* Claude quota */}
       {showClaude && (
         <div className="quota-section">

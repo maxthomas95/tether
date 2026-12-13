@@ -12,7 +12,7 @@ interface Props {
   environment?: EnvironmentInfo;
 }
 
-export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, session, environment }: Props) {
+export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, session, environment }: Readonly<Props>) {
   const { usage, enabled } = useSessionUsage(sessionId);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [config, setConfig] = useState<InspectorConfig>({
@@ -73,32 +73,30 @@ export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, sess
     collectionTitle = `${collector} unavailable.${totals} Retrying automatically.`;
   }
 
+  const model = view.stripModel ?? 'Unknown model';
+  const showTotals = view.usageAvailable || (!collectionStatus && !view.collectionUnavailable);
   return (
     <div className="pane-status-strip" title={collectionTitle}>
-      {!view.usageAvailable && (collectionStatus || view.collectionUnavailable) && <span className="pane-status-strip-item">{collectionStatus === 'pending' && !view.collectionUnavailable ? 'Waiting for remote usage' : 'Usage unavailable'}</span>}
-      {view.usageAvailable && view.collectionUnavailable && <span className="pane-status-strip-item">Last collected</span>}
-      {(view.usageAvailable || (!collectionStatus && !view.collectionUnavailable)) && <>
-        <span className="pane-status-strip-item pane-status-strip-model">
-        {view.stripModel ?? 'Unknown model'}
-      </span>
-      <span className="pane-status-strip-separator">·</span>
-      <span className="pane-status-strip-item">
-        {view.messageLabel}
-      </span>
-      <span className="pane-status-strip-separator">·</span>
-      <span className="pane-status-strip-item pane-status-strip-cost">
-        {view.costLabel} <span className="pane-status-strip-estimate">{view.costSourceLabel}</span>
-      </span>
-      </>}
-      <span className="pane-status-strip-spacer" />
+      {!showTotals && (
+        <span className="pane-status-strip-item">
+          {collectionStatus === 'pending' && !view.collectionUnavailable ? 'Waiting for remote usage' : 'Usage unavailable'}
+        </span>
+      )}
+      {view.usageAvailable && view.collectionUnavailable && (
+        <span className="pane-status-strip-item pane-status-strip-stale">Last collected</span>
+      )}
+      {showTotals && (
+        <>
+          <span className="pane-status-strip-item pane-status-strip-model" title={model}>{model}</span>
+          <span className="pane-status-strip-item pane-status-strip-messages">{view.messageLabel}</span>
+          <span className="pane-status-strip-item pane-status-strip-cost" title={view.costSourceLabel}>
+            {view.costLabel} <span className="pane-status-strip-estimate">{view.costSourceLabel}</span>
+          </span>
+        </>
+      )}
       <SessionInspector
-        nativeSessionId={nativeSessionId}
-        tetherSessionId={tetherSessionId}
-        session={session}
-        environment={environment}
-        remoteStatus={collectionStatus}
-        usage={usage}
-        config={config}
+        view={view}
+        sessionLabel={session?.label}
         isOpen={inspectorOpen}
         onOpen={() => setInspectorOpen(true)}
         onClose={() => setInspectorOpen(false)}

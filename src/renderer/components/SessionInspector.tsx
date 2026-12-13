@@ -1,44 +1,26 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { EnvironmentInfo, SessionUsage } from '../../shared/types';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Icon } from './Icon';
-import {
-  buildInspectorViewModel,
-  hookHealthLabel,
-  shortenModel,
-  type InspectableSession,
-  type InspectorConfig,
-} from '../utils/session-inspector';
+import type { InspectorViewModel } from '../utils/session-inspector';
 
 interface SessionInspectorProps {
-  nativeSessionId?: string;
-  tetherSessionId?: string | null;
-  session?: InspectableSession;
-  environment?: EnvironmentInfo;
-  remoteStatus?: NonNullable<InspectableSession['remoteUsageStatus']>;
-  usage: SessionUsage | null;
-  config: InspectorConfig;
+  view: InspectorViewModel;
+  sessionLabel?: string;
   isOpen: boolean;
   onOpen: () => void;
   onClose: () => void;
 }
 
 export function SessionInspector({
-  nativeSessionId,
-  tetherSessionId,
-  session,
-  environment,
-  remoteStatus,
-  usage,
-  config,
+  view,
+  sessionLabel,
   isOpen,
   onOpen,
   onClose,
-}: SessionInspectorProps) {
+}: Readonly<SessionInspectorProps>) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, isOpen);
-  const view = buildInspectorViewModel({ nativeSessionId, tetherSessionId, session, environment, remoteStatus, usage, config });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,11 +39,12 @@ export function SessionInspector({
         onClick={onOpen}
         title="Show session details"
         aria-label="Show session details"
+        aria-haspopup="dialog"
       >
-        <Icon name="more" size={14} />
+        <Icon name="more" />
       </button>
       {isOpen && createPortal(
-        <div className="dialog-overlay session-inspector-overlay" onMouseDown={onClose} role="presentation">
+        <div className="dialog-overlay" onMouseDown={onClose} role="presentation">
           <div
             ref={dialogRef}
             className="dialog session-inspector-dialog"
@@ -72,23 +55,26 @@ export function SessionInspector({
             onMouseDown={event => event.stopPropagation()}
           >
             <div className="dialog-header">
-              <div>
+              <div className="session-inspector-heading">
                 <h2>Session details</h2>
-                <div className="session-inspector-subtitle">
-                  {view.stripModel ? shortenModel(view.stripModel) : 'Unknown model'} · {hookHealthLabel(view.hookHealth)}
-                </div>
+                {sessionLabel && <div className="session-inspector-subtitle" title={sessionLabel}>{sessionLabel}</div>}
               </div>
-              <button className="dialog-close" aria-label="Close dialog" onClick={onClose}>&times;</button>
+              <button className="dialog-close" aria-label="Close dialog" onClick={onClose}><Icon name="close" /></button>
             </div>
-            <div className="dialog-body session-inspector-body">
-              <dl className="session-inspector-grid">
-                {view.rows.map(row => (
-                  <div className="session-inspector-row" key={row.label}>
-                    <dt>{row.label}</dt>
-                    <dd className={row.muted ? 'session-inspector-muted' : undefined}>{row.value}</dd>
-                  </div>
-                ))}
-              </dl>
+            <div className="dialog-body session-inspector-body" tabIndex={0}>
+              {view.sections.map(section => (
+                <section key={section.title}>
+                  <h3>{section.title}</h3>
+                  <dl>
+                    {section.rows.map(row => (
+                      <div className="session-inspector-row" key={row.label}>
+                        <dt>{row.label}</dt>
+                        <dd className={row.muted ? 'session-inspector-muted' : undefined}>{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
             </div>
             <div className="dialog-footer">
               <button type="button" className="form-btn" onClick={onClose}>Close</button>

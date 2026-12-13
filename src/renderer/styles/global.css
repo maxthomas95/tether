@@ -639,18 +639,16 @@ textarea:focus-visible,
 }
 
 .global-usage-label {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   width: 32px;
   flex-shrink: 0;
 }
 
 .global-usage-value {
   font-size: var(--text-xs);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-weight: 500;
   margin-left: auto;
   flex-shrink: 0;
@@ -691,28 +689,43 @@ textarea:focus-visible,
   background: var(--bg-hover);
 }
 
+/* One scale for both providers, even when only some windows have reset times. */
+.quota-footer {
+  display: grid;
+  grid-template-columns: fit-content(28%) minmax(var(--space-5), 1fr) max-content max-content;
+  column-gap: var(--space-1-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-section,
+.quota-section > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.quota-section,
 .quota-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.quota-row {
   align-items: center;
-  gap: var(--space-1-5);
   min-height: 22px;
-  flex-wrap: wrap;
 }
 
 .quota-label {
   font-size: var(--text-2xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted);
-  width: 18px;
-  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .quota-bar-track {
-  flex: 1;
-  height: 4px;
-  background: var(--bg-hover);
+  height: var(--space-1);
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -729,16 +742,14 @@ textarea:focus-visible,
 
 .quota-pct {
   font-size: var(--text-2xs);
-  color: var(--text-secondary);
-  width: 58px;
+  color: var(--text-primary);
   text-align: right;
-  flex-shrink: 0;
 }
 
 .quota-reset {
   font-size: var(--text-2xs);
   color: var(--text-muted);
-  flex-shrink: 0;
+  text-align: right;
 }
 
 .quota-section {
@@ -757,9 +768,9 @@ textarea:focus-visible,
 }
 
 .quota-provider {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .quota-error {
@@ -822,6 +833,26 @@ textarea:focus-visible,
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--text-secondary);
+}
+
+.env-group-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.env-group-label svg,
+.repo-group-header > svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.env-group-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Session items */
@@ -1393,12 +1424,6 @@ textarea:focus-visible,
   background: var(--bg-hover);
 }
 
-.repo-group-chevron {
-  font-size: var(--text-2xs);
-  width: 12px;
-  flex-shrink: 0;
-}
-
 .repo-group-name {
   flex: 1;
   white-space: nowrap;
@@ -1423,6 +1448,10 @@ textarea:focus-visible,
 }
 
 .repo-group-count {
+  margin-left: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-color);
+  line-height: 1;
   font-size: var(--text-xs);
   color: var(--text-muted);
   flex-shrink: 0;
@@ -1808,9 +1837,11 @@ textarea:focus-visible,
   stroke-width: 0.75;
 }
 
-/* Sidebar resize handle */
+/* Center the hit area on the sidebar border without opening a gutter. */
 .sidebar-resize-handle {
-  width: 4px;
+  width: var(--space-1);
+  margin-inline: calc(-1 * var(--space-0-5));
+  z-index: 1;
   cursor: col-resize;
   background: transparent;
   transition: var(--hover-transition);
@@ -1906,13 +1937,6 @@ textarea:focus-visible,
   position: relative;
 }
 
-/* Environment group header */
-.env-group-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
 .env-group-header--drop-above {
   box-shadow: inset 0 2px 0 0 var(--accent);
 }
@@ -1927,6 +1951,8 @@ textarea:focus-visible,
 }
 
 .env-group-active {
+  white-space: nowrap;
+  margin-left: var(--space-1);
   font-weight: 400;
   text-transform: none;
   letter-spacing: normal;
@@ -3039,9 +3065,13 @@ input[type="password"].form-input {
   position: relative;
 }
 
-.terminal-pane--focused {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+/* Paint above the header and footer without changing the terminal's size. */
+.terminal-pane--focused::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--accent);
+  pointer-events: none;
 }
 
 .terminal-pane--broadcast-target .terminal-pane-header {
@@ -3134,8 +3164,6 @@ input[type="password"].form-input {
   background: var(--bg-hover);
 }
 
-.pane-status-strip-estimate { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
-
 .terminal-pane-header-btn--active:hover,
 .terminal-pane-header-btn--active:focus {
   color: var(--status-waiting);
@@ -3145,7 +3173,6 @@ input[type="password"].form-input {
   flex: 1;
   position: relative;
   overflow: hidden;
-  padding: var(--space-0-5);
 }
 
 .terminal-pane-content {
@@ -3231,60 +3258,72 @@ input[type="password"].form-input {
 .terminal-pane-xterm {
   flex: 1;
   overflow: hidden;
-  width: 100%;
   min-height: 0;
+  margin: var(--space-0-5);
+}
+
+/* The 24px strip includes the old 2px bottom gutter. Keep the same PTY height. */
+.terminal-pane-xterm:has(+ .pane-status-strip) {
+  margin-bottom: 0;
 }
 
 .pane-status-strip {
-  height: 22px;
+  height: var(--space-6);
   background: var(--bg-header);
   border-top: 1px solid var(--border-color);
   display: flex;
   align-items: center;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   gap: var(--space-2);
   flex-shrink: 0;
   font-size: var(--text-xs);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: default;
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
 
 .pane-status-strip-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--text-xs-lh);
 }
 
-.pane-status-strip-separator {
-  color: var(--text-muted);
-  opacity: 0.4;
-}
-
-.pane-status-strip-cost {
-  color: var(--text-secondary);
-  font-weight: 500;
+.pane-status-strip-item + .pane-status-strip-item {
+  border-left: 1px solid var(--border-color);
+  padding-left: var(--space-2);
 }
 
 .pane-status-strip-model {
-  color: var(--accent);
-  opacity: 0.85;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 180px;
+  max-width: 32ch;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  font-family: var(--font-mono-ui);
+  font-size: var(--text-2xs);
+  font-weight: 500;
 }
 
-.pane-status-strip-spacer {
-  flex: 1;
-  min-width: var(--space-1);
+.pane-status-strip-stale,
+.pane-status-strip-messages,
+.pane-status-strip-cost {
+  flex-shrink: 0;
+}
+
+.pane-status-strip-cost {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.pane-status-strip-estimate {
+  margin-left: var(--space-1);
+  color: var(--text-muted);
+  font-weight: 400;
 }
 
 .pane-status-strip-details {
-  width: 20px;
-  height: 20px;
+  margin-left: auto;
+  width: 28px;
+  height: 100%;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3292,30 +3331,43 @@ input[type="password"].form-input {
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   padding: 0;
 }
 
 .pane-status-strip-details:hover,
-.pane-status-strip-details:focus {
+.pane-status-strip-details:focus-visible {
   background: var(--bg-hover);
   color: var(--text-primary);
-  outline: none;
 }
 
-.session-inspector-overlay {
-  z-index: 20;
+.pane-status-strip-details:focus-visible,
+.session-inspector-dialog .session-inspector-body:focus-visible {
+  box-shadow: var(--focus-ring-inset);
 }
 
 .session-inspector-dialog {
   width: min(640px, calc(100vw - 32px));
 }
 
+.session-inspector-heading {
+  min-width: 0;
+  margin-right: var(--space-3);
+}
+
+.session-inspector-heading h2 {
+  font: 600 var(--text-lg)/var(--text-lg-lh) var(--font-mono-ui);
+}
+
 .session-inspector-subtitle {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: 400;
+  margin-top: var(--space-0-5);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .session-inspector-body {
@@ -3323,40 +3375,52 @@ input[type="password"].form-input {
   overflow-y: auto;
 }
 
-.session-inspector-grid {
-  display: grid;
-  gap: 1px;
-  margin: 0;
-  background: var(--border-color);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  overflow: hidden;
+.session-inspector-body section + section {
+  margin-top: var(--space-5);
+}
+
+.session-inspector-body h3 {
+  font-size: var(--text-base);
+  font-weight: 600;
+  margin-bottom: var(--space-1-5);
+}
+
+.session-inspector-body dl {
+  background: var(--surface-2);
+  border-radius: var(--control-radius);
+  padding-inline: var(--space-3);
 }
 
 .session-inspector-row {
   display: grid;
-  grid-template-columns: minmax(128px, 0.34fr) minmax(0, 1fr);
+  grid-template-columns: 32% minmax(0, 1fr);
   gap: var(--space-3);
-  background: var(--surface-2);
-  padding: var(--space-2) var(--space-3);
-  min-width: 0;
+  padding-block: var(--space-1-5);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-inspector-row + .session-inspector-row {
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
 }
 
 .session-inspector-row dt {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--text-secondary);
 }
 
 .session-inspector-row dd {
-  color: var(--text-primary);
-  font-size: var(--text-xs);
-  margin: 0;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .session-inspector-muted {
-  color: var(--text-muted) !important;
+  color: var(--text-muted);
+}
+
+/* The stale marker and details button take priority over secondary labels. */
+@container (max-width: 560px) {
+  .pane-status-strip-stale ~ .pane-status-strip-cost .pane-status-strip-estimate {
+    display: none;
+  }
 }
 
 @container (max-width: 420px) {
@@ -3364,8 +3428,59 @@ input[type="password"].form-input {
     display: none;
   }
 
-  .pane-status-strip-model {
-    max-width: 120px;
+  .terminal-pane-header {
+    gap: var(--space-1);
+  }
+
+  .terminal-pane-environment {
+    max-width: 22%;
+  }
+}
+
+@container (max-width: 340px) {
+  .terminal-pane-header,
+  .pane-status-strip {
+    padding-inline: var(--space-1);
+    gap: var(--space-1);
+  }
+
+  .terminal-pane-header-btn {
+    width: var(--space-6);
+  }
+
+  .pane-status-strip-item + .pane-status-strip-item {
+    padding-left: var(--space-1);
+  }
+
+  .pane-status-strip-stale ~ .pane-status-strip-model {
+    display: none;
+  }
+}
+
+@container (max-width: 260px) {
+  .pane-status-strip-stale ~ .pane-status-strip-messages {
+    display: none;
+  }
+}
+
+@container (max-width: 220px) {
+  .pane-status-strip-messages {
+    display: none;
+  }
+
+  .terminal-pane-header .cli-tool-badge {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+}
+
+@container (max-width: 180px) {
+  .pane-status-strip-cost {
+    display: none;
+  }
+
+  .pane-status-strip-stale {
+    flex-shrink: 1;
   }
 }
 

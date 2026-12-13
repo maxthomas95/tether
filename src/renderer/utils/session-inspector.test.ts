@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { EnvironmentInfo, SessionUsage } from '../../shared/types';
-import { buildInspectorViewModel, formatCost, formatTokens, latestModel, type InspectableSession } from './session-inspector';
+import { buildInspectorViewModel, formatCost, formatTokens, latestModel, type InspectableSession, type InspectorViewModel } from './session-inspector';
+
+function rows(view: InspectorViewModel) {
+  return view.sections.flatMap(section => section.rows);
+}
 
 const baseUsage: SessionUsage = {
   sessionId: 'native-1',
@@ -48,8 +52,8 @@ describe('session inspector formatting', () => {
       session: { ...session, cliTool: 'claude', statusSource, resumeOutcome: 'requested' },
       environment: localEnv, usage: null, config: { cliHooksEnabled: true, codexLifecycleHooksEnabled: false },
     });
-    expect(result.rows.find(row => row.label === 'Status source')?.value).toBe(statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity');
-    expect(result.rows.find(row => row.label === 'Resumed')?.value).toContain('unverified');
+    expect(rows(result).find(row => row.label === 'Status source')?.value).toBe(statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity');
+    expect(rows(result).find(row => row.label === 'Resumed')?.value).toContain('unverified');
   });
 
   it('does not refresh an old model observation when an unrelated hook arrives', () => {
@@ -92,9 +96,9 @@ describe('session inspector formatting', () => {
       config: { cliHooksEnabled: true, codexLifecycleHooksEnabled: true },
     });
 
-    expect(vm.rows).toContainEqual({ label: 'Requested Launch Model', value: 'gpt-5-requested', muted: false });
-    expect(vm.rows).toContainEqual({ label: 'Latest Observed Model', value: 'Unknown', muted: true });
-    expect(vm.rows).toContainEqual({ label: 'Observed Reasoning Effort', value: 'Unknown', muted: true });
+    expect(rows(vm)).toContainEqual({ label: 'Requested Launch Model', value: 'gpt-5-requested', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Latest Observed Model', value: 'Unknown', muted: true });
+    expect(rows(vm)).toContainEqual({ label: 'Observed Reasoning Effort', value: 'Unknown', muted: true });
   });
 
   it('chooses the newer observed model when transcript and hook observations differ', () => {
@@ -132,9 +136,9 @@ describe('session inspector formatting', () => {
       config: { cliHooksEnabled: true, codexLifecycleHooksEnabled: true },
     });
 
-    expect(vm.rows).toContainEqual({ label: 'Last Request Size', value: '1.2k tokens', muted: false });
-    expect(vm.rows).toContainEqual({ label: 'Context Note', value: 'Last reported request size; not live remaining context' });
-    expect(vm.rows).toContainEqual({ label: 'Context Window', value: '200.0k tokens', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Last Request Size', value: '1.2k tokens', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Context Note', value: 'Last reported request size; not live remaining context' });
+    expect(rows(vm)).toContainEqual({ label: 'Context Window', value: '200.0k tokens', muted: false });
   });
 
   it('defaults Codex lifecycle hook health off unless the setting is explicitly true', () => {
@@ -147,7 +151,7 @@ describe('session inspector formatting', () => {
       config: { cliHooksEnabled: true, codexLifecycleHooksEnabled: false },
     });
 
-    expect(vm.rows).toContainEqual({ label: 'Hook Health', value: 'Disabled by settings' });
+    expect(rows(vm)).toContainEqual({ label: 'Hook Health', value: 'Disabled by settings' });
   });
 
   it('keeps non-Codex strip model coverage without Codex hook clutter', () => {
@@ -169,9 +173,9 @@ describe('session inspector formatting', () => {
     });
 
     expect(vm.stripModel).toBe('sonnet-4-5');
-    expect(vm.rows).toContainEqual({ label: 'Usage Model', value: 'sonnet-4-5', muted: false });
-    expect(vm.rows.some(row => row.label === 'Hook Health')).toBe(false);
-    expect(vm.rows.some(row => row.label === 'Latest Observed Model')).toBe(false);
+    expect(rows(vm)).toContainEqual({ label: 'Usage Model', value: 'sonnet-4-5', muted: false });
+    expect(rows(vm).some(row => row.label === 'Hook Health')).toBe(false);
+    expect(rows(vm).some(row => row.label === 'Latest Observed Model')).toBe(false);
   });
 
   it('marks remote missing usage metadata as unavailable instead of zero', () => {
@@ -186,8 +190,8 @@ describe('session inspector formatting', () => {
 
     expect(vm.costLabel).toBe('Unknown');
     expect(vm.messageLabel).toBe('Unknown msgs');
-    expect(vm.rows).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable for remote metadata', muted: true });
-    expect(vm.rows).toContainEqual({ label: 'Hook Health', value: 'Unavailable for remote sessions' });
+    expect(rows(vm)).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable for remote metadata', muted: true });
+    expect(rows(vm)).toContainEqual({ label: 'Hook Health', value: 'Unavailable for remote sessions' });
   });
 });
 
@@ -208,11 +212,11 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage collection ava
     expect(vm.costLabel).toBe('Unknown');
     expect(vm.messageLabel).toBe('Unknown msgs');
     for (const label of ['Cost', 'Messages', 'Input Tokens', 'Output Tokens', 'Reasoning Tokens', 'Cache Created', 'Cache Read']) {
-      expect(vm.rows).toContainEqual({ label, value: 'Unknown', muted: true });
+      expect(rows(vm)).toContainEqual({ label, value: 'Unknown', muted: true });
     }
-    expect(vm.rows).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable; retrying', muted: true });
+    expect(rows(vm)).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable; retrying', muted: true });
     if (cliTool === 'codex') {
-      expect(vm.rows).toContainEqual({ label: 'Last Request Size', value: 'Unknown tokens', muted: true });
+      expect(rows(vm)).toContainEqual({ label: 'Last Request Size', value: 'Unknown tokens', muted: true });
     }
   });
 
@@ -222,8 +226,8 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage collection ava
     expect(vm.collectionUnavailable).toBe(true);
     expect(vm.costLabel).toBe('$0.25');
     expect(vm.messageLabel).toBe('2 msgs');
-    expect(vm.rows).toContainEqual({ label: 'Input Tokens', value: '1.2k', muted: false });
-    expect(vm.rows).toContainEqual({ label: 'Usage Tracking', value: 'Last collected totals; retrying', muted: true });
+    expect(rows(vm)).toContainEqual({ label: 'Input Tokens', value: '1.2k', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Usage Tracking', value: 'Last collected totals; retrying', muted: true });
   });
 
   it.each([
@@ -236,30 +240,30 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage collection ava
     expect(vm.costLabel).toBe('$0.00');
     expect(vm.messageLabel).toBe('0 msgs');
     expect(vm.costSourceLabel).toBe('API equivalent');
-    expect(vm.rows).toContainEqual({ label: 'Input Tokens', value: '0', muted: false });
-    expect(vm.rows).toContainEqual({ label: 'Usage Tracking', value: 'Available', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Input Tokens', value: '0', muted: false });
+    expect(rows(vm)).toContainEqual({ label: 'Usage Tracking', value: 'Available', muted: false });
   });
 
   it('preserves legacy remote stale totals and pending discovery', () => {
     const stale = view(baseUsage, 'unavailable');
     expect(stale.costLabel).toBe('$0.00');
-    expect(stale.rows).toContainEqual({ label: 'Usage Tracking', value: 'Last collected remote totals; retrying', muted: true });
-    expect(view(null, 'pending').rows).toContainEqual({ label: 'Usage Tracking', value: 'Waiting for remote usage', muted: true });
+    expect(rows(stale)).toContainEqual({ label: 'Usage Tracking', value: 'Last collected remote totals; retrying', muted: true });
+    expect(rows(view(null, 'pending'))).toContainEqual({ label: 'Usage Tracking', value: 'Waiting for remote usage', muted: true });
     const failed = view({ ...baseUsage, collectionStatus: 'unavailable' }, 'unavailable');
     expect(failed.costLabel).toBe('Unknown');
-    expect(failed.rows).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable; retrying', muted: true });
+    expect(rows(failed)).toContainEqual({ label: 'Usage Tracking', value: 'Unavailable; retrying', muted: true });
   });
 
   it.each(['native-opencode', 'crush'] as const)('explains reported costs from %s', usageSource => {
     const vm = view({ ...baseUsage, costSource: 'reported', usageSource });
     expect(vm.costSourceLabel).toBe('CLI reported');
-    expect(vm.rows).toContainEqual({ label: 'Cost Basis', value: 'CLI reported; not a subscription invoice' });
+    expect(rows(vm)).toContainEqual({ label: 'Cost Basis', value: 'CLI reported; not a subscription invoice' });
   });
 
   it('explains estimated costs without calling them subscription invoices', () => {
     const vm = view({ ...baseUsage, costSource: 'estimated' });
     expect(vm.costSourceLabel).toBe('API equivalent');
-    expect(vm.rows).toContainEqual({ label: 'Cost Basis', value: 'API-equivalent estimate; not a subscription invoice' });
+    expect(rows(vm)).toContainEqual({ label: 'Cost Basis', value: 'API-equivalent estimate; not a subscription invoice' });
   });
 
   it('labels approximate and unpriced API models in the pane and inspector', () => {
@@ -271,7 +275,7 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage collection ava
       ],
     });
     expect(vm.costSourceLabel).toBe('API equivalent (approx. pricing)');
-    expect(vm.rows).toContainEqual({
+    expect(rows(vm)).toContainEqual({
       label: 'Cost Basis',
       value: 'API-equivalent estimate; approximate or unpriced models: gpt-new, <synthetic>; not a subscription invoice',
     });

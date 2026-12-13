@@ -85,7 +85,9 @@ Requirements and limits:
 
 ## Per-Session Cost Strip
 
-The pane footer shows available usage and its cost source: **API equivalent** for estimates, or **CLI reported** for native OpenCode and legacy Crush amounts. Click its details control to inspect the native conversation ID, working directory, environment, launch profile, tracking coverage and cost basis. Costs do not represent subscription invoices.
+The pane footer shows available usage and its cost source. **API equivalent** marks estimates and **CLI reported** marks native OpenCode and legacy Crush amounts. Neither is a subscription invoice.
+
+In a narrow pane, hover over the model or cost to see the full model name or cost source. Click **⋯** to open [Session details](sessions.md#session-details) for the complete breakdown, including tracking coverage and cost basis.
 
 For Codex, details distinguish requested launch overrides from the latest observed model and reasoning effort. The last reported request size and context-window capacity are shown when available. This is a transcript observation, not a live measurement of remaining context. Missing metadata is labelled unavailable instead of being presented as a measured zero.
 
