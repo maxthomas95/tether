@@ -29,7 +29,11 @@ foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
     icacls.exe $logs /grant "${account}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create test log directory' }
     Copy-Item -LiteralPath "$stage\scripts" -Destination $logs -Recurse
-    $arguments = @('-NoProfile','-NonInteractive','-File',"$stage\scripts\installer-trial.ps1",$legacy,$account)
+    $driveTest = Join-Path $env:RUNNER_TEMP $account
+    New-Item -ItemType Directory -Path $driveTest | Out-Null
+    icacls.exe $driveTest /grant "${account}:(OI)(CI)M" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot create trial destination' }
+    $arguments = @('-NoProfile','-NonInteractive','-File',"$stage\scripts\installer-trial.ps1",$legacy,$account,$driveTest)
     # Windows caches shell paths before the first line of a script runs. Give
     # the new process its own profile environment even during PowerShell startup.
     $homePath = Join-Path (Split-Path -Parent $env:PUBLIC) $account
@@ -44,7 +48,12 @@ foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
         TEMP = "$homePath\AppData\Local\Temp"
         TMP = "$homePath\AppData\Local\Temp"
     }
-    $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -Environment $trialEnv -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -Wait -PassThru
+    $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -Environment $trialEnv -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -PassThru
+    while (-not $trial.WaitForExit(30000)) {
+        if (Test-Path -LiteralPath "$logs\trial.log") { Get-Content -LiteralPath "$logs\trial.log" -Tail 3 }
+        Get-ChildItem -LiteralPath $logs -Filter '*.txt' | Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 2 }
+    }
     if (Test-Path -LiteralPath "$logs\trial.log") { Get-Content -LiteralPath "$logs\trial.log" -Tail 60 }
     if ($trial.ExitCode -ne 0) {
         if (Test-Path -LiteralPath "$logs\out\smoke-windows") {

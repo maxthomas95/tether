@@ -1,4 +1,4 @@
-param([string] $Legacy, [string] $Account)
+param([string] $Legacy, [string] $Account, [string] $DriveTest)
 $ErrorActionPreference = 'Stop'
 if ($Account -notmatch '^TetherCI[0-9a-f]{8}$' -or [Environment]::UserName -ne $Account) {
     throw 'Only run in a new installer trial account.'
@@ -76,10 +76,20 @@ $copy = "$oldRoot\app-$Legacy\Tether.exe"
 $custom = $Legacy -ne '0.7.0'
 $options = @('/TASKS=desktopicon')
 if ($custom) {
-    $dest = Join-Path $local ('Tools & SDKs ' + [char]0x03a9 + '\Tether')
+    $dest = Join-Path $DriveTest ('Tools & SDKs ' + [char]0x03a9 + '\Tether')
+    Write-Output "Custom destination $dest"
     $options = @('/TASKS=""', ('/DIR="' + $dest + '"'))
     Invoke-SetupTrial $setup @("/DIR=$oldRoot\child") -1
     Invoke-SetupTrial $setup @("/DIR=$userData") -1
+    $occupied = Join-Path $local 'Occupied'
+    New-Item -ItemType Directory -Path $occupied | Out-Null
+    Set-Content -LiteralPath "$occupied\keep-me.txt" -Value 'unrelated'
+    Invoke-SetupTrial $setup @("/DIR=$occupied") -1
+    if ((Get-Content -LiteralPath "$occupied\keep-me.txt") -ne 'unrelated') { throw 'Unrelated folder changed' }
+    $link = Join-Path $local 'Alias'
+    New-Item -ItemType Junction -Path $link -Target $occupied | Out-Null
+    Invoke-SetupTrial $setup @("/DIR=$link\Tether") -1
+    if (Test-Path -LiteralPath "$occupied\Tether\Tether.exe") { throw 'Setup followed a junction' }
     $changed = "$oldRoot\app-$Legacy\LICENSE"
     $bytes = [IO.File]::ReadAllBytes($changed)
     Add-Content -LiteralPath $changed -Value 'modified'
@@ -103,6 +113,13 @@ Confirm-Install
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
 if ($custom) {
     Invoke-SetupTrial $setup @("/DIR=$local\Elsewhere") -1
+    $current = "$keys\Tether.Windows_is1"
+    $version = (Get-ItemProperty -LiteralPath $current).DisplayVersion
+    Set-ItemProperty -LiteralPath $current -Name DisplayVersion -Value '99.0.0'
+    Set-Content -LiteralPath "$dest\.tether-install" -Encoding ASCII -Value 'Tether Windows setup 99.0.0'
+    Invoke-SetupTrial $setup @() -1
+    Set-ItemProperty -LiteralPath $current -Name DisplayVersion -Value $version
+    Set-Content -LiteralPath "$dest\.tether-install" -Encoding ASCII -Value "Tether Windows setup $version"
     Invoke-TrialNode "$logs\scripts\smoke-windows.mjs" "$dest\Tether.exe"
 }
 Set-Content -LiteralPath "$dest\keep-me.txt" -Value 'unrelated'

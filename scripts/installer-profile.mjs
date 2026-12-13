@@ -24,11 +24,13 @@ async function until(get) {
   }
   throw new Error('Installer profile check timed out, app exit ' + app.exitCode);
 }
-const browser = await chromium.connectOverCDP(await until(() => endpoint));
+let browser;
 try {
+  browser = await chromium.connectOverCDP(await until(() => endpoint));
   const page = await until(() => browser.contexts()[0]?.pages().find(candidate => candidate.url().startsWith('file:')));
   await page.getByRole('button', { name: 'Settings', exact: true }).waitFor({ state: 'attached' });
   if (mode === 'seed') {
+    await page.getByRole('button', { name: 'Skip Setup', exact: true }).click();
     await page.evaluate(async () => {
       const config = window.electronAPI.config;
       await config.set('setupComplete', 'true');
@@ -50,10 +52,16 @@ try {
   assert.deepEqual(values, ['nord', 'synthetic-profile-check']);
   assert.equal(app.exitCode, null);
   const exited = once(app, 'exit');
-  const cdp = await browser.newBrowserCDPSession();
-  await cdp.send('Browser.close');
-  const [code] = await exited;
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Exit/ }).click();
+  const [code] = await Promise.race([
+    exited,
+    delay(30_000, null, { ref: false }).then(() => { throw new Error('Trial app did not quit'); }),
+  ]);
   assert.equal(code, 0);
+  console.log('Passed profile check:', mode);
 } finally {
-  await browser.close().catch(() => {});
+  await browser?.close().catch(() => {});
+  // Only our disposable child, and only after a failed check.
+  if (app.exitCode === null) app.kill();
 }
