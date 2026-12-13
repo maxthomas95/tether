@@ -8,8 +8,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const [, , exe, mode, setup] = process.argv;
-assert.match(process.env.USERNAME, /^TetherCI[a-f0-9]{8}$/i);
+const [, , mode, version] = process.argv;
+const { USERNAME, LOCALAPPDATA, RUNNER_TEMP } = process.env;
+assert.match(USERNAME, /^TetherCI[a-f0-9]{8}$/i);
+assert.ok(mode === 'seed' || mode === 'verify');
+assert.ok(version === '0.7.0' || version === '0.8.1');
+const setup = join(import.meta.dirname, '..', 'Setup.exe');
+const legacy = version === '0.7.0' ? 'app-0.7.0' : 'app-0.8.1';
+const destination = version === '0.7.0'
+  ? join(LOCALAPPDATA, 'Programs', 'Tether')
+  : join(RUNNER_TEMP, USERNAME, 'Tools & SDKs \u03a9', 'Tether');
+const exe = mode === 'seed'
+  ? join(LOCALAPPDATA, 'tether', legacy, 'Tether.exe')
+  : join(destination, 'Tether.exe');
 const data = join(process.env.APPDATA, 'Tether', 'data.json');
 const app = spawn(exe, ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0'],
   { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -17,12 +28,13 @@ let endpoint;
 app.stderr.on('data', chunk => { endpoint ??= /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)/.exec(chunk.toString())?.[1]; });
 const deadline = Date.now() + 45_000;
 async function until(get) {
-  while (Date.now() < deadline && app.exitCode === null) {
-    const value = await get();
-    if (value) return value;
-    await delay(150);
+  if (Date.now() >= deadline || app.exitCode !== null) {
+    throw new Error('Installer profile check timed out, app exit ' + app.exitCode);
   }
-  throw new Error('Installer profile check timed out, app exit ' + app.exitCode);
+  const value = get();
+  if (value) return value;
+  await delay(150);
+  return until(get);
 }
 let browser;
 try {

@@ -50,41 +50,58 @@ function Invoke-SetupTrial([string] $File, [string[]] $Params, [int] $Expected =
     }
 }
 # Inspect only the Inno wizard spawned by this test. No global keystrokes.
+function Find-WizardControl($ProcessId, $Name) {
+    $filter = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$ProcessId)
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $filter)) {
+        if ($window.Current.IsOffscreen) { continue }
+        $controls = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $match = $controls | Where-Object {
+            $_.Current.Name -like $Name -and -not $_.Current.IsOffscreen
+        } | Select-Object -First 1
+        if ($match) { return $match }
+    }
+}
+function Confirm-WizardExit($Button, $ProcessId) {
+    # A text label can be the first match. Use its parent button in that case.
+    if (-not $Button.Current.NativeWindowHandle) {
+        $Button = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($Button)
+    }
+    if ($Button.Current.ProcessId -ne $ProcessId -or $Button.Current.Name -ne 'Yes') { throw 'Unexpected dialog' }
+    # BM_CLICK on the owned confirmation button only.
+    [void][Trial.Wizard]::PostMessage([IntPtr]$Button.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+}
 function Test-MigrationWizard {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    # Inno exposes the native Yes button without the UIA Invoke pattern.
+    Add-Type -Namespace Trial -Name Wizard -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+'@
     $loader = Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList '/SP-' -PassThru
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
     $until = (Get-Date).AddSeconds(45)
     $cancelled = $false
     while ((Get-Date) -lt $until -and -not $loader.HasExited) {
         Start-Sleep -Milliseconds 250
         if (-not $wizard) {
             $wizard = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($loader.Id) AND Name LIKE '%.tmp'" | Select-Object -First 1
-            if (-not $wizard) { continue }
         }
-        $where = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$wizard.ProcessId)
-        $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $where)
-        foreach ($window in $windows) {
-            if ($window.Current.IsOffscreen) { continue }
-            $controls = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-            if (-not $cancelled) {
-                if (-not ($controls | Where-Object { $_.Current.Name -like 'Browse*' -and -not $_.Current.IsOffscreen })) { continue }
-                Write-Output 'Found the interactive folder picker. Cancelling before install.'
-                $cancelled = (Get-Process -Id $wizard.ProcessId).CloseMainWindow()
-                break
-            }
-            $yes = $controls | Where-Object { $_.Current.Name -eq 'Yes' } | Select-Object -First 1
-            if ($yes) {
-                $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                if (-not $loader.WaitForExit(15000)) { throw 'The wizard did not close' }
-                break
-            }
+        if (-not $wizard) { continue }
+        if (-not $cancelled) {
+            if (-not (Find-WizardControl $wizard.ProcessId 'Browse*')) { continue }
+            Write-Output 'Found the interactive folder picker. Cancelling before install.'
+            $cancelled = (Get-Process -Id $wizard.ProcessId).CloseMainWindow()
+            continue
+        }
+        $yes = Find-WizardControl $wizard.ProcessId 'Yes'
+        if ($yes) {
+            Confirm-WizardExit $yes $wizard.ProcessId
+            [void]$loader.WaitForExit(15000)
+            break
         }
     }
     if (-not $cancelled -or -not $loader.HasExited -or $loader.ExitCode -ne 2) { throw 'Failed to cancel the folder picker' }
-    if ((Test-Path -LiteralPath "$keys\Tether.Windows_is1") -or -not (Test-Path -LiteralPath $original) -or
-        (Get-ProfileHash) -ne $profileHash) { throw 'Cancellation changed the legacy install' }
 }
 function Confirm-Install {
     $actual = (Get-ItemProperty -LiteralPath "$keys\Tether.Windows_is1").InstallLocation.TrimEnd('\')
@@ -111,10 +128,14 @@ Write-Output "Installing original $Legacy release"
 $prior = Start-Process -FilePath "$stage\Tether-$Legacy-Setup.exe" -WindowStyle Hidden -ArgumentList '--silent' -Wait -PassThru
 if ($prior.ExitCode -ne 0) { throw "Old setup failed $($prior.ExitCode)" }
 $original = "$oldRoot\app-$Legacy\Tether.exe"
-Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" $original seed $setup
+Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" seed $Legacy
 $profileHash = (Get-ProfileHash)
 Set-Content -LiteralPath "$oldRoot\keep-me.txt" -Value 'user-owned'
-if ($Legacy -eq '0.8.1') { Test-MigrationWizard }
+if ($Legacy -eq '0.8.1') {
+    Test-MigrationWizard
+    if ((Test-Path -LiteralPath "$keys\Tether.Windows_is1") -or -not (Test-Path -LiteralPath $original) -or
+        (Get-ProfileHash) -ne $profileHash) { throw 'Cancellation changed the legacy install' }
+}
 $custom = $Legacy -ne '0.7.0'
 $options = @('/TASKS=desktopicon')
 if ($custom) {
@@ -149,7 +170,7 @@ if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$oldRoo
 }
 if ((Get-ProfileHash) -ne $profileHash) { throw 'Setup modified profile' }
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut' }
-Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" "$dest\Tether.exe" verify $setup
+Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" verify $Legacy
 Invoke-SetupTrial $setup @()
 Confirm-Install
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
