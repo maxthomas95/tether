@@ -1,5 +1,28 @@
 # Changelog — Tether
 
+## [0.8.1-beta.2] — 2026-12-12
+
+This Windows beta continues the final round of daily use before 1.0. It includes the changes since [0.8.0-beta.1](https://github.com/maxthomas95/tether/releases/tag/v0.8.0-beta.1).
+
+### Sessions and sidebar
+
+- **Park a session** to keep it in its project and pane without reminders. Right-click the session or use the **Session** menu. Parked sessions are labeled and left out of waiting and active counts, jump-to-waiting, desktop alerts, exit toasts, Pip reactions and outbound webhooks. Group Stop, Restart and Clear skip them, and parking removes a session from broadcast. Ctrl+P accepts `is:parked`. **Unpark session** brings the current status back (#387).
+- **Local Codex sessions resume reliably.** Codex writes its session file only when the first prompt is sent, sometimes minutes after launch, and Tether stopped looking after 60 seconds. A pane prompted later opened a fresh session on Restart, Restart all or workspace restore. Tether now keeps looking until the file appears or the CLI exits, and polls more cheaply (#381).
+- **Reorder environments** by dragging their headers in the sidebar, or with **Move up** and **Move down** in an environment's menu. New environments are added at the bottom. The New Session dialog lists environments in the same order (#385).
+
+### Display and accessibility
+
+- **Repair a frozen window without ending sessions.** If the Windows display compositor restarts and Tether's window stops updating, press **Ctrl+Shift+F5**, choose **View → Repair Display**, or right-click Tether's taskbar icon and choose **Repair display** (installed builds). Tether restarts only its graphics process, and terminals keep running (#382).
+- CLI tool badges are readable on Catppuccin Latte, Tether Light and Gruvbox Light. The sidebar resize handle can be focused and resized with the Left and Right arrow keys (#386).
+
+### Installing the beta
+
+Choose the installer or portable ZIP. Windows builds are unsigned and Windows may show a warning. Compare the SHA-256 of your download with the matching entry in `SHA256SUMS`. Update notifications link to the download for manual installation. Stable users stay on 0.7.0.
+
+For testing, pay particular attention to parking and unparking sessions (alerts, broadcast, group actions and workspace restore), restarting local Codex panes first prompted minutes after launch, and the taskbar **Repair display** task in the installed build.
+
+---
+
 ## [0.8.0-beta.1] — 2026-12-12
 
 This Windows beta starts the final round of daily use before 1.0. It includes the changes since [0.7.2-beta.2](https://github.com/maxthomas95/tether/releases/tag/v0.7.2-beta.2).
