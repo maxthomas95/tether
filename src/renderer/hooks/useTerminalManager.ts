@@ -85,12 +85,33 @@ function writeClipboard(text: string): void {
 }
 
 /**
+ * Whether xterm also reported this click to the CLI as mouse input. That happens
+ * while the CLI has mouse reporting on (Codex's TUI, Claude Code's full-screen
+ * rendering, vim), unless the click forces a local selection the way xterm's
+ * SelectionService decides it: Shift, or on macOS Option when
+ * macOptionClickForcesSelection is set.
+ */
+function clickReachesCli(terminal: Terminal, event: MouseEvent): boolean {
+  if (terminal.modes.mouseTrackingMode === 'none') return false;
+  const forcesSelection = window.electronAPI.platform === 'darwin'
+    ? event.altKey && terminal.options.macOptionClickForcesSelection === true
+    : event.shiftKey;
+  return !forcesSelection;
+}
+
+/**
  * Opens a terminal link in the system browser, gated on Ctrl/Cmd. Shared by the
  * regex matcher (WebLinksAddon) and xterm's OSC 8 hyperlink path so a link obeys
  * the same policy however it was written into the pane.
+ *
+ * A click the CLI also received is left to the CLI, the way a native terminal
+ * hands clicks to an app that asked for the mouse. Codex opens links itself on
+ * any click, so opening here too launched every link twice. Ctrl+Shift+click
+ * keeps the click local and still opens the link for a CLI that doesn't.
  */
-function activateLink(event: MouseEvent, uri: string): void {
+function activateLink(terminal: Terminal, event: MouseEvent, uri: string): void {
   if (!event.ctrlKey && !event.metaKey) return;
+  if (clickReachesCli(terminal, event)) return;
   void window.electronAPI.shell.openExternal(uri);
 }
 
@@ -260,7 +281,7 @@ export function useTerminalManager(
       // and applies the same Ctrl/Cmd gate the regex matcher uses — xterm's
       // default prompts on a bare click, which would let remote output raise a
       // navigation dialog without a modifier.
-      linkHandler: { activate: (event, uri) => activateLink(event, uri) },
+      linkHandler: { activate: (event, uri) => activateLink(terminal, event, uri) },
       cursorStyle: cursorStyleRef.current,
       cursorBlink: cursorBlinkRef.current,
       // A pending font effect will apply the chosen face once loaded. Start
@@ -276,7 +297,7 @@ export function useTerminalManager(
     const searchAddon = new SearchAddon();
     terminal.loadAddon(searchAddon);
 
-    const linksAddon = new WebLinksAddon((event, uri) => activateLink(event, uri));
+    const linksAddon = new WebLinksAddon((event, uri) => activateLink(terminal, event, uri));
     terminal.loadAddon(linksAddon);
 
     // OSC 52 clipboard bridge. Claude Code's fullscreen rendering (and many
