@@ -17,6 +17,7 @@ import { CLI_TOOL_REGISTRY, readCliLaunchOption } from '../../shared/cli-tools';
 import { KeybindingsEditor } from './KeybindingsEditor';
 import { PipSettingsSection, type PipSettingsControl } from './PipSettingsSection';
 import { HelpAnchor } from './HelpAnchor';
+import { Icon } from './Icon';
 import { CodexLaunchControls, CodexSettingsSection } from './CodexSettingsSection';
 import { CliLaunchControls } from './CliLaunchControls';
 import type { KeybindingAction, Chord } from '../../shared/keybindings';
@@ -595,11 +596,14 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     <div className="dialog-overlay">
       <div ref={dialogRef} className="dialog dialog--settings" role="dialog" aria-modal="true" aria-label="Settings">
         <div className="dialog-header">
-          <span>Settings</span>
-          <button className="dialog-close" aria-label="Close dialog" onClick={handleCancel} disabled={saving}>&times;</button>
+          <h2 className="dialog-title">Settings</h2>
+          <div className="settings-search">
+            <Icon name="search" size={14} />
+            <input className="form-input" type="search" aria-label="Find settings sections" placeholder="Find a settings section…" value={sectionQuery} onChange={e => handleSectionSearch(e.target.value)} />
+          </div>
+          <button className="dialog-close" aria-label="Close dialog" onClick={handleCancel} disabled={saving}><Icon name="close" /></button>
         </div>
         <div className="dialog-body">
-        <div className="settings-search"><input className="form-input" type="search" aria-label="Find settings sections" placeholder="Find a settings section…" value={sectionQuery} onChange={e => handleSectionSearch(e.target.value)} /></div>
         <div className="settings-layout">
           <div className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={handleTablistKeyDown}>
             {matchingSections.map(s => (
@@ -610,7 +614,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 aria-selected={activeSection === s.id}
                 aria-controls="settings-tabpanel"
                 tabIndex={activeSection === s.id ? 0 : -1}
-                className={`settings-nav-item${activeSection === s.id ? ' settings-nav-item--active' : ''}`}
+                className="settings-nav-item"
                 onClick={() => setActiveSection(s.id)}
               >
                 {s.label}
@@ -618,6 +622,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
             ))}
           </div>
           <div
+            key={activeSection}
             className="settings-content"
             role="tabpanel"
             id="settings-tabpanel"
@@ -708,7 +713,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               Automatically reopen your sessions when Tether starts.
             </p>
 
-            <div style={{ marginLeft: 22, marginTop: 8 }}>
+            <div className="settings-restore-options">
               <label className="form-radio-label">
                 <input
                   type="checkbox"
@@ -723,7 +728,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 SSH and Coder Claude/Codex sessions also resume when their conversation ID was captured.
               </p>
 
-              <label className="form-radio-label" style={{ marginTop: 6 }}>
+              <label className="form-radio-label">
                 <input
                   type="checkbox"
                   checked={showResumeBadge}
@@ -735,19 +740,21 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               <p className="form-hint">
                 Shows ↻ for verified history, ↻? for unverified remote resume requests, and Fresh for local fallbacks.
               </p>
-
-              <label className="form-radio-label" style={{ marginTop: 6 }}>
-                <input
-                  type="checkbox"
-                  checked={enableResumePicker}
-                  onChange={e => setEnableResumePicker(e.target.checked)}
-                />
-                Enable conversation resume
-              </label>
-              <p className="form-hint">
-                Lets you pick an older Claude Code, Codex CLI, GitHub Copilot CLI, or OpenCode conversation for a local working directory.
-              </p>
             </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-radio-label">
+              <input
+                type="checkbox"
+                checked={enableResumePicker}
+                onChange={e => setEnableResumePicker(e.target.checked)}
+              />
+              Enable conversation resume
+            </label>
+            <p className="form-hint">
+              Lets you pick an older Claude Code, Codex CLI, GitHub Copilot CLI, or OpenCode conversation for a local working directory.
+            </p>
           </div>
 
           <div className="form-group" style={{ marginTop: 20 }}>
@@ -763,7 +770,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
 
           {/* Updates */}
           <div className="form-group" style={{ marginTop: 20 }}>
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               Updates
             </div>
             <label className="form-radio-label">
@@ -799,7 +806,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
 
           {/* Folders */}
           <div className="form-group" style={{ marginTop: 20 }}>
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               Folders
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -982,7 +989,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           {/* === Launch Profiles === */}
           {loaded && (
             <div className="form-group" style={{ marginTop: 20 }}>
-              <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+              <div className="form-label settings-subheading">
                 Launch Profiles
               </div>
               <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1153,7 +1160,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           )}
 
           <div className="form-group" style={{ marginTop: 20 }}>
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               Default Environment Variables
             </div>
             <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1232,7 +1239,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 <button
                   key={id}
                   type="button"
-                  className={`cli-tool-tab${flagTool === id ? ' cli-tool-tab--active' : ''}`}
+                  className="cli-tool-tab"
                   aria-pressed={flagTool === id}
                   data-default={defaultCliTool === id || undefined}
                   title={defaultCliTool === id ? `${CLI_TOOL_REGISTRY[id].displayName} is the default tool` : undefined}
@@ -1410,7 +1417,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
             </div>
 
             <div className="form-group" style={{ marginTop: 20 }}>
-              <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+              <div className="form-label settings-subheading">
                 Generic outbound webhook
               </div>
               <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1515,7 +1522,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
             <>
             <SectionHeader section="shortcuts" />
             <div className="form-group">
-              <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+              <div className="form-label settings-subheading">
                 Keyboard Shortcuts
               </div>
               <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1536,7 +1543,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           <SectionHeader section="integrations" />
           {/* Git Providers */}
           <div className="form-group">
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               Git Providers
             </div>
             <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1763,7 +1770,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
 
           {/* SSH Known Hosts */}
           <div className="form-group" style={{ marginTop: 20 }}>
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               SSH Known Hosts
             </div>
             <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1808,7 +1815,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
 
           {/* Vault */}
           <div className="form-group" style={{ marginTop: 20 }}>
-            <div className="form-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-subheading">
               Vault Integration
             </div>
             <p className="form-hint" style={{ marginBottom: 12 }}>
@@ -1897,7 +1904,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           <SectionHeader section="usage" />
           {/* Quota display */}
           <div className="form-group">
-            <div className="form-label settings-section-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-section-label settings-subheading">
               <span>Usage Quota</span>
             </div>
             <label className="form-radio-label">
@@ -1979,7 +1986,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
           </div>
 
           <div className="form-group">
-            <div className="form-label settings-section-label" style={{ fontSize: 14, marginBottom: 8 }}>
+            <div className="form-label settings-section-label settings-subheading">
               <span>Export usage history</span>
             </div>
             <p className="form-hint" style={{ marginTop: 0 }}>

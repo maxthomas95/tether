@@ -439,9 +439,14 @@ textarea:focus-visible,
   white-space: nowrap;
 }
 
-.shortcut-btn {
+.shortcut-actions-cell .shortcut-btn {
   padding: 3px 10px;
   font-size: var(--text-sm);
+}
+
+@media (max-width: 740px) {
+  .shortcuts-table--editable .shortcuts-key { min-width: 0; overflow-wrap: anywhere; }
+  .shortcut-actions-cell { flex-wrap: wrap; }
 }
 
 /* ── App body (sidebar + terminal, below menubar) ── */
@@ -1995,6 +2000,11 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
+.dialog-title,
+.session-inspector-heading h2 {
+  font: 600 var(--text-lg)/var(--text-lg-lh) var(--font-mono-ui);
+}
+
 .dialog-close {
   display: flex;
   align-items: center;
@@ -2032,6 +2042,9 @@ textarea:focus-visible,
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border-color);
 }
+
+.dialog-footer--hint { align-items: center; }
+.dialog-footer--hint > .form-hint { flex: 1; margin: 0; }
 
 /* Session search (Ctrl+P quick switcher) — a compact VS Code-style quick-open:
  * query input on top, scrollable result list below. Pinned slightly above
@@ -2140,15 +2153,53 @@ summary.form-label, .settings-advanced > summary {
 }
 summary.form-label::marker, .settings-advanced > summary::marker { color: var(--accent); }
 .settings-advanced { border-top: 1px solid var(--border-color); margin-top: var(--space-5); }
-.settings-subheading { font-size: 14px; color: var(--text-primary); margin-bottom: 8px; }
+.settings-subheading {
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
 .cli-tool-defaults { margin-top: var(--space-5); }
-.cli-tool-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 10px; border-bottom: 1px solid var(--border-color); }
-.cli-tool-tab { position: relative; padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); cursor: pointer; border-radius: var(--control-radius) var(--control-radius) 0 0; }
-.cli-tool-tab:hover { color: var(--text-primary); background: var(--bg-hover); }
-.cli-tool-tab--active { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
-.cli-tool-tab[data-default]::after { content: 'default'; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 999px; color: var(--text-muted); font-size: var(--text-2xs); font-weight: 500; }
-.cli-tool-panel { padding: 14px 0 0; }
-.cli-tool-panel .codex-settings-launch { margin-bottom: 14px; }
+.cli-tool-tabs:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5);
+  margin-top: var(--space-3);
+  border-bottom: 1px solid var(--border-color);
+}
+.cli-tool-tab {
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.cli-tool-tab:disabled { cursor: default; }
+.cli-tool-tab:enabled:hover { color: var(--text-primary); background: var(--bg-hover); }
+.cli-tool-tab:is([aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.cli-tool-tab[data-default]::after {
+  content: 'default';
+  margin-left: var(--space-1-5);
+  padding: 1px var(--space-1);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+}
+.cli-tool-panel { padding-top: var(--space-4); }
+.cli-tool-panel .codex-settings-launch { gap: var(--space-1); margin-bottom: var(--space-1); }
+.cli-tool-panel .codex-settings-grid { margin-top: var(--space-2); }
+.cli-tool-panel .form-input { margin-top: var(--space-1); }
+.cli-tool-panel .cli-flag-code { overflow-wrap: anywhere; }
 .cli-flag-list { display: grid; gap: 2px; }
 .cli-flag-option { display: flex; align-items: center; gap: 8px; padding: 4px 6px; margin: 0 -6px; border-radius: var(--control-radius); cursor: pointer; }
 .cli-flag-option:hover { background: var(--bg-hover); }
@@ -2156,7 +2207,8 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
 .cli-flag-option-label { color: var(--text-secondary); font-size: var(--text-sm); }
 .cli-flag-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .cli-flag-chips .cli-flag-custom { margin: 0; }
-.cli-tool-updates { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border-color); }
+.cli-tool-updates { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border-color); }
+.cli-tool-updates > div { flex: 1 1 250px; }
 .cli-tool-updates .form-hint { margin-bottom: 0; }
 .cli-tool-updates .form-btn { flex: none; }
 .pip-settings-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin-top: 12px; }
@@ -2408,23 +2460,32 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
   width: 860px;
 }
 
+.dialog--settings .dialog-header {
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--border-color);
+  padding-block: var(--space-3);
+}
+
 .dialog--settings .dialog-body {
   padding: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .settings-layout {
   display: flex;
   min-height: 0;
-  height: min(62vh, 620px);
+  height: min(70vh, 660px);
 }
 
 .settings-nav {
   display: flex;
   flex-direction: column;
-  width: 156px;
+  width: clamp(132px, 19vw, 164px);
   flex-shrink: 0;
+  background: var(--bg-sidebar);
   border-right: 1px solid var(--border-color);
-  padding: var(--space-2) 0;
+  padding: var(--space-3) var(--space-2);
   gap: var(--space-0-5);
   overflow-y: auto;
 }
@@ -2432,11 +2493,11 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
 .settings-nav-item {
   background: transparent;
   border: none;
-  border-left: 2px solid transparent;
+  border-radius: var(--control-radius);
   color: var(--text-secondary);
   cursor: pointer;
   font-size: var(--text-base);
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-3);
   text-align: left;
   transition: var(--hover-transition);
 }
@@ -2446,42 +2507,69 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
   background: var(--bg-hover);
 }
 
-.settings-nav-item--active {
+.settings-nav-item[aria-selected="true"] {
   color: var(--text-primary);
-  background: var(--bg-hover);
-  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
+  font-weight: 600;
 }
+
+.settings-nav-item:focus-visible { box-shadow: var(--focus-ring-inset); }
 
 .settings-content {
   flex: 1;
   min-width: 0;
   padding: var(--space-4) var(--space-5);
   overflow-y: auto;
-  height: 100%;
 }
 
-.settings-search { padding: var(--space-2) var(--space-5) var(--space-4); }
+.settings-search {
+  position: relative;
+  width: min(280px, 48vw);
+  margin-left: auto;
+}
+.settings-search svg {
+  position: absolute;
+  top: 50%;
+  left: var(--space-3);
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.settings-search .form-input { padding-left: var(--space-7); }
+.settings-search .form-input::placeholder { color: var(--text-muted); }
+.settings-content .form-radio-label { gap: var(--space-2); }
+.settings-content .form-radio-label + .form-hint { margin-left: 21px; }
+.settings-restore-options {
+  margin: var(--space-3) 0 var(--space-4) var(--space-1-5);
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border-color);
+}
+.settings-restore-options .form-hint + label { margin-top: var(--space-3); }
+.settings-restore-options label:has(:disabled) { color: var(--text-muted); cursor: default; }
 .settings-save-error { padding: var(--space-3) var(--space-5); color: var(--status-dead); }
 .appearance-themes { border: 0; min-width: 0; margin-bottom: var(--space-6); }
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: var(--space-2); margin-top: var(--space-3); }
 .theme-option {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  gap: var(--space-1-5);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-1-5);
   background: transparent;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
   color: var(--text-secondary);
   text-align: left;
   font-size: var(--text-sm);
   cursor: pointer;
 }
 .theme-option:hover { background: var(--bg-hover); }
-.theme-option--selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text-primary); }
+.theme-option--selected { border-color: var(--accent); background: var(--bg-hover); color: var(--text-primary); }
 .theme-option-preview { display: flex; width: 100%; height: 56px; border: 1px solid; border-radius: 4px; overflow: hidden; }
 .theme-option-preview > span:first-child { width: 25%; }
-.theme-option-preview > span:last-child { display: flex; align-items: center; justify-content: space-between; flex: 1; padding: 12px; font-size: 20px; }
+.theme-option-preview > span:last-child { display: flex; align-items: center; justify-content: space-between; flex: 1; padding: var(--space-3); font: 500 var(--text-xl)/1 var(--font-mono-ui); }
 .theme-option-preview i { width: 16px; height: 4px; border-radius: 2px; }
 
 .terminal-appearance-preview {
@@ -2538,8 +2626,7 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
 }
 
 .settings-section-header-title {
-  font-size: var(--text-md);
-  font-weight: 600;
+  font: 600 var(--text-md)/var(--text-md-lh) var(--font-mono-ui);
   color: var(--text-primary);
 }
 
@@ -3354,10 +3441,6 @@ input[type="password"].form-input {
 .session-inspector-heading {
   min-width: 0;
   margin-right: var(--space-3);
-}
-
-.session-inspector-heading h2 {
-  font: 600 var(--text-lg)/var(--text-lg-lh) var(--font-mono-ui);
 }
 
 .session-inspector-subtitle {

@@ -1,6 +1,6 @@
 # Settings
 
-Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **File → Settings…** in the menu bar. Search for a settings section by name or topic, such as “theme”, “hooks”, or “usage”. The dialog has ten sections:
+Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **File → Settings…** in the menu bar. Use the search box in the header to find a section by name or topic, such as “theme”, “hooks”, or “usage”. The dialog has ten sections:
 
 - [General](#general) — session restore and update checks
 - [Appearance](#appearance) — theme previews, UI font, and interface density
@@ -265,8 +265,9 @@ versions and update **Codex CLI**, **Claude Code**, or **OpenCode**. Choose the 
 machine, an SSH environment, or a Coder workspace. A session's **Check / update CLI…**
 menu action preselects its launch environment, including PATH and CLI home variables.
 
-**Check version** shows the executable path and installed version in a dedicated
-terminal. **Update** runs `codex update`, `claude update`, or `opencode upgrade`, then
+Review the **Update command** beside the action buttons. The output pane comes into
+view when you start a check or update. **Check version** shows the executable path and
+installed version. **Update** runs `codex update`, `claude update`, or `opencode upgrade`, then
 runs the version check again. Native output and interactive prompts appear unchanged.
 Output tabs retain the executable path, version before, updater output, and version
 after separately, including on Windows where starting a command can clear its screen.

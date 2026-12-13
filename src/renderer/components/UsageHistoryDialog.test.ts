@@ -94,10 +94,15 @@ describe('usage history interactions', () => {
 
   it('sorts the ledger in both directions and selects a UTC chart day', async () => {
     await render();
+    const sortOrder = (name: string) => button(view.container, name).closest('th')?.getAttribute('aria-sort');
+    expect(sortOrder('Last')).toBe('descending');
     await click(button(view.container, 'All time'));
     await click(button(view.container, 'Session'));
+    expect(sortOrder('Last')).toBeNull();
+    expect(sortOrder('Session')).toBe('ascending');
     expect(rows()[0].textContent).toContain('Alpha');
     await click(button(view.container, 'Session'));
+    expect(sortOrder('Session')).toBe('descending');
     expect(rows()[0].textContent).toContain('Beta');
     await click(button(view.container, 'Cost'));
     expect(rows()[0].textContent).toContain('Alpha');
