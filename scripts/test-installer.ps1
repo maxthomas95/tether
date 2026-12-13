@@ -33,7 +33,10 @@ foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
     $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -Wait -PassThru
     if (Test-Path -LiteralPath "$logs\trial.log") { Get-Content -LiteralPath "$logs\trial.log" -Tail 60 }
     if ($trial.ExitCode -ne 0) {
-        Get-ChildItem -LiteralPath $logs -Filter '*.txt' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 24 }
+        if (Test-Path -LiteralPath "$logs\out\smoke-windows") {
+            Copy-Item -LiteralPath "$logs\out\smoke-windows" -Destination out -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $logs -Filter '*.txt' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 24 }
         throw "Windows trial failed for $tag with exit $($trial.ExitCode)"
     }
 }

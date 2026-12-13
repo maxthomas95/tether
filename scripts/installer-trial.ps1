@@ -21,20 +21,28 @@ $env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
 $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
-$local = [Environment]::GetFolderPath('LocalApplicationData')
-$roaming = [Environment]::GetFolderPath('ApplicationData')
+# These accounts have never started Explorer. Materialize the known folders
+# the first interactive logon would normally create.
+$local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+$roaming = [Environment]::GetFolderPath('ApplicationData', 'Create')
 if ($local -ne $env:LOCALAPPDATA -or $roaming -ne $env:APPDATA -or $local -notlike "*\$Account\*") {
     throw "Refusing to use mismatched Windows folders $local and $roaming for $profilePath"
 }
 $oldRoot = Join-Path $local tether
 $userData = Join-Path $roaming Tether
-$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Tether.lnk'
-$start = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tether.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) 'Tether.lnk'
+$start = Join-Path ([Environment]::GetFolderPath('Programs', 'Create')) 'Tether.lnk'
 $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $setup = Join-Path $stage 'Setup.exe'
 $dest = Join-Path $local 'Programs\Tether'
 $node = Join-Path $stage 'node.exe'
 $flags = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
+function Invoke-TrialNode {
+    # Preserve native stderr in the transcript and check exit codes explicitly.
+    $ErrorActionPreference = 'Continue'
+    & $node @args 2>&1 | ForEach-Object { Write-Output "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "Trial script exited with $LASTEXITCODE" }
+}
 $script:step = 0
 function Invoke-SetupTrial([string] $File, [string[]] $Params, [int] $Expected = 0) {
     $script:step++
@@ -71,8 +79,7 @@ Write-Output "Installing original $Legacy release"
 $prior = Start-Process -FilePath "$stage\Tether-$Legacy-Setup.exe" -WindowStyle Hidden -ArgumentList '--silent' -Wait -PassThru
 if ($prior.ExitCode -ne 0) { throw "Old setup failed $($prior.ExitCode)" }
 $original = "$oldRoot\app-$Legacy\Tether.exe"
-& $node "$PSScriptRoot\installer-profile.mjs" $original seed $setup
-if ($LASTEXITCODE -ne 0) { throw 'Cannot seed the previous profile' }
+Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" $original seed $setup
 $profileHash = (Get-FileHash -LiteralPath "$userData\data.json").Hash
 Set-Content -LiteralPath "$oldRoot\keep-me.txt" -Value 'user-owned'
 $copy = "$oldRoot\app-$Legacy\Tether.exe"
@@ -100,15 +107,13 @@ if ((Test-Path -LiteralPath $copy) -or -not (Test-Path -LiteralPath "$oldRoot\ke
 }
 if ((Get-FileHash -LiteralPath "$userData\data.json").Hash -ne $profileHash) { throw 'Setup modified profile' }
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut' }
-& $node "$PSScriptRoot\installer-profile.mjs" "$dest\Tether.exe" verify $setup
-if ($LASTEXITCODE -ne 0) { throw 'Cannot decrypt old settings after install' }
+Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" "$dest\Tether.exe" verify $setup
 Invoke-SetupTrial $setup @()
 Confirm-Install
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
 if ($custom) {
     Invoke-SetupTrial $setup @("/DIR=$local\Elsewhere") -1
-    & $node "$logs\scripts\smoke-windows.mjs" "$dest\Tether.exe"
-    if ($LASTEXITCODE -ne 0) { throw 'Installed app smoke failed' }
+    Invoke-TrialNode "$logs\scripts\smoke-windows.mjs" "$dest\Tether.exe"
 }
 Set-Content -LiteralPath "$dest\keep-me.txt" -Value 'unrelated'
 Invoke-SetupTrial "$dest\unins000.exe" @()
