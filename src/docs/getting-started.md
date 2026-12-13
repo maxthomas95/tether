@@ -8,7 +8,9 @@ Download the stable Windows installer or portable zip from [GitHub Releases](htt
 
 Run Setup as your normal Windows user. Choose an empty folder on a local drive or accept `%LOCALAPPDATA%\Programs\Tether`. You can add a desktop shortcut. The Start menu shortcut supports Windows notifications.
 
-**Upgrading an older installation** ? Finish active work and quit Tether, including any portable copy. Quitting stops running terminals. Run the new installer directly. It lets you choose a folder and verifies the new app before it removes matching files from the previous installation. Your settings, saved workspace and connections stay under `%APPDATA%\Tether`. The ZIP uses that same profile.
+**Upgrading an older installation**
+
+Finish active work and quit Tether, including any portable copy. Quitting stops running terminals. Run the new installer directly. It lets you choose a folder and verifies the new app before it removes matching files from the previous installation. Your settings, saved workspace and connections stay under `%APPDATA%\Tether`. The ZIP uses that same profile.
 
 If cleanup is interrupted, close Tether and run the new installer again. Leave the old uninstaller alone. Setup preserves unrecognized files and may leave logs in the old folder. If a pinned shortcut stops working, unpin it and pin Tether again from Start.
 

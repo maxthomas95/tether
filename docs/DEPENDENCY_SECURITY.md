@@ -33,6 +33,8 @@ when upgrading it. The new installer never executes legacy uninstall commands.
 The fixed [Squirrel inventory](../installer/legacy.json.gz) holds relative file
 names, release membership and SHA-256 digests from the 30 [pinned releases](../installer/releases.json).
 The build verifies its digest and rejects unsafe paths and duplicates.
+To compare the catalog with original release files without running them, use
+`node scripts/verify-legacy.mjs <release-folder> <absolute-7z-path> [tags...]`.
 Only matching files under the validated per-user legacy root may be retired.
 Windows CI installs digest-checked public releases in disposable accounts and
 tests migration, startup, credential recovery, repair and uninstall.

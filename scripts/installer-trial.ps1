@@ -6,10 +6,25 @@ if ($Account -notmatch '^TetherCI[0-9a-f]{8}$' -or [Environment]::UserName -ne $
 $stage = Split-Path -Parent $PSScriptRoot
 $logs = Join-Path $stage $Account
 Start-Transcript -Path "$logs\trial.log" | Out-Null
+# Start-Process -Credential may carry the runner's environment into the child.
+# Get the loaded profile from the actual logon SID before resolving shell paths.
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$profilePath = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+if ((Split-Path -Leaf $profilePath) -ne $Account) { throw 'Unexpected trial profile' }
+$env:USERNAME = $Account
+$env:USERPROFILE = $profilePath
+$env:HOME = $profilePath
+$env:HOMEPATH = $profilePath.Substring(2)
+$env:HOMEDRIVE = $profilePath.Substring(0,2)
+$env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
+$env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
+$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 $roaming = [Environment]::GetFolderPath('ApplicationData')
 if ($local -ne $env:LOCALAPPDATA -or $roaming -ne $env:APPDATA -or $local -notlike "*\$Account\*") {
-    throw 'Refusing to use inherited Windows profile.'
+    throw "Refusing to use mismatched Windows folders $local and $roaming for $profilePath"
 }
 $oldRoot = Join-Path $local tether
 $userData = Join-Path $roaming Tether
