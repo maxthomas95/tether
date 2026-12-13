@@ -66,7 +66,8 @@ begin
   Result := DirInfo + NewLine + NewLine + Tasks;
   if LegacyVersion <> '' then
     Result := Result + NewLine + NewLine + 'After verification, Setup will remove the previous Tether app files from ' +
-      LegacyRoot + '. Your saved workspace, connections and preferences stay in your Windows profile.';
+      LegacyRoot + '. Your saved workspace, connections and preferences stay in your Windows profile.' + NewLine +
+      'Close Tether before continuing. Quitting stops running terminals. You may need to pin Tether again from Start.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -105,6 +106,7 @@ begin
   if not Exec(Dir + '\Tether.exe', '--tether-setup-check "--user-data-dir=' +
     ExpandConstant('{tmp}\probe') + '"', Dir, SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 42) then
     RaiseException('The new Tether application failed its startup check. The previous installation has been kept.');
+  RecordMigration(Dir);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

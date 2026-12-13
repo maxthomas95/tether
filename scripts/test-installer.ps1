@@ -30,7 +30,21 @@ foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create test log directory' }
     Copy-Item -LiteralPath "$stage\scripts" -Destination $logs -Recurse
     $arguments = @('-NoProfile','-NonInteractive','-File',"$stage\scripts\installer-trial.ps1",$legacy,$account)
-    $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -Wait -PassThru
+    # Windows caches shell paths before the first line of a script runs. Give
+    # the new process its own profile environment even during PowerShell startup.
+    $homePath = Join-Path (Split-Path -Parent $env:PUBLIC) $account
+    $trialEnv = @{
+        USERNAME = $account
+        USERPROFILE = $homePath
+        HOME = $homePath
+        HOMEPATH = $homePath.Substring(2)
+        HOMEDRIVE = $homePath.Substring(0,2)
+        APPDATA = "$homePath\AppData\Roaming"
+        LOCALAPPDATA = "$homePath\AppData\Local"
+        TEMP = "$homePath\AppData\Local\Temp"
+        TMP = "$homePath\AppData\Local\Temp"
+    }
+    $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -Environment $trialEnv -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -Wait -PassThru
     if (Test-Path -LiteralPath "$logs\trial.log") { Get-Content -LiteralPath "$logs\trial.log" -Tail 60 }
     if ($trial.ExitCode -ne 0) {
         if (Test-Path -LiteralPath "$logs\out\smoke-windows") {

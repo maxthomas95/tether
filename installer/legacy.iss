@@ -56,13 +56,24 @@ begin
   if LegacyVersion = '' then Exit;
   Pending := KeyValue(OldKey, 'TetherMigrationTarget');
   Resuming := (Pending <> '') and SamePath(Pending, Dir) and SamePath(CurrentFolder, Dir);
-  if (Pending <> '') and not Resuming then
-    RaiseException('Finish the interrupted upgrade at ' + Pending + ' before moving Tether.');
+  if (CurrentFolder <> '') and not Resuming then
+    RaiseException('Two installations are registered without a matching migration record. Check ' + CurrentFolder + ' and ' + LegacyRoot + ' before continuing.');
   ReadManifest('legacy-' + LegacyVersion + '.txt', LegacyFiles);
   for I := 0 to GetArrayLength(LegacyFiles) - 1 do begin
     Name := ManifestPath(LegacyRoot, LegacyFiles[I]);
     if not Resuming or FileExists(Name) then CheckDigest(Name, LegacyFiles[I]);
   end;
+end;
+
+// Record the handoff only after the new files have passed their startup
+// check. Without a registered new install a stale value never permits
+// missing files, even if Setup rolled back after writing this value.
+procedure RecordMigration(Dir: String);
+begin
+  if LegacyVersion = '' then Exit;
+  if ReadLegacyVersion <> LegacyVersion then RaiseException('The previous installation changed. Restart Setup.');
+  if not RegWriteStringValue(HKCU, OldKey, 'TetherMigrationTarget', Dir) then
+    RaiseException('Could not record the upgrade location.');
 end;
 
 procedure RemoveOldFile(Line: String);
@@ -88,8 +99,6 @@ begin
     RaiseException('Windows did not register the new Tether shortcut and location.');
   CheckLegacy(Dir);
   if TetherRunning then RaiseException(CloseFirst);
-  if not RegWriteStringValue(HKCU, OldKey, 'TetherMigrationTarget', Dir) then
-    RaiseException('Could not record the upgrade location.');
   RemoveLink(ExpandConstant('{userprograms}\Max Thomas\Tether.lnk'), LegacyRoot + '\Tether.exe');
   RemoveLink(DesktopLink, LegacyRoot + '\Tether.exe');
   // Retire both launch paths before any supporting files. A locked executable
@@ -100,7 +109,7 @@ begin
   for I := 0 to GetArrayLength(LegacyFiles) - 1 do RemoveOldFile(LegacyFiles[I]);
   if (ReadLegacyVersion <> LegacyVersion) or not RegDeleteKeyIncludingSubkeys(HKCU, OldKey) then
     RaiseException('Could not retire the previous Windows registration.');
-  RemoveDir(LegacyRoot + '\packages\SquirrelTemp');
+  // Leave generated logs, icons, unrecognized directories and personal files.
   RemoveDir(LegacyRoot + '\packages');
   RemoveDir(LegacyRoot);
 end;

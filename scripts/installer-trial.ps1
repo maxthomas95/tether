@@ -6,21 +6,11 @@ if ($Account -notmatch '^TetherCI[0-9a-f]{8}$' -or [Environment]::UserName -ne $
 $stage = Split-Path -Parent $PSScriptRoot
 $logs = Join-Path $stage $Account
 Start-Transcript -Path "$logs\trial.log" | Out-Null
-# Start-Process -Credential may carry the runner's environment into the child.
-# Get the loaded profile from the actual logon SID before resolving shell paths.
+# Verify the loaded profile against the actual Windows logon SID.
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $profilePath = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
-if ((Split-Path -Leaf $profilePath) -ne $Account) { throw 'Unexpected trial profile' }
-$env:USERNAME = $Account
-$env:USERPROFILE = $profilePath
-$env:HOME = $profilePath
-$env:HOMEPATH = $profilePath.Substring(2)
-$env:HOMEDRIVE = $profilePath.Substring(0,2)
-$env:LOCALAPPDATA = Join-Path $profilePath 'AppData\Local'
-$env:APPDATA = Join-Path $profilePath 'AppData\Roaming'
-$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-$env:TMP = $env:TEMP
-New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+if ((Split-Path -Leaf $profilePath) -ne $Account -or $profilePath -ne $env:USERPROFILE) { throw 'Unexpected trial profile' }
+New-Item -ItemType Directory -Path $env:TEMP, $env:APPDATA -Force | Out-Null
 # These accounts have never started Explorer. Materialize the known folders
 # the first interactive logon would normally create.
 $local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')

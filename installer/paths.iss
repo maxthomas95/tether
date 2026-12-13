@@ -91,6 +91,7 @@ end;
 procedure CheckDestination(Dir: String);
 var
   Prior: String;
+  Marker: AnsiString;
   OldVersion, NewVersion: Int64;
 begin
   if (Length(Dir) <= 3) or (Copy(Dir, 2, 2) <> ':\') or
@@ -103,8 +104,10 @@ begin
   if RegKeyExists(HKCU, CurrentKey) then begin
     if not SamePath(Prior, Dir) then
       RaiseException('Update Tether in its current folder. To move it, uninstall first. Your profile will be kept.');
-    if not FileExists(Dir + '\.tether-install') then
-      RaiseException('The previous installation is unavailable. Reconnect its drive or repair it before updating.');
+    CheckPath(Dir + '\.tether-install');
+    if not LoadStringFromFile(Dir + '\.tether-install', Marker) or
+       (Trim(String(Marker)) <> 'Tether Windows setup ' + KeyValue(CurrentKey, 'DisplayVersion')) then
+      RaiseException('The previous installation is unavailable or changed. Reconnect its drive or check ' + Dir);
     if not StrToVersion(KeyValue(CurrentKey, 'DisplayVersion'), OldVersion) or
        not StrToVersion('{#Version}', NewVersion) or (OldVersion > NewVersion) then
       RaiseException('Use an installer at least as recent as the installed version of Tether.');
