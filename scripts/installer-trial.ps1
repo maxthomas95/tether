@@ -33,6 +33,11 @@ function Invoke-TrialNode {
     & $node @args 2>&1 | ForEach-Object { Write-Output "$_" }
     if ($LASTEXITCODE -ne 0) { throw "Trial script exited with $LASTEXITCODE" }
 }
+function Get-ProfileHash {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { [Convert]::ToBase64String($hash.ComputeHash([IO.File]::ReadAllBytes("$userData\data.json"))) }
+    finally { $hash.Dispose() }
+}
 $script:step = 0
 function Invoke-SetupTrial([string] $File, [string[]] $Params, [int] $Expected = 0) {
     $script:step++
@@ -43,6 +48,43 @@ function Invoke-SetupTrial([string] $File, [string[]] $Params, [int] $Expected =
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
         throw "Unexpected setup exit code $($process.ExitCode)"
     }
+}
+# Inspect only the Inno wizard spawned by this test. No global keystrokes.
+function Test-MigrationWizard {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $loader = Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList '/SP-' -PassThru
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $until = (Get-Date).AddSeconds(45)
+    $cancelled = $false
+    while ((Get-Date) -lt $until -and -not $loader.HasExited) {
+        Start-Sleep -Milliseconds 250
+        if (-not $wizard) {
+            $wizard = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($loader.Id) AND Name LIKE '%.tmp'" | Select-Object -First 1
+            if (-not $wizard) { continue }
+        }
+        $where = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$wizard.ProcessId)
+        $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $where)
+        foreach ($window in $windows) {
+            if ($window.Current.IsOffscreen) { continue }
+            $controls = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            if (-not $cancelled) {
+                if (-not ($controls | Where-Object { $_.Current.Name -like 'Browse*' -and -not $_.Current.IsOffscreen })) { continue }
+                Write-Output 'Found the interactive folder picker. Cancelling before install.'
+                $cancelled = (Get-Process -Id $wizard.ProcessId).CloseMainWindow()
+                break
+            }
+            $yes = $controls | Where-Object { $_.Current.Name -eq 'Yes' } | Select-Object -First 1
+            if ($yes) {
+                $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                if (-not $loader.WaitForExit(15000)) { throw 'The wizard did not close' }
+                break
+            }
+        }
+    }
+    if (-not $cancelled -or -not $loader.HasExited -or $loader.ExitCode -ne 2) { throw 'Failed to cancel the folder picker' }
+    if ((Test-Path -LiteralPath "$keys\Tether.Windows_is1") -or -not (Test-Path -LiteralPath $original) -or
+        (Get-ProfileHash) -ne $profileHash) { throw 'Cancellation changed the legacy install' }
 }
 function Confirm-Install {
     $actual = (Get-ItemProperty -LiteralPath "$keys\Tether.Windows_is1").InstallLocation.TrimEnd('\')
@@ -70,9 +112,9 @@ $prior = Start-Process -FilePath "$stage\Tether-$Legacy-Setup.exe" -WindowStyle 
 if ($prior.ExitCode -ne 0) { throw "Old setup failed $($prior.ExitCode)" }
 $original = "$oldRoot\app-$Legacy\Tether.exe"
 Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" $original seed $setup
-$profileHash = (Get-FileHash -LiteralPath "$userData\data.json").Hash
+$profileHash = (Get-ProfileHash)
 Set-Content -LiteralPath "$oldRoot\keep-me.txt" -Value 'user-owned'
-$copy = "$oldRoot\app-$Legacy\Tether.exe"
+if ($Legacy -eq '0.8.1') { Test-MigrationWizard }
 $custom = $Legacy -ne '0.7.0'
 $options = @('/TASKS=desktopicon')
 if ($custom) {
@@ -95,17 +137,17 @@ if ($custom) {
     Add-Content -LiteralPath $changed -Value 'modified'
     Invoke-SetupTrial $setup $options -1
     [IO.File]::WriteAllBytes($changed, $bytes)
-    if (-not (Test-Path -LiteralPath $copy)) { throw 'Failed preflight removed original' }
+    if (-not (Test-Path -LiteralPath $original)) { throw 'Failed preflight removed original' }
     $locked = [IO.File]::Open($changed,'Open','Read','Read')
     try { Invoke-SetupTrial $setup $options 12 } finally { $locked.Dispose() }
     if (-not (Test-Path -LiteralPath "$dest\Tether.exe")) { throw 'No usable app after cleanup failure' }
 }
 Invoke-SetupTrial $setup $options
 Confirm-Install
-if ((Test-Path -LiteralPath $copy) -or -not (Test-Path -LiteralPath "$oldRoot\keep-me.txt")) {
+if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$oldRoot\keep-me.txt")) {
     throw 'Legacy cleanup violated file ownership'
 }
-if ((Get-FileHash -LiteralPath "$userData\data.json").Hash -ne $profileHash) { throw 'Setup modified profile' }
+if ((Get-ProfileHash) -ne $profileHash) { throw 'Setup modified profile' }
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut' }
 Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" "$dest\Tether.exe" verify $setup
 Invoke-SetupTrial $setup @()

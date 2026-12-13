@@ -38,6 +38,7 @@ foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
     # the new process its own profile environment even during PowerShell startup.
     $homePath = Join-Path (Split-Path -Parent $env:PUBLIC) $account
     $trialEnv = @{
+        PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
         USERNAME = $account
         USERPROFILE = $homePath
         HOME = $homePath

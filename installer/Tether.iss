@@ -131,8 +131,13 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpFinished) and CleanupPending then
-    WizardForm.FinishedLabel.Caption := 'Cleanup is incomplete. Run Setup again to finish removing the old installation.';
+  if LegacyVersion = '' then Exit;
+  if CurPageID = wpReady then WizardForm.NextButton.Caption := '&Update Tether';
+  if CurPageID <> wpFinished then Exit;
+  if CleanupPending then
+    WizardForm.FinishedLabel.Caption := 'Cleanup is incomplete. Run Setup again to finish removing the old installation.'
+  else if DirExists(LegacyRoot) then
+    WizardForm.FinishedLabel.Caption := 'Tether was updated. Setup left logs or other files in ' + LegacyRoot + '.';
 end;
 
 function InitializeUninstall: Boolean;
@@ -142,7 +147,14 @@ begin
   else if TetherRunning then SuppressibleMsgBox(CloseFirst, mbError, MB_OK, IDOK)
   else if KeyValue(OldKey, 'TetherMigrationTarget') <> '' then
     SuppressibleMsgBox('Run Tether Setup again to finish the interrupted migration first.', mbError, MB_OK, IDOK)
-  else Result := True;
+  else begin
+    try
+      CheckPath(ExpandConstant('{app}'));
+      Result := True;
+    except
+      SuppressibleMsgBox(GetExceptionMessage, mbError, MB_OK, IDOK);
+    end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
