@@ -8,6 +8,7 @@ $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).versi
 $stage = Join-Path $env:PUBLIC ('TetherTrials-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage, "$stage\scripts\fixtures", "$stage\node_modules" | Out-Null
 Copy-Item -LiteralPath "out\make\inno\Tether-$version-Setup.exe" -Destination "$stage\Setup.exe"
+Expand-Archive -LiteralPath "out\make\zip\win32\x64\tether-win32-x64-$version.zip" -DestinationPath "$stage\portable"
 Copy-Item -LiteralPath (Get-Command node.exe).Source -Destination "$stage\node.exe"
 Copy-Item -LiteralPath 'node_modules\playwright-core' -Destination "$stage\node_modules" -Recurse
 Copy-Item -LiteralPath 'scripts\installer-trial.ps1','scripts\installer-profile.mjs','scripts\smoke-windows.mjs' -Destination "$stage\scripts"

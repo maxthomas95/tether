@@ -1,5 +1,27 @@
 # Changelog — Tether
 
+## [0.8.2-beta.3] — 2026-12-13
+
+This Windows beta focuses on the new installer (#392). **You can now choose where Tether is installed**, including a folder on another local drive. Setup also lets you choose whether to create a desktop shortcut.
+
+### Upgrading from an earlier version
+
+1. **Finish your work and quit Tether**, including any portable copy. Quitting stops running terminals.
+2. Run `Tether-0.8.2-Setup.exe` as your normal Windows user. Leave your existing installation in place.
+3. Choose an empty folder or accept `%LOCALAPPDATA%\Programs\Tether`. Setup verifies the new app before removing matching files from the previous installation.
+
+Your settings, saved workspace and connections stay in `%APPDATA%\Tether`. Setup leaves unrelated files alone. If cleanup is interrupted, close Tether and run the new installer again. Avoid running the old uninstaller. If a taskbar pin stops working, unpin it and pin Tether again from Start.
+
+Future updates reuse your chosen folder. To move Tether again, uninstall it through Windows Settings and reinstall in a new empty folder. Uninstall keeps your profile.
+
+### What to test
+
+Please check that your saved workspace and connections are available, your shortcuts open the new copy, and notifications work. If you report an issue, include your previous Tether version and the step that failed. Leave private paths and credentials out of your report.
+
+The portable ZIP shares the same Windows profile. Both downloads are unsigned. Compare your download's SHA-256 with `SHA256SUMS`. Updates are installed manually. The stable release remains [0.7.0](https://github.com/maxthomas95/tether/releases/tag/v0.7.0).
+
+---
+
 ## [0.8.1-beta.2] — 2026-12-12
 
 This Windows beta continues the final round of daily use before 1.0. It includes the changes since [0.8.0-beta.1](https://github.com/maxthomas95/tether/releases/tag/v0.8.0-beta.1).

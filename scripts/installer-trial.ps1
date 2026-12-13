@@ -175,6 +175,11 @@ if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$oldRoo
 if ((Get-ProfileHash) -ne $profileHash) { throw 'Setup modified profile' }
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut' }
 Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" verify $Legacy
+if (-not $custom) {
+    # Exercise the ZIP that will be published, including the migrated profile.
+    Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" portable $Legacy
+    Invoke-TrialNode "$logs\scripts\smoke-windows.mjs" "$stage\portable\Tether.exe"
+}
 Invoke-SetupTrial $setup @()
 Confirm-Install
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
