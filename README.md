@@ -24,7 +24,7 @@ Review a change in Claude Code on your laptop while Codex CLI runs tests on a re
 
 ## Download
 
-Download the [Windows release](https://github.com/maxthomas95/tether/releases/latest). Run the **Setup** installer, or extract the **portable ZIP** and open `Tether.exe`. Windows builds are currently unsigned.
+Download the [Windows release](https://github.com/maxthomas95/tether/releases/latest). Run the [**Setup** installer](src/docs/getting-started.md#installing-on-windows) to choose a folder for your Windows account, or extract the **portable ZIP** and open `Tether.exe`. Windows builds are currently unsigned.
 
 Install and sign in to your CLI on the machine where it will run. Tether also supports **GitHub Copilot CLI** and [custom commands](src/docs/sessions.md#multi-cli-support). Tether includes its desktop runtime. [Optional local hooks](src/docs/settings.md#cli-hooks) require Node.js on your PATH.
 

@@ -609,9 +609,9 @@ function findFirst(dir, predicate) {
 }
 
 function locateArtifacts(version) {
-  const squirrelDir = join(REPO_ROOT, 'out', 'make', 'squirrel.windows', 'x64');
+  const setupDir = join(REPO_ROOT, 'out', 'make', 'inno');
   const zipDir      = join(REPO_ROOT, 'out', 'make', 'zip', 'win32', 'x64');
-  const setupPath = findFirst(squirrelDir, f => f.toLowerCase().endsWith('setup.exe') && f.includes(version));
+  const setupPath = findFirst(setupDir, f => f === `Tether-${version}-Setup.exe`);
   const zipPath   = findFirst(zipDir, f => f.toLowerCase().endsWith('.zip') && f.includes(version));
   return { setupPath, zipPath };
 }
@@ -664,7 +664,7 @@ function phaseLocalBuild(version) {
   const code = shStream('npm', ['run', 'make']);
   if (code !== 0) die(`npm run make failed (exit ${code})`);
   const { setupPath, zipPath } = locateArtifacts(version);
-  if (!setupPath) die(`Setup.exe matching version ${version} not found under out/make/squirrel.windows/x64/`);
+  if (!setupPath) die(`Setup.exe matching version ${version} not found under out/make/inno/`);
   if (!zipPath)   die(`Portable zip matching version ${version} not found under out/make/zip/win32/x64/`);
   ok(`found Setup.exe: ${basename(setupPath)}`);
   ok(`found portable zip: ${basename(zipPath)}`);

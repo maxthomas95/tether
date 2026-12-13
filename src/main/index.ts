@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, shell } from 'electron';
 import path from 'node:path';
 import { createTrustedIpc } from './ipc/trusted-ipc';
 import { hardenNavigation } from './window-security';
-import squirrelStartup from 'electron-squirrel-startup';
+import { loadPty } from './transport/pty-loader';
 import { installProcessGuards } from './process-guards';
 import { registerIpcHandlers } from './ipc/handlers';
 import { sessionManager } from './session/session-manager';
@@ -38,13 +38,9 @@ installProcessGuards();
 
 const log = createLogger('app');
 
-// Handle Squirrel.Windows lifecycle events (--squirrel-install,
-// --squirrel-firstrun, --squirrel-updated, --squirrel-obsolete,
-// --squirrel-uninstall). Without this, the installer launches the full
-// app UI for every event, producing the "multiple windows that respawn
-// when closed" bug. Must run before any other app initialization.
-if (squirrelStartup) {
-  app.quit();
+// Preserve the existing Windows notification and taskbar identity after migration.
+if (process.platform === 'win32' && app.isPackaged) {
+  app.setAppUserModelId('com.squirrel.tether.Tether');
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -371,11 +367,14 @@ if (!app.isPackaged) {
   app.setName(app.getName() + '-dev');
 }
 
-// A second instance started from the Repair display Jump List task passes the
-// request on through the lock, then exits.
-const gotTheLock = app.requestSingleInstanceLock({ repairDisplay: process.argv.includes(REPAIR_DISPLAY_SWITCH) });
-
-if (!gotTheLock) {
+// Setup supplies a disposable --user-data-dir. Never forward this launch to
+// an existing window, start services, write hooks or restore a workspace.
+if (app.isPackaged && process.platform === 'win32' && process.argv.includes('--tether-setup-check')) {
+  void app.whenReady().then(() => {
+    loadPty();
+    app.exit(42); // Distinguish a successful probe from an ordinary early exit.
+  }).catch(() => app.exit(1));
+} else if (!app.requestSingleInstanceLock({ repairDisplay: process.argv.includes(REPAIR_DISPLAY_SWITCH) })) {
   app.quit();
 } else {
   // Child process deaths (GPU, utility, ...) go to the log, including the GPU
