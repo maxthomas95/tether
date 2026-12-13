@@ -117,13 +117,17 @@ end;
 
 function PointsTo(Link, Target: String): Boolean;
 var
-  Shell, Shortcut: Variant;
+  Shell, Folder, Item, Shortcut: Variant;
 begin
   Result := False;
   if not FileExists(Link) then Exit;
-  Shell := CreateOleObject('WScript.Shell');
-  Shortcut := Shell.CreateShortcut(Link);
-  Result := SamePath(Shortcut.TargetPath, Target) and (Shortcut.Arguments = '');
+  // WScript.Shell converts targets through the ANSI code page, which can
+  // silently change a Unicode path into the name of a different directory.
+  Shell := CreateOleObject('Shell.Application');
+  Folder := Shell.NameSpace(ExtractFileDir(Link));
+  Item := Folder.ParseName(ExtractFileName(Link));
+  Shortcut := Item.GetLink;
+  Result := SamePath(Shortcut.Path, Target) and (Shortcut.Arguments = '');
 end;
 
 function StartLink: String;

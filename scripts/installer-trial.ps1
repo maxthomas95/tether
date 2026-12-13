@@ -106,8 +106,9 @@ function Test-MigrationWizard {
 function Confirm-Install {
     $actual = (Get-ItemProperty -LiteralPath "$keys\Tether.Windows_is1").InstallLocation.TrimEnd('\')
     if ($actual -ne $dest) { throw "Wrong destination $actual" }
-    $shell = New-Object -ComObject WScript.Shell
-    if ($shell.CreateShortcut($start).TargetPath -ne "$dest\Tether.exe") { throw 'Missing Start link' }
+    $shell = New-Object -ComObject Shell.Application
+    $item = $shell.NameSpace((Split-Path -Parent $start)).ParseName('Tether.lnk')
+    if ($item.ExtendedProperty('System.Link.TargetParsingPath') -ne "$dest\Tether.exe") { throw 'Missing Start link' }
     if ((Test-Path -LiteralPath "$keys\tether") -or (Test-Path -LiteralPath "$oldRoot\Tether.exe")) {
         throw 'Legacy copy still active'
     }
@@ -161,7 +162,10 @@ if ($custom) {
     if (-not (Test-Path -LiteralPath $original)) { throw 'Failed preflight removed original' }
     $locked = [IO.File]::Open($changed,'Open','Read','Read')
     try { Invoke-SetupTrial $setup $options 12 } finally { $locked.Dispose() }
-    if (-not (Test-Path -LiteralPath "$dest\Tether.exe")) { throw 'No usable app after cleanup failure' }
+    if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$dest\Tether.exe")) {
+        Get-Content -LiteralPath "$logs\setup-$script:step.txt" -Tail 24
+        throw 'Expected a verified new install with cleanup interrupted after retiring the old launcher'
+    }
 }
 Invoke-SetupTrial $setup $options
 Confirm-Install
