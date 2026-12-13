@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="screenshot.png" alt="Tether showing a Claude Code terminal alongside a sidebar of Claude Code, Codex and OpenCode sessions grouped by project and machine" width="900" />
+  <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace with Claude Code reviewing local changes beside Codex running tests over SSH. The sidebar shows a parked OpenCode session and a Coder session waiting for permission." width="900" /></a>
 </p>
 
 Review a change in Claude Code on your laptop while Codex CLI runs tests on a remote machine. Press **Ctrl+Shift+A** to jump to the next session waiting for you. Tether sends each CLI’s output straight to xterm.js, so its prompts, colors, and interactive menus work as usual.
