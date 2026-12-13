@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
     input?: (data: string) => void;
     key?: (event: { domEvent: KeyboardEvent }) => void;
     options: Record<string, unknown>;
+    modes = { mouseTrackingMode: 'none' as 'none' | 'x10' | 'vt200' | 'drag' | 'any' };
     parser = { registerOscHandler: vi.fn(), registerCsiHandler: vi.fn(), registerEscHandler: vi.fn() };
     loadAddon = vi.fn((addon: { activate?: (terminal: FakeTerminal) => void }) => addon.activate?.(this));
     attachCustomKeyEventHandler = vi.fn();
@@ -768,5 +769,40 @@ describe('terminal links', () => {
     api.getOrCreate('a');
     regexLink('a')(click({ ctrlKey: true }), 'https://example.com/');
     expect(mocks.shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+  });
+
+  it('leaves a Ctrl+click to a CLI that has mouse reporting on, so the link opens once', () => {
+    api.getOrCreate('a');
+    for (const mode of ['x10', 'vt200', 'drag', 'any'] as const) {
+      terminal('a').modes.mouseTrackingMode = mode;
+      osc8Link('a')(click({ ctrlKey: true }), 'https://example.com/');
+      regexLink('a')(click({ ctrlKey: true }), 'https://example.com/');
+    }
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('opens on Ctrl+Shift+click while mouse reporting is on, since Shift keeps the click local', () => {
+    api.getOrCreate('a');
+    terminal('a').modes.mouseTrackingMode = 'vt200';
+    osc8Link('a')(click({ ctrlKey: true, shiftKey: true }), 'https://example.com/osc8');
+    regexLink('a')(click({ ctrlKey: true, shiftKey: true }), 'https://example.com/regex');
+    expect(mocks.shell.openExternal.mock.calls).toEqual([['https://example.com/osc8'], ['https://example.com/regex']]);
+  });
+
+  it('opens on Ctrl+click again once the CLI turns mouse reporting off', () => {
+    api.getOrCreate('a');
+    terminal('a').modes.mouseTrackingMode = 'any';
+    osc8Link('a')(click({ ctrlKey: true }), 'https://example.com/');
+    terminal('a').modes.mouseTrackingMode = 'none';
+    osc8Link('a')(click({ ctrlKey: true }), 'https://example.com/');
+    expect(mocks.shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
+  });
+
+  it('on macOS, Shift does not keep the click local, matching xterm', () => {
+    vi.stubGlobal('electronAPI', { ...window.electronAPI, platform: 'darwin' });
+    api.getOrCreate('a');
+    terminal('a').modes.mouseTrackingMode = 'vt200';
+    osc8Link('a')(click({ metaKey: true, shiftKey: true }), 'https://example.com/');
+    expect(mocks.shell.openExternal).not.toHaveBeenCalled();
   });
 });

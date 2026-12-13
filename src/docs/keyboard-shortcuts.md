@@ -62,7 +62,7 @@ Most keyboard input goes to the active CLI. Tether handles app shortcuts, clipbo
 | **Ctrl+C** | Copy the selection if there is one; otherwise passes through as **SIGINT** |
 | **Ctrl+Shift+C** | Copy the selection; with no selection, leave the clipboard unchanged |
 | **Ctrl+V** | Paste. Uses bracketed paste when the app requests it, so a multi-line paste into Claude Code's input arrives as one block instead of a burst of submits |
-| **Ctrl+click** a printed URL | Open it in your browser (via `shell.openExternal`). Works both for plain URLs in the output and for OSC 8 hyperlinks, where a CLI prints clickable label text instead of the raw address — Claude Code's login flow uses one. A bare click never opens a link |
+| **Ctrl+click** a printed URL | Open it in your browser (via `shell.openExternal`). Works both for plain URLs in the output and for OSC 8 hyperlinks, where a CLI prints clickable label text instead of the raw address — Claude Code's login flow uses one. Tether never opens a link on a bare click. While a CLI has mouse reporting on, the click belongs to the CLI instead — see [Links in full-screen apps](#links-in-full-screen-apps) |
 
 Terminal search uses the terminal's scrollback buffer and does not send input to the CLI. Press **Enter** / **Shift+Enter** in the search bar for next / previous match, and **Esc** to close it and return focus to the same terminal.
 
@@ -71,6 +71,10 @@ Terminal search uses the terminal's scrollback buffer and does not send input to
 Claude Code's full-screen rendering (`/tui fullscreen`, or `CLAUDE_CODE_NO_FLICKER=1`) — like other full-screen TUIs such as vim or htop — turns on **mouse reporting**. That hands your click-and-drag to the app instead of selecting text, so ordinary drag-to-select stops working. To select text natively, **hold Shift while you drag**: that bypasses the app's mouse capture and lets Tether's terminal make the selection, and **Ctrl+C** / **Ctrl+Shift+C** then copy it.
 
 This matters most over **SSH and Coder**, where the remote CLI can't reach your local clipboard on its own. When a CLI copies to the clipboard itself — Claude Code does this over SSH using the OSC 52 escape sequence — Tether forwards it to your local clipboard automatically, so a copy inside the remote session lands on your local machine. (For safety, this is one-way: remote apps can write your clipboard, never read it. Only the pane you are working in can write it; a copy request from a background session or an unfocused pane is ignored.)
+
+### Links in full-screen apps
+
+Mouse reporting also hands link clicks to the app. Codex's TUI keeps it on and opens links itself, on a plain click as well as Ctrl+click. So while a CLI has mouse reporting on, Tether leaves **Ctrl+click** to the CLI rather than opening the link a second time, the same way a native terminal does. If the app doesn't open links, **Ctrl+Shift+click** keeps the click in Tether and opens the link in your browser.
 
 ### Multiline CLI prompts
 
