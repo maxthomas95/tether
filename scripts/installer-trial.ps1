@@ -1,0 +1,105 @@
+param([string] $Legacy, [string] $Account)
+$ErrorActionPreference = 'Stop'
+if ($Account -notmatch '^TetherCI[0-9a-f]{8}$' -or [Environment]::UserName -ne $Account) {
+    throw 'Only run in a new installer trial account.'
+}
+$stage = Split-Path -Parent $PSScriptRoot
+$logs = Join-Path $stage $Account
+Start-Transcript -Path "$logs\trial.log" | Out-Null
+$local = [Environment]::GetFolderPath('LocalApplicationData')
+$roaming = [Environment]::GetFolderPath('ApplicationData')
+if ($local -ne $env:LOCALAPPDATA -or $roaming -ne $env:APPDATA -or $local -notlike "*\$Account\*") {
+    throw 'Refusing to use inherited Windows profile.'
+}
+$oldRoot = Join-Path $local tether
+$userData = Join-Path $roaming Tether
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Tether.lnk'
+$start = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tether.lnk'
+$keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$setup = Join-Path $stage 'Setup.exe'
+$dest = Join-Path $local 'Programs\Tether'
+$node = Join-Path $stage 'node.exe'
+$flags = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
+$script:step = 0
+function Invoke-SetupTrial([string] $File, [string[]] $Params, [int] $Expected = 0) {
+    $script:step++
+    $log = "$logs\setup-$script:step.txt"
+    $process = Start-Process -FilePath $File -WindowStyle Hidden -ArgumentList ($flags + $Params + "/LOG=$log") -Wait -PassThru
+    Write-Output "Trial $script:step returned $($process.ExitCode)"
+    if (($Expected -lt 0 -and $process.ExitCode -eq 0) -or ($Expected -ge 0 -and $process.ExitCode -ne $Expected)) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
+        throw "Unexpected setup exit code $($process.ExitCode)"
+    }
+}
+function Confirm-Install {
+    $actual = (Get-ItemProperty -LiteralPath "$keys\Tether.Windows_is1").InstallLocation.TrimEnd('\')
+    if ($actual -ne $dest) { throw "Wrong destination $actual" }
+    $shell = New-Object -ComObject WScript.Shell
+    if ($shell.CreateShortcut($start).TargetPath -ne "$dest\Tether.exe") { throw 'Missing Start link' }
+    if ((Test-Path -LiteralPath "$keys\tether") -or (Test-Path -LiteralPath "$oldRoot\Tether.exe")) {
+        throw 'Legacy copy still active'
+    }
+}
+if ((Test-Path -LiteralPath $oldRoot) -or (Test-Path -LiteralPath $userData)) { throw 'Expected a clean profile' }
+if ($Legacy -eq '0.7.0') {
+    Write-Output 'Fresh default, repair, removal and profile isolation'
+    Invoke-SetupTrial $setup @('/TASKS=desktopicon')
+    Confirm-Install
+    if (Test-Path -LiteralPath "$userData\data.json") { throw 'Startup probe initialized the real profile' }
+    Invoke-SetupTrial $setup @()
+    Confirm-Install
+    if (-not (Test-Path -LiteralPath $desktop)) { throw 'Desktop preference lost on repair' }
+    Invoke-SetupTrial "$dest\unins000.exe" @()
+    if (Test-Path -LiteralPath $start) { throw 'Start shortcut survived uninstall' }
+}
+Write-Output "Installing original $Legacy release"
+$prior = Start-Process -FilePath "$stage\Tether-$Legacy-Setup.exe" -WindowStyle Hidden -ArgumentList '--silent' -Wait -PassThru
+if ($prior.ExitCode -ne 0) { throw "Old setup failed $($prior.ExitCode)" }
+$original = "$oldRoot\app-$Legacy\Tether.exe"
+& $node "$PSScriptRoot\installer-profile.mjs" $original seed $setup
+if ($LASTEXITCODE -ne 0) { throw 'Cannot seed the previous profile' }
+$profileHash = (Get-FileHash -LiteralPath "$userData\data.json").Hash
+Set-Content -LiteralPath "$oldRoot\keep-me.txt" -Value 'user-owned'
+$copy = "$oldRoot\app-$Legacy\Tether.exe"
+$custom = $Legacy -ne '0.7.0'
+$options = @('/TASKS=desktopicon')
+if ($custom) {
+    $dest = Join-Path $local ('Tools & SDKs ' + [char]0x03a9 + '\Tether')
+    $options = @('/TASKS=""', ('/DIR="' + $dest + '"'))
+    Invoke-SetupTrial $setup @("/DIR=$oldRoot\child") -1
+    Invoke-SetupTrial $setup @("/DIR=$userData") -1
+    $changed = "$oldRoot\app-$Legacy\LICENSE"
+    $bytes = [IO.File]::ReadAllBytes($changed)
+    Add-Content -LiteralPath $changed -Value 'modified'
+    Invoke-SetupTrial $setup $options -1
+    [IO.File]::WriteAllBytes($changed, $bytes)
+    if (-not (Test-Path -LiteralPath $copy)) { throw 'Failed preflight removed original' }
+    $locked = [IO.File]::Open($changed,'Open','Read','Read')
+    try { Invoke-SetupTrial $setup $options 12 } finally { $locked.Dispose() }
+    if (-not (Test-Path -LiteralPath "$dest\Tether.exe")) { throw 'No usable app after cleanup failure' }
+}
+Invoke-SetupTrial $setup $options
+Confirm-Install
+if ((Test-Path -LiteralPath $copy) -or -not (Test-Path -LiteralPath "$oldRoot\keep-me.txt")) {
+    throw 'Legacy cleanup violated file ownership'
+}
+if ((Get-FileHash -LiteralPath "$userData\data.json").Hash -ne $profileHash) { throw 'Setup modified profile' }
+if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut' }
+& $node "$PSScriptRoot\installer-profile.mjs" "$dest\Tether.exe" verify $setup
+if ($LASTEXITCODE -ne 0) { throw 'Cannot decrypt old settings after install' }
+Invoke-SetupTrial $setup @()
+Confirm-Install
+if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
+if ($custom) {
+    Invoke-SetupTrial $setup @("/DIR=$local\Elsewhere") -1
+    & $node "$logs\scripts\smoke-windows.mjs" "$dest\Tether.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Installed app smoke failed' }
+}
+Set-Content -LiteralPath "$dest\keep-me.txt" -Value 'unrelated'
+Invoke-SetupTrial "$dest\unins000.exe" @()
+if ((Test-Path -LiteralPath "$dest\Tether.exe") -or (Test-Path -LiteralPath "$keys\Tether.Windows_is1") -or
+    -not (Test-Path -LiteralPath "$dest\keep-me.txt") -or -not (Test-Path -LiteralPath "$userData\data.json")) {
+    throw 'Uninstall failed to preserve only user-owned files and profile'
+}
+Write-Output "Passed installer trial for $Legacy"
+Stop-Transcript | Out-Null

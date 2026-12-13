@@ -38,6 +38,8 @@ Workspace recipes follow the same rule when you open them: saved launch referenc
 
 **Check for updates on launch** is on by default. Tether checks GitHub Releases once, about 15 seconds after launch. Updates are non-blocking — when one is available you'll get a toast pointing to the release page, where you can download and install it. You can also check manually from **Help → Check for Updates…**.
 
+Finish active work and quit Tether before running Setup. Updates keep your Windows profile and reuse the folder you chose. See [Installing on Windows](getting-started.md#installing-on-windows) for migration and moving to a different drive.
+
 ### Update channel
 
 Choose which release track you follow:

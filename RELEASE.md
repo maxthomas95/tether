@@ -19,6 +19,12 @@ For the additional 1.0 hardening gate, see `docs/1.0_RELEASE_CHECKLIST.md`.
 
 Current Windows releases are unsigned. State that in notes and preserve the existing JSON migration, CLI permission, host-key and raw terminal boundaries. This promotion does not claim macOS/Linux support or completion of the future 1.0 checklist.
 
+## Windows installer acceptance
+
+`npm run make` produces a Forge ZIP and builds a per-user Inno Setup installer from the verified Forge package. The compiler download is pinned by SHA-256. See [dependency security](docs/DEPENDENCY_SECURITY.md). Never test Setup or an uninstaller against a working profile. PR and tag jobs exercise Setup in disposable standard Windows accounts, including direct upgrades of the published 0.7.0 and 0.8.1 installers.
+
+Exercise the interactive folder picker, cancel and retry, redirected desktop, taskbar and notification behavior, and a second drive before promotion. Use the next installer beta to verify an update from the first beta at a nondefault location. Bump the numeric package version between betas for update discovery. Keep the direct previous-stable upgrade in the final rehearsal.
+
 ## Verified CI release assets
 
 Pushing a new release tag starts
@@ -253,7 +259,7 @@ If the script breaks and you need to ship anyway:
 7. `git checkout main && git pull github main`
 8. `git tag v0.X.0 && git push github v0.X.0`
 9. `npm run make`
-10. Find `out/make/squirrel.windows/x64/tether-0.X.0 Setup.exe` and `out/make/zip/win32/x64/tether-win32-x64-0.X.0.zip`
+10. Find `out/make/inno/Tether-0.X.0-Setup.exe` and `out/make/zip/win32/x64/tether-win32-x64-0.X.0.zip`
 11. On GitHub UI: create a release from the tag, paste the CHANGELOG section, upload the two files renamed to `Tether-0.X.0-Setup.exe` and `Tether-0.X.0-portable.zip`.
 
 For beta releases, replace `v0.X.0` with `v0.X.0-beta.N` throughout and mark as pre-release on GitHub.

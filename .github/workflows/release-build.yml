@@ -50,11 +50,14 @@ jobs:
       - run: npm run make
       - run: npm run verify:package
       - run: npm run smoke:windows
+      - name: Exercise the release installer with both previous Windows releases
+        timeout-minutes: 15
+        run: ./scripts/test-installer.ps1
       - name: Prepare release assets and checksums
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           New-Item -ItemType Directory -Path out/release -Force | Out-Null
-          Copy-Item -LiteralPath "out/make/squirrel.windows/x64/tether-$version Setup.exe" -Destination "out/release/Tether-$version-Setup.exe"
+          Copy-Item -LiteralPath "out/make/inno/Tether-$version-Setup.exe" -Destination "out/release/Tether-$version-Setup.exe"
           Copy-Item -LiteralPath "out/make/zip/win32/x64/tether-win32-x64-$version.zip" -Destination "out/release/Tether-$version-portable.zip"
           Get-ChildItem out/release -File | Where-Object { $_.Extension -in '.exe', '.zip' } | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

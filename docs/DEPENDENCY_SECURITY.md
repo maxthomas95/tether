@@ -24,8 +24,15 @@ passes that prefix directly to node-gyp.
 
 ## Windows installer dependencies
 
-Forge 8 removes the old Electron node-gyp fork. Squirrel still requests ASAR 3
-and uses temp 0.9 for temporary directories. The ASAR and rimraf overrides move
-those installer paths to patched glob versions. Squirrel reads ASAR metadata and
-uses temp's synchronous cleanup on exit. The Windows CI job builds the installer,
-installs it silently, and smoke-tests the installed app.
+Forge 8 builds the app and portable ZIP. The Windows make step downloads the
+[Inno Setup compiler](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1)
+in portable mode, checks its SHA-256 before execution and removes its temporary
+directory on exit. Review both version and digest in `scripts/make-installer.mjs`
+when upgrading it. The new installer never executes legacy uninstall commands.
+
+The fixed [Squirrel inventory](../installer/legacy.json.gz) holds relative file
+names, release membership and SHA-256 digests from the 30 [pinned releases](../installer/releases.json).
+The build verifies its digest and rejects unsafe paths and duplicates.
+Only matching files under the validated per-user legacy root may be retired.
+Windows CI installs digest-checked public releases in disposable accounts and
+tests migration, startup, credential recovery, repair and uninstall.

@@ -127,14 +127,9 @@ jobs:
       - run: npm run test:packaging
       - run: npm run make
       - run: npm run verify:package
-      - name: Install and exercise the Windows app
-        timeout-minutes: 5
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $setup = Get-Item -LiteralPath "out/make/squirrel.windows/x64/tether-$version Setup.exe"
-          $installer = Start-Process -FilePath $setup.FullName -ArgumentList '--silent' -WindowStyle Hidden -Wait -PassThru
-          if ($installer.ExitCode -ne 0) { throw "Squirrel installer exited with $($installer.ExitCode)" }
-          npm run smoke:windows -- "$env:LOCALAPPDATA/tether/app-$version/Tether.exe"
+      - name: Exercise the installer in disposable standard user accounts
+        timeout-minutes: 15
+        run: ./scripts/test-installer.ps1
       - name: Upload Windows smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

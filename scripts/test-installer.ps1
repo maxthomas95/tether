@@ -1,0 +1,39 @@
+# Only GitHub-hosted disposable Windows VMs. Never run an installer in the
+# runner's own account, even when it is already an administrator.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'Installer trials require a disposable GitHub-hosted Windows runner.'
+}
+$version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+$stage = Join-Path $env:PUBLIC ('TetherTrials-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage, "$stage\scripts\fixtures", "$stage\node_modules" | Out-Null
+Copy-Item -LiteralPath "out\make\inno\Tether-$version-Setup.exe" -Destination "$stage\Setup.exe"
+Copy-Item -LiteralPath (Get-Command node.exe).Source -Destination "$stage\node.exe"
+Copy-Item -LiteralPath 'node_modules\playwright-core' -Destination "$stage\node_modules" -Recurse
+Copy-Item -LiteralPath 'scripts\installer-trial.ps1','scripts\installer-profile.mjs','scripts\smoke-windows.mjs' -Destination "$stage\scripts"
+Copy-Item -LiteralPath 'scripts\fixtures\terminal-smoke.cjs' -Destination "$stage\scripts\fixtures"
+$releases = Get-Content -LiteralPath installer\releases.json -Raw | ConvertFrom-Json
+foreach ($tag in @('v0.7.0','v0.8.1-beta.2')) {
+    $legacy = ($tag -split '-')[0].Substring(1)
+    $name = "Tether-$legacy-Setup.exe"
+    $file = Join-Path $stage $name
+    Invoke-WebRequest -Uri "https://github.com/maxthomas95/tether/releases/download/$tag/$name" -OutFile $file
+    if ((Get-FileHash -LiteralPath $file).Hash -ne $releases.$tag) { throw "Wrong installer digest for $tag" }
+    $account = 'TetherCI' + [guid]::NewGuid().ToString('N').Substring(0,8)
+    $password = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+    $user = New-LocalUser -Name $account -Password $password
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
+    $credential = [pscredential]::new("$env:COMPUTERNAME\$account", $password)
+    $logs = Join-Path $stage $account
+    New-Item -ItemType Directory -Path $logs | Out-Null
+    icacls.exe $logs /grant "${account}:(OI)(CI)M" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot create test log directory' }
+    Copy-Item -LiteralPath "$stage\scripts" -Destination $logs -Recurse
+    $arguments = @('-NoProfile','-NonInteractive','-File',"$stage\scripts\installer-trial.ps1",$legacy,$account)
+    $trial = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -Wait -PassThru
+    if (Test-Path -LiteralPath "$logs\trial.log") { Get-Content -LiteralPath "$logs\trial.log" -Tail 60 }
+    if ($trial.ExitCode -ne 0) {
+        Get-ChildItem -LiteralPath $logs -Filter '*.txt' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 24 }
+        throw "Windows trial failed for $tag with exit $($trial.ExitCode)"
+    }
+}
