@@ -67,7 +67,7 @@ begin
   if LegacyVersion <> '' then
     Result := Result + NewLine + NewLine + 'After verification, Setup will remove the previous Tether app files from ' +
       LegacyRoot + '. Your saved workspace, connections and preferences stay in your Windows profile.' + NewLine +
-      'Close Tether before continuing. Quitting stops running terminals. You may need to pin Tether again from Start.';
+      'Close Tether before continuing. Quitting stops running terminals.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -112,6 +112,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
+    RepairPins(ExpandConstant('{app}'), LegacyVersion);
     RetireLegacy;
     if not WizardIsTaskSelected('desktopicon') then
       RemoveLink(DesktopLink, ExpandConstant('{app}\Tether.exe'));

@@ -22,6 +22,7 @@ $oldRoot = Join-Path $local tether
 $userData = Join-Path $roaming Tether
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'Create')) 'Tether.lnk'
 $start = Join-Path ([Environment]::GetFolderPath('Programs', 'Create')) 'Tether.lnk'
+$pins = Join-Path $roaming 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
 $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $setup = Join-Path $stage 'Setup.exe'
 $dest = Join-Path $local 'Programs\Tether'
@@ -113,6 +114,20 @@ function Confirm-Install {
         throw 'Legacy copy still active'
     }
 }
+function New-Pin([string] $Name, [string] $Target) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $pins $Name))
+    $link.TargetPath = $Target
+    $link.Save()
+}
+# Setup copies the Start shortcut over the pin. Compare bytes only right after
+# that run: a later repair recreates the Start shortcut with new metadata.
+function Confirm-Pin([string] $Name, [switch] $Copied) {
+    $item = (New-Object -ComObject Shell.Application).NameSpace($pins).ParseName($Name)
+    if ($item.ExtendedProperty('System.Link.TargetParsingPath') -ne "$dest\Tether.exe" -or ($Copied -and
+        (Get-FileHash -LiteralPath (Join-Path $pins $Name)).Hash -ne (Get-FileHash -LiteralPath $start).Hash)) {
+        throw "Taskbar pin $Name was not moved to the new copy"
+    }
+}
 if ((Test-Path -LiteralPath $oldRoot) -or (Test-Path -LiteralPath $userData)) { throw 'Expected a clean profile' }
 if ($Legacy -eq '0.7.0') {
     Write-Output 'Fresh default, repair, removal and profile isolation'
@@ -132,6 +147,18 @@ $original = "$oldRoot\app-$Legacy\Tether.exe"
 Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" seed $Legacy
 $profileHash = (Get-ProfileHash)
 Set-Content -LiteralPath "$oldRoot\keep-me.txt" -Value 'user-owned'
+# These accounts never ran Explorer. Pin the way Windows does, by copying the
+# Start shortcut, and cover a pin of the versioned app folder too.
+New-Item -ItemType Directory -Path $pins -Force | Out-Null
+if ($Legacy -eq '0.7.0') {
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $start) 'Max Thomas\Tether.lnk') -Destination "$pins\Tether.lnk"
+} else {
+    New-Pin 'Tether.lnk' $original
+}
+New-Pin 'Other.lnk' "$env:SystemRoot\System32\notepad.exe"
+New-Pin 'Portable.lnk' "$oldRoot\portable\Tether.exe"
+New-Pin 'Unknown.lnk' "$oldRoot\app-portable\Tether.exe"
+$otherPins = Get-FileHash -LiteralPath "$pins\Other.lnk", "$pins\Portable.lnk", "$pins\Unknown.lnk"
 if ($Legacy -eq '0.8.1') {
     Test-MigrationWizard
     if ((Test-Path -LiteralPath "$keys\Tether.Windows_is1") -or -not (Test-Path -LiteralPath $original) -or
@@ -162,6 +189,7 @@ if ($custom) {
     if (-not (Test-Path -LiteralPath $original)) { throw 'Failed preflight removed original' }
     $locked = [IO.File]::Open($changed,'Open','Read','Read')
     try { Invoke-SetupTrial $setup $options 12 } finally { $locked.Dispose() }
+    Confirm-Pin 'Tether.lnk' -Copied
     if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$dest\Tether.exe")) {
         Get-Content -LiteralPath "$logs\setup-$script:step.txt" -Tail 24
         throw 'Expected a verified new install with cleanup interrupted after retiring the old launcher'
@@ -169,6 +197,10 @@ if ($custom) {
 }
 Invoke-SetupTrial $setup $options
 Confirm-Install
+Confirm-Pin 'Tether.lnk' -Copied:(-not $custom)
+foreach ($pin in $otherPins) {
+    if ((Get-FileHash -LiteralPath $pin.Path).Hash -ne $pin.Hash) { throw "Setup changed the unrelated pin $($pin.Path)" }
+}
 if ((Test-Path -LiteralPath $original) -or -not (Test-Path -LiteralPath "$oldRoot\keep-me.txt")) {
     throw 'Legacy cleanup violated file ownership'
 }
@@ -180,8 +212,12 @@ if (-not $custom) {
     Invoke-TrialNode "$PSScriptRoot\installer-profile.mjs" portable $Legacy
     Invoke-TrialNode "$logs\scripts\smoke-windows.mjs" "$stage\portable\Tether.exe"
 }
+# A user who already migrated keeps a pin to the deleted launcher until the
+# next Setup run repairs it.
+New-Pin 'Stale.lnk' "$oldRoot\Tether.exe"
 Invoke-SetupTrial $setup @()
 Confirm-Install
+Confirm-Pin 'Stale.lnk' -Copied
 if ((Test-Path -LiteralPath $desktop) -eq $custom) { throw 'Unexpected desktop shortcut after repair' }
 if ($custom) {
     Invoke-SetupTrial $setup @("/DIR=$local\Elsewhere") -1
