@@ -248,7 +248,7 @@ For **local** repo groups, the header also shows the current git branch and, if 
 
 ## Subagents
 
-When a **Claude Code** session starts subagents (local, SSH or Coder), a **subagents** line appears under it in the sidebar. Click the line (or press **Enter** or **Space** on it) to open or close the list. Each row is one subagent, indented under the subagent that started it:
+When a **Claude Code** session starts subagents (local, SSH or Coder), a **subagents** line appears under it in the sidebar. The total and running counts stay on one line. Hover over it to see the full label in a narrow sidebar. Click the line (or press **Enter** or **Space** on it) to open or close the list. Each row is one subagent, indented under the subagent that started it:
 
 `↳ code-reviewer · Check the diff` on the first line, then `sonnet-5-5/medium · running 2m · 12.3k tok` below it.
 

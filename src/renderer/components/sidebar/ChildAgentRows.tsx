@@ -40,10 +40,13 @@ export function ChildAgentRows({ sessionLabel, list, expanded, selectedId, onTog
 
   if (list.agents.length === 0) return null;
 
+  const heading = childAgentsHeading(list);
+
   return (
     <div className="child-agents" role="group" aria-label={`${list.agents.some(a => a.source === 'codex-exec') ? 'Child agents' : 'Subagents'} of ${sessionLabel}`}>
       <div
         className="child-agents-toggle"
+        title={running > 0 ? `${heading} · ${running} running` : heading}
         role="button"
         tabIndex={0}
         aria-expanded={expanded}
@@ -51,7 +54,7 @@ export function ChildAgentRows({ sessionLabel, list, expanded, selectedId, onTog
         onKeyDown={onKeyActivate(onToggle)}
       >
         <span className="child-agents-chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-        <span>{childAgentsHeading(list)}</span>
+        <span className="child-agents-heading">{heading}</span>
         {running > 0 && <span className="child-agents-running">{running} running</span>}
       </div>
       {expanded && visible.map(agent => {
