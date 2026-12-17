@@ -115,18 +115,25 @@ begin
     RaiseException('This folder contains other files. Choose an empty folder for Tether.');
 end;
 
-function PointsTo(Link, Target: String): Boolean;
+function OpenLink(Link: String): Variant;
 var
-  Shell, Folder, Item, Shortcut: Variant;
+  Shell, Folder, Item: Variant;
 begin
-  Result := False;
-  if not FileExists(Link) then Exit;
   // WScript.Shell converts targets through the ANSI code page, which can
   // silently change a Unicode path into the name of a different directory.
   Shell := CreateOleObject('Shell.Application');
   Folder := Shell.NameSpace(ExtractFileDir(Link));
   Item := Folder.ParseName(ExtractFileName(Link));
-  Shortcut := Item.GetLink;
+  Result := Item.GetLink;
+end;
+
+function PointsTo(Link, Target: String): Boolean;
+var
+  Shortcut: Variant;
+begin
+  Result := False;
+  if not FileExists(Link) then Exit;
+  Shortcut := OpenLink(Link);
   Result := SamePath(Shortcut.Path, Target) and (Shortcut.Arguments = '');
 end;
 
@@ -151,4 +158,56 @@ procedure RemoveLink(Link, Target: String);
 begin
   if PointsTo(Link, Target) and not DeleteFile(Link) then
     RaiseException('Could not remove the previous shortcut ' + Link);
+end;
+
+// Squirrel pins target its root launcher or a versioned app folder. Retarget
+// a pin that still works only when this run verified and retires its files.
+function LegacyPin(Link, Migrating: String): Boolean;
+var
+  Shortcut: Variant;
+  Target, Version: String;
+  Root, Versioned: Boolean;
+begin
+  Shortcut := OpenLink(Link);
+  Target := Shortcut.Path;
+  Version := ExtractFileName(ExtractFileDir(Target));
+  Root := SamePath(Target, LegacyRoot + '\Tether.exe');
+  Versioned := (CompareText(ExtractFileName(Target), 'Tether.exe') = 0) and
+    SamePath(ExtractFileDir(ExtractFileDir(Target)), LegacyRoot) and (CompareText(Copy(Version, 1, 4), 'app-') = 0);
+  Version := Copy(Version, 5, Length(Version));
+  Result := (Shortcut.Arguments = '') and (Root or (Versioned and (Pos('|' + Version + '|', '{#LegacyVersions}') > 0))) and
+    (not FileExists(Target) or ((Migrating <> '') and (Root or (CompareText(Version, Migrating) = 0))));
+end;
+
+// Windows pins a copy of the Start shortcut, so copying the new one keeps the
+// pin's name, AppUserModelID and notification activator. Best effort: a pin
+// that cannot be updated never blocks the install or legacy cleanup.
+procedure RepairPins(Dir, Migrating: String);
+var
+  Pins, Link: String;
+  Item: TFindRec;
+begin
+  try
+    if not PointsTo(StartLink, Dir + '\Tether.exe') then Exit;
+    Pins := ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar');
+    if not FindFirst(Pins + '\*.lnk', Item) then Exit;
+    try
+      repeat
+        Link := Pins + '\' + Item.Name;
+        try
+          CheckPath(Link);
+          if LegacyPin(Link, Migrating) then begin
+            if not CopyFile(StartLink, Link, False) then RaiseException('Could not update the taskbar pin ' + Link);
+            Log('Moved the taskbar pin ' + Link + ' to ' + Dir);
+          end;
+        except
+          Log(GetExceptionMessage);
+        end;
+      until not FindNext(Item);
+    finally
+      FindClose(Item);
+    end;
+  except
+    Log(GetExceptionMessage);
+  end;
 end;

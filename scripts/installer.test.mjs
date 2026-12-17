@@ -49,3 +49,8 @@ test('the Tether that setup launches can still follow user-made junctions', () =
   const setup = readFileSync(new URL('../installer/Tether.iss', import.meta.url), 'utf8');
   assert.match(setup, /^RedirectionGuard=no\r?$/m);
 });
+
+test('taskbar pins move to the new copy before the old launcher is removed', () => {
+  const setup = readFileSync(new URL('../installer/Tether.iss', import.meta.url), 'utf8');
+  assert.match(setup, /ssPostInstall then begin\s+RepairPins\(ExpandConstant\('\{app\}'\), LegacyVersion\);\s+RetireLegacy;/);
+});
