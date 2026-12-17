@@ -28,7 +28,9 @@ Forge 8 builds the app and portable ZIP. The Windows make step downloads the
 [Inno Setup compiler](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1)
 in portable mode, checks its SHA-256 before execution and removes its temporary
 directory on exit. Review both version and digest in `scripts/make-installer.mjs`
-when upgrading it. The new installer never executes legacy uninstall commands.
+when upgrading it. Setup sets `RedirectionGuard=no`. Inno Setup 7.1.1 passes that
+guard to the apps a per-user Setup launches, which would stop every terminal from
+following user-made junctions. Revisit the setting once an Inno release fixes that. The new installer never executes legacy uninstall commands.
 
 The fixed [Squirrel inventory](../installer/legacy.json.gz) holds relative file
 names, release membership and SHA-256 digests from the 30 [pinned releases](../installer/releases.json).

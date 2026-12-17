@@ -11,6 +11,11 @@ SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
+; With PrivilegesRequired=lowest, Inno Setup 7.1.1 still passes Redirection Guard
+; to the Tether it launches from the Finish page. That Tether and every terminal
+; under it then fail to follow user-made junctions (error 448) until restarted.
+; Setup runs as the user, and CheckPath already rejects links in the destination.
+RedirectionGuard=no
 DefaultDirName={localappdata}\Programs\Tether
 DisableDirPage=auto
 AlwaysShowDirOnReadyPage=yes
