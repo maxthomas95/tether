@@ -12,7 +12,7 @@ Run Setup as your normal Windows user. Choose an empty folder on a local drive o
 
 Finish active work and quit Tether, including any portable copy. Quitting stops running terminals. Run the new installer directly. It lets you choose a folder and verifies the new app before it removes matching files from the previous installation. Your settings, saved workspace and connections stay under `%APPDATA%\Tether`. The ZIP uses that same profile.
 
-If cleanup is interrupted, close Tether and run the new installer again. Leave the old uninstaller alone. Setup preserves unrecognized files and may leave logs in the old folder. If a pinned shortcut stops working, unpin it and pin Tether again from Start.
+If cleanup is interrupted, close Tether and run the new installer again. Leave the old uninstaller alone. Setup preserves unrecognized files and may leave logs in the old folder. Setup moves taskbar pins of the old installation to the new copy, and running it again repairs a pin left by an earlier update. If a pin still fails, unpin it and pin Tether again from Start.
 
 Later updates reuse your chosen folder. To change drives again, uninstall Tether from Windows Settings and reinstall it in a new empty folder. Your profile is kept.
 
