@@ -1550,6 +1550,11 @@ textarea:focus-visible,
   box-shadow: var(--focus-ring-inset);
 }
 
+.child-agents-toggle {
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
 .child-agents-chevron {
   width: 8px;
   flex-shrink: 0;
@@ -1584,6 +1589,7 @@ textarea:focus-visible,
   flex-direction: column;
 }
 
+.child-agents-heading,
 .child-agent-title,
 .child-agent-meta {
   white-space: nowrap;
