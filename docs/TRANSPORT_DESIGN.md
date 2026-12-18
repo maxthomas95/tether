@@ -97,7 +97,7 @@ The optional remote status-hook connection is separate from the terminal connect
 
 Input translation happens at the renderer's terminal boundary, before `session:input`. Shift+Enter respects each target's keyboard mode and CLI registry setting; Windows Claude uses Ctrl+J while Codex retains native Windows events. Split-layout broadcast translates each target independently. Clipboard/link handling uses main IPC; no output rewriting is introduced.
 
-Status hooks, remote usage readers, and child-agent readers use separate channels. SSH usage keeps a resident reader; Coder usage invokes command mode per poll. Child discovery has a separate resident reader for either transport, with authentication suspension/backoff. None reconnects or consumes the interactive PTY stream. See [Architecture](ARCHITECTURE.md#child-agent-discovery).
+Status hooks, remote usage readers, and child-agent readers use separate channels. Usage and child discovery each keep a resident reader on either transport, with authentication suspension/backoff. None reconnects or consumes the interactive PTY stream. See [Architecture](ARCHITECTURE.md#child-agent-discovery).
 
 The session manager registers output and exit callbacks, updates persisted metadata, and cleans up transports, watchers, timers, and optional integrations. A stop request allows a 3-second grace period before escalation; another stop during the grace period forces a kill. Exit code zero maps to `stopped`; errors map to `dead`.
 

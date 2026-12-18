@@ -160,7 +160,7 @@ describe('resident reader handshake with sudo -S', () => {
   it('two readers connecting to one environment at once send the password once between them', async () => {
     const h = sshHost({ useSudo: true, password: 'wrong' }, 'right');
     const usage = connectRemoteUsage('env', '');
-    const subagents = connectRemoteUsage('env', '', undefined, { resident: true });
+    const subagents = connectRemoteUsage('env', '');
     const both = Promise.allSettled([usage, subagents]);
     const results = await both;
     expect(results.map(r => r.status === 'rejected' && r.reason instanceof RemoteAuthError)).toEqual([true, true]);
@@ -174,7 +174,7 @@ describe('resident reader handshake with sudo -S', () => {
     const order: string[] = [];
     const h = sshHost({ useSudo: true, password: 'good' }, 'good');
     const first = connectRemoteUsage('env', '').then(c => { order.push('usage'); return c; });
-    const second = connectRemoteUsage('env', '', undefined, { resident: true }).then(c => { order.push('subagents'); return c; });
+    const second = connectRemoteUsage('env', '').then(c => { order.push('subagents'); return c; });
     await Promise.all([first, second]);
     expect(order).toEqual(['usage', 'subagents']);
     expect(h.spawn).toHaveBeenCalledTimes(2);
@@ -269,7 +269,7 @@ describe('resident reader handshake with sudo -S', () => {
     spawnMock.mockReturnValueOnce(child);
     const written: string[] = [];
     child.stdin.on('data', (d: Buffer) => written.push(d.toString()));
-    const connecting = connectRemoteUsage('env', 'ws', undefined, { resident: true });
+    const connecting = connectRemoteUsage('env', 'ws');
     const failed = expect(connecting).rejects.not.toBeInstanceOf(RemoteAuthError);
     await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS);
     await failed;

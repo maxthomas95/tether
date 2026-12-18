@@ -16,7 +16,7 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 
-Backfill runs at startup and filesystem watchers update local Claude Code and Codex usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. SSH keeps a resident reader per connection, so an elevated host authenticates when it starts rather than for every poll. Coder usage uses command mode per poll; its separate child-agent reader is resident.
+Backfill runs at startup and filesystem watchers update local Claude Code and Codex usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one resident reader, so an elevated host authenticates when it starts rather than for every poll, and Coder usage does not start a command per poll. Child agents use a separate resident reader.
 
 Codex uses per-request usage records when available, including compaction requests that may be absent from context token events. A separate request checkpoint prevents repeated records from being counted twice across app restarts. Older transcripts continue to use cumulative token events. A subagent's local rollout is counted separately from its parent's copied history. Reasoning tokens are part of output tokens; the reasoning breakdown is not added to output or billed again. Cached input and reported cache writes are separated from uncached input for cost calculations.
 
@@ -46,8 +46,8 @@ Tether reads new transcript records over a separate authenticated connection,
 normally every 10 seconds. It saves usage totals and the read position locally so
 a dropped connection can catch up without counting the same records twice. This
 works independently of the **CLI status hooks** settings and does not install a
-helper or modify the remote CLI's configuration. Coder collection uses its CLI's
-command mode and does not start stopped workspaces.
+helper or modify the remote CLI's configuration. Coder collection keeps
+one `coder ssh` command open per workspace and does not start stopped workspaces.
 
 Requirements and limits:
 

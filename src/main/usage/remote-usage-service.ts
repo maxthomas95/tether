@@ -1,4 +1,4 @@
-import { connectRemoteUsage, type RemoteUsageConnection } from './remote-command';
+import { RemoteProbeRequestError, connectRemoteUsage, type RemoteUsageConnection } from './remote-command';
 import { remoteUsageKey, type RemoteUsageCli, type RemoteUsageRequest, type RemoteUsageSource } from './remote-protocol';
 import { usageService } from './usage-service';
 import { RemoteAuthError, isRemoteAuthFailed, onRemoteAuthCleared } from './remote-auth-state';
@@ -111,6 +111,7 @@ export class RemoteUsageService {
     let delay = POLL_MS;
     let waitForCredentials = false;
     let failed = false;
+    let readerFailed = false;
     try {
       if (!group.connection) {
         if (isRemoteAuthFailed(group.environmentId)) throw new RemoteAuthError();
@@ -128,18 +129,21 @@ export class RemoteUsageService {
           if (finalRead && !more) group.entries.delete(id);
           else if (entry.finishing) delay = 250;
           else if (!entry.source) delay = Math.min(delay, 2000);
-        } catch {
+        } catch (error) {
           if (group.closed) break;
           failed = true;
+          // An error reply proves the reader is alive: one session's unreadable
+          // files must not restart the process the others are using.
+          if (!(error instanceof RemoteProbeRequestError && error.kind === 'reply')) readerFailed = true;
           entry.options.onStatus('unavailable');
           if (entry.finishing) group.entries.delete(id);
         }
       }
-      if (failed) {
+      if (readerFailed) {
         group.connection?.close();
         group.connection = undefined;
-        delay = RETRY_MS;
       }
+      if (failed) delay = RETRY_MS;
     } catch (error) {
       if (group.closed) return;
       // A refused password is never retried on a timer: each try is another
