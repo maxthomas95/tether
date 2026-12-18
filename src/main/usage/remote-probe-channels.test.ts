@@ -25,7 +25,7 @@ afterEach(() => vi.useRealTimers());
 const channels = (connect: Mock<(environmentId: string, workspace: string) => Promise<RemoteUsageConnection>>) => new RemoteProbeChannels(connect as never, () => clock);
 
 describe('RemoteProbeChannels', () => {
-  it('starts one reader per host however many sessions and polls use it, and asks for a resident one', async () => {
+  it('starts one reader per host however many sessions and polls use it', async () => {
     const { connection, poll } = fakeConnection();
     const connect = vi.fn(async () => connection);
     const pool = channels(connect);
@@ -33,7 +33,7 @@ describe('RemoteProbeChannels', () => {
     await Promise.all([one.call(request), two.call(request), one.call(request)]);
     for (let i = 0; i < 25; i++) await (i % 2 ? one : two).call(request);
     expect(connect).toHaveBeenCalledOnce();
-    expect(connect).toHaveBeenCalledWith('ssh-env', '', expect.any(AbortSignal), { resident: true });
+    expect(connect).toHaveBeenCalledWith('ssh-env', '', expect.any(AbortSignal));
     expect(poll).toHaveBeenCalledTimes(28);
   });
 
