@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createTrustedIpc } from './ipc/trusted-ipc';
 import { hardenNavigation } from './window-security';
 import { loadPty } from './transport/pty-loader';
+import { appIconPath } from './app-icon';
 import { installProcessGuards } from './process-guards';
 import { registerIpcHandlers } from './ipc/handlers';
 import { sessionManager } from './session/session-manager';
@@ -151,7 +152,7 @@ function createDocsWindow(target?: DocsOpenTarget): void {
     minWidth: 500,
     minHeight: 400,
     title: 'Tether Documentation',
-    icon: path.join(__dirname, '../../assets/icon.ico'),
+    icon: appIconPath(),
     backgroundColor: loaderTheme.bg,
     show: false,
     titleBarStyle: 'hidden',
@@ -211,7 +212,7 @@ const createWindow = () => {
     minWidth: 600,
     minHeight: 400,
     title: 'Tether',
-    icon: path.join(__dirname, '../../assets/icon.ico'),
+    icon: appIconPath(),
     backgroundColor: loaderTheme.bg,
     show: false,
     titleBarStyle: 'hidden',
