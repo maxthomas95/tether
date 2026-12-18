@@ -16,6 +16,16 @@ If cleanup is interrupted, close Tether and run the new installer again. Leave t
 
 Later updates reuse your chosen folder. To change drives again, uninstall Tether from Windows Settings and reinstall it in a new empty folder. Your profile is kept.
 
+## Installing on Linux (experimental)
+
+Linux x64 packages are experimental and unsigned, and are not yet published on the Releases page. To build them, run `npm ci` and then `npm run make` on a Linux machine with `fakeroot` and `rpm` installed. The `.deb`, `.rpm` and `.zip` files land under `out/make/`. Install the `.deb` or `.rpm` with your package manager. It adds Tether to your desktop's application menu as **Tether**.
+
+Tether encrypts saved credentials and each session's launch settings with your desktop keyring, so a Secret Service keyring (GNOME Keyring or KWallet) must be running and unlocked. Without one, Tether cannot create sessions. Your settings, saved workspace and connections live under `~/.config/Tether`.
+
+The `.deb` and `.rpm` packages set up Chromium's sandbox helper for you. If you run the `.zip` build on a distribution that restricts unprivileged user namespaces, make its `chrome-sandbox` file owned by root with mode `4755`. Do not run Tether with `--no-sandbox`.
+
+SSH agent authentication needs `SSH_AUTH_SOCK`. An app started from the desktop menu sees it only when your desktop session exports it. See [Environments](environments.md#ssh).
+
 ## First Launch
 
 The Setup Wizard runs on first launch and walks you through:
