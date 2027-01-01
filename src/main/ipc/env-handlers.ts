@@ -5,6 +5,7 @@ import { sessionManager } from '../session/session-manager';
 import * as envRepo from '../db/environment-repo';
 import { createLogger } from '../logger';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
+import { getAlwaysOnService } from './always-on-handlers';
 import { encryptConfigPassword, decryptConfigPassword, type HandlerContext } from './helpers';
 
 const log = createLogger('ipc:env');
@@ -66,6 +67,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
 
   ipc.handle(IPC.ENV_DELETE, async (_event, id: string) => {
     log.info('Deleting environment', { id });
+    getAlwaysOnService()?.removeForEnvironment(id);
     envRepo.deleteEnvironment(id);
     clearRemoteAuthFailure(id);
   });

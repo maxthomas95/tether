@@ -10,6 +10,7 @@ import type { CliToolDef } from '../../../shared/cli-tools';
 import { onKeyActivate } from '../../utils/a11y';
 import { shouldHandleDialogEnter } from '../../utils/dialog-keyboard';
 import { submitAndClose } from '../../utils/submit-and-close';
+import { messageName, supportsMessaging, type CreateAlwaysOnOptions } from '../../../shared/always-on';
 import { buildLaunchRequest } from '../../utils/create-session-request';
 
 type CliFlagsPerTool = Partial<Record<CliToolId, string[]>>;
@@ -241,12 +242,13 @@ interface NewSessionDialogProps {
   profiles: LaunchProfileInfo[];
   onClose: () => void;
   onCreate: (request: CreateSessionOptions) => Promise<boolean>;
+  onCreateAlwaysOn: (options: CreateAlwaysOnOptions) => Promise<boolean>;
   /** Optional environment to preselect when the dialog opens. Used by the welcome pane CTAs. */
   initialEnvId?: string;
   initialDirectory?: string;
 }
 
-export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, initialEnvId, initialDirectory }: NewSessionDialogProps) {
+export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, initialEnvId, initialDirectory }: NewSessionDialogProps) {
   const formId = useId();
   const [envId, setEnvId] = useState<string>('');
   const initializedOpen = useRef(false);
@@ -254,6 +256,8 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const [enableResumePicker, setEnableResumePicker] = useState(true);
   const [directory, setDirectory] = useState('');
   const [label, setLabel] = useState('');
+  const [alwaysOn, setAlwaysOn] = useState(false);
+  const [reachable, setReachable] = useState(false);
   const [reposRoot, setReposRoot] = useState<string | null>(null);
   const [repoDirs, setRepoDirs] = useState<string[]>([]);
   const [showRepoConfig, setShowRepoConfig] = useState(false);
@@ -693,6 +697,9 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     if (dir) setDirectory(dir);
   };
 
+  // An always-on session needs a name; the folder's is the same default a plain session gets.
+  const alwaysOnName = label.trim() || directory.trim().split(/[\\/:]/).findLast(Boolean) || '';
+
   /** The launch settings chosen in this dialog, for a session in `workingDir`. */
   const launchRequest = (workingDir: string, sessionLabel: string, extra: Partial<CreateSessionOptions> = {}): CreateSessionOptions =>
     buildLaunchRequest({
@@ -731,6 +738,17 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const handleCreate = async (resumeToolSessionId?: string) => {
     const sourceDir = directory.trim();
     if (!sourceDir || creatingWorktree || creatingSession) return;
+
+    if (alwaysOn && !createWorktree) {
+      setCreatingSession(true);
+      try {
+        const launch = launchRequest(sourceDir, alwaysOnName);
+        await submitAndClose(() => onCreateAlwaysOn({ name: alwaysOnName, reachable, launch }), resetAndClose);
+      } finally {
+        setCreatingSession(false);
+      }
+      return;
+    }
 
     const worktreeSourceRepo = createWorktree && dirIsRepo ? sourceDir : undefined;
     let effectiveDir = sourceDir;
@@ -893,6 +911,8 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     setResumeOpen(false);
     setDirectory('');
     setLabel('');
+    setAlwaysOn(false);
+    setReachable(false);
     setEnvId('');
     setDirIsRepo(false);
     setCreateWorktree(false);
@@ -1267,6 +1287,30 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                   placeholder={createWorktree ? "Source repository name" : "Auto-generated from directory name"}
                 />
               </div>
+
+              {!createWorktree && (
+                <div className="form-group">
+                  <label className="form-radio-label">
+                    <input type="checkbox" checked={alwaysOn} onChange={e => setAlwaysOn(e.target.checked)} />
+                    <span>Always on</span>
+                  </label>
+                  <span className="form-hint">
+                    Starts with Tether, restarts if it crashes, and runs in the background until you open it. Quitting Tether stops it.
+                  </span>
+                  {alwaysOn && supportsMessaging(cliTool) && (
+                    <div style={{ marginTop: 8 }}>
+                      <label className="form-radio-label">
+                        <input type="checkbox" checked={reachable} onChange={e => setReachable(e.target.checked)} />
+                        <span>Let other Claude Code sessions message this one</span>
+                      </label>
+                      <span className="form-hint">
+                        {messageName(alwaysOnName) && <>They reach it as <code>{messageName(alwaysOnName)}</code>. </>}
+                        Turns on Remote Control, so sessions on your other machines can reach it through your Claude account.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Env var overrides */}
               <details className="form-group">
@@ -1847,7 +1891,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
 
         <div className="dialog-footer">
           {activeTab === 'local' && !isSSH && !isCoder && enableResumePicker && CLI_TOOL_REGISTRY[cliTool].historyProvider && (
-            <button className="form-btn dialog-footer-secondary" disabled={!canCreateLocalSession || createWorktree} title={createWorktree ? 'Resume from the original directory without creating a new worktree' : 'Choose a previous conversation in this directory'} onClick={() => setResumeOpen(true)}>Resume conversation</button>
+            <button className="form-btn dialog-footer-secondary" disabled={!canCreateLocalSession || createWorktree || alwaysOn} title={alwaysOn ? 'An always-on session starts with a new conversation' : createWorktree ? 'Resume from the original directory without creating a new worktree' : 'Choose a previous conversation in this directory'} onClick={() => setResumeOpen(true)}>Resume conversation</button>
           )}
           <button className="form-btn" onClick={resetAndClose}>Cancel</button>
           {activeTab === 'local' ? (

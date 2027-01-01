@@ -203,6 +203,8 @@ export interface SessionInfo {
   /** Allowlisted launch overrides; observed runtime metadata may differ. */
   codexLaunch?: { model?: string; reasoningEffort?: string; profile?: string };
   id: string;
+  /** The always-on entry that owns this session. It is not part of the saved workspace. */
+  alwaysOnId?: string;
   environmentId: string | null;
   cliTool?: CliToolId;
   /** Binary name when cliTool is 'custom'. */
@@ -293,6 +295,8 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 };
 
 export interface CreateSessionOptions {
+  /** Set by the main process only: the always-on entry this session belongs to. */
+  alwaysOnId?: string;
   /** Restore a stopped row only. Never start a transport or run hooks. */
   restoreStopped?: boolean;
   /** Apply parking before the first hook, output or exit can arrive. */
@@ -709,6 +713,7 @@ export interface TetherAPI {
     load(): Promise<SavedWorkspace | null>;
   };
   workspaceRecipes: import('./workspace-recipes').WorkspaceRecipesAPI;
+  alwaysOn: import('./always-on').AlwaysOnAPI;
   transcripts: {
     list(workingDir: string, cliTool?: CliToolId): Promise<TranscriptInfo[]>;
   };

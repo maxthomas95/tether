@@ -19,6 +19,7 @@ function createFreshDb(): DbData {
     knownHosts: [],
     launchSnapshots: {},
     workspaceRecipes: [],
+  alwaysOnSessions: [],
   };
 }
 

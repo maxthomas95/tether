@@ -139,7 +139,7 @@ function addSnapshotReferences(value: unknown, references: Set<string>): boolean
   return true;
 }
 
-/** Removes launch settings no longer referenced by saved workspace or recipes. */
+/** Removes launch settings no longer referenced by the saved workspace, recipes or always-on sessions. */
 export function pruneLaunchSnapshots(): number {
   const db = getDb();
   const references = new Set<string>();
@@ -149,6 +149,8 @@ export function pruneLaunchSnapshots(): number {
     if (!savedWorkspace || typeof savedWorkspace !== 'object' || Array.isArray(savedWorkspace)) return 0;
     if (!addSnapshotReferences((savedWorkspace as Record<string, unknown>).sessions, references)) return 0;
   }
+
+  if (!addSnapshotReferences(db.alwaysOnSessions, references)) return 0;
 
   const recipes = db.workspaceRecipes as unknown;
   if (!Array.isArray(recipes)) return 0;

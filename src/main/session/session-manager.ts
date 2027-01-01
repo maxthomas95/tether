@@ -148,6 +148,8 @@ export interface SessionCallbacks {
 }
 
 export class Session {
+  /** The always-on entry that owns this session, if any. */
+  alwaysOnId: string | undefined;
   /** Main-only, resolved launch env without Tether hook overlays; never persisted or sent over IPC. */
   maintenanceEnv: Record<string, string> = {};
   readonly id: string;
@@ -225,6 +227,7 @@ export class Session {
   toInfo(): SessionInfo {
     return {
       id: this.id,
+      alwaysOnId: this.alwaysOnId,
       environmentId: this.environmentId,
       cliTool: this.cliTool !== 'claude' ? this.cliTool : undefined,
       customCliBinary: this.customCliBinary,
@@ -762,6 +765,7 @@ export class SessionManager {
     });
     this.sessions.set(id, session);
     this.callbacksMap.set(id, callbacks);
+    session.alwaysOnId = opts.alwaysOnId;
     session.parked = opts.parked === true;
     session.launchSnapshotId = prepared.snapshotId;
     if (opts.restoreStopped) {

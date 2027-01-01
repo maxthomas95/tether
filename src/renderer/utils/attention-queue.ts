@@ -14,11 +14,16 @@ export interface AttentionCandidate {
   state: string;
   waitingReason?: string;
   parked?: boolean;
+  alwaysOnId?: string;
 }
 
-/** Shared by the waiting count and all ways of jumping to the next wait. */
+/**
+ * Shared by the waiting count and all ways of jumping to the next wait. An
+ * always-on session rests at its prompt, so only a permission prompt counts.
+ */
 export function needsAttention(session: AttentionCandidate): boolean {
-  return !session.parked && session.state === 'waiting';
+  if (session.parked || session.state !== 'waiting') return false;
+  return !session.alwaysOnId || session.waitingReason === 'permission';
 }
 
 /**

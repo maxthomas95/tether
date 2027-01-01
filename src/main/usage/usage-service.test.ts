@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     knownHosts: [],
     launchSnapshots: {},
     workspaceRecipes: [],
+    alwaysOnSessions: [],
     keybindings: {},
   } as DbData,
   saveDb: vi.fn(),

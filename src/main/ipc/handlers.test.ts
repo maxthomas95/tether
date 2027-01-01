@@ -31,6 +31,8 @@ vi.mock('./workspace-recipes-handlers', () => ({ registerWorkspaceRecipesHandler
 vi.mock('./subagent-handlers', () => ({ registerSubagentHandlers: registered.record('subagent') }));
 vi.mock('./theme-handlers', () => ({ registerThemeHandlers: registered.record('theme') }));
 
+vi.mock('./always-on-handlers', () => ({ registerAlwaysOnHandlers: registered.record('always-on') }));
+
 import { registerIpcHandlers } from './handlers';
 
 function fakeWindow(destroyed = false) {

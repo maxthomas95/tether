@@ -94,16 +94,18 @@ interface RenderOptions {
 async function render(options: RenderOptions = {}) {
   const onCreate = options.onCreate ?? vi.fn<(request: CreateSessionOptions) => Promise<boolean>>().mockResolvedValue(true);
   const onClose = vi.fn();
+  const onCreateAlwaysOn = vi.fn().mockResolvedValue(true);
   await view.render(React.createElement(NewSessionDialog, {
     isOpen: options.isOpen ?? true,
     environments: options.environments ?? [LOCAL],
     profiles: options.profiles ?? [],
     onClose,
     onCreate,
+    onCreateAlwaysOn,
     initialEnvId: options.initialEnvId,
     initialDirectory: options.initialDirectory,
   }));
-  return { onCreate, onClose };
+  return { onCreate, onCreateAlwaysOn, onClose };
 }
 
 const $ = <T extends Element = HTMLElement>(selector: string) => view.container.querySelector<T & HTMLElement>(selector);
@@ -122,6 +124,21 @@ async function key(target: EventTarget, keyName: string) {
 async function waitForDebounce() {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
 }
+
+describe('always on', () => {
+  it('saves the chosen launch settings under the folder name when no label is given', async () => {
+    const { onCreate, onCreateAlwaysOn, onClose } = await render({ initialDirectory: 'C:\\repo\\tether' });
+    await click(checkbox('Always on'));
+    await click(checkbox('message this one'));
+    expect(text()).toContain('They reach it as tether.');
+    await click(primary());
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onCreateAlwaysOn).toHaveBeenCalledWith({
+      name: 'tether', reachable: true, launch: expect.objectContaining({ workingDir: 'C:\\repo\\tether', cliTool: 'claude' }),
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
 
 describe('lifecycle', () => {
   it('renders nothing while closed', async () => {

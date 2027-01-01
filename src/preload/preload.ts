@@ -151,6 +151,26 @@ const api: TetherAPI = {
     prepareOpen: (options: import('../shared/workspace-recipes').PrepareWorkspaceRecipe) => ipcRenderer.invoke(IPC.WORKSPACE_RECIPES_PREPARE_OPEN, options),
   },
 
+  alwaysOn: {
+    list: () => ipcRenderer.invoke(IPC.ALWAYS_ON_LIST),
+    create: options => ipcRenderer.invoke(IPC.ALWAYS_ON_CREATE, options),
+    startAll: () => ipcRenderer.invoke(IPC.ALWAYS_ON_START_ALL),
+    start: id => ipcRenderer.invoke(IPC.ALWAYS_ON_START, id),
+    stop: id => ipcRenderer.invoke(IPC.ALWAYS_ON_STOP, id),
+    rename: (id, name) => ipcRenderer.invoke(IPC.ALWAYS_ON_RENAME, id, name),
+    remove: id => ipcRenderer.invoke(IPC.ALWAYS_ON_REMOVE, id),
+    onChanged: cb => {
+      const h = (_e: Electron.IpcRendererEvent, sessions: import('../shared/always-on').AlwaysOnInfo[]) => cb(sessions);
+      ipcRenderer.on(IPC.ALWAYS_ON_CHANGED, h);
+      return () => ipcRenderer.removeListener(IPC.ALWAYS_ON_CHANGED, h);
+    },
+    onSession: cb => {
+      const h = (_e: Electron.IpcRendererEvent, session: SessionInfo, replacedId?: string) => cb(session, replacedId);
+      ipcRenderer.on(IPC.ALWAYS_ON_SESSION, h);
+      return () => ipcRenderer.removeListener(IPC.ALWAYS_ON_SESSION, h);
+    },
+  },
+
   transcripts: {
     list: (workingDir: string, cliTool?: CliToolId): Promise<TranscriptInfo[]> => ipcRenderer.invoke(IPC.TRANSCRIPTS_LIST, workingDir, cliTool),
   },

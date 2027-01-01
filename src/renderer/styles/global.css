@@ -502,6 +502,12 @@ textarea:focus-visible,
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+.always-on-section {
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
+  margin-bottom: var(--space-2);
+}
 .sidebar-utilities {
   display: flex;
   align-items: center;

@@ -8,6 +8,11 @@ import { ENDED_STATUS, isEndedState } from '../../utils/session-status';
 import { Icon } from '../Icon';
 import type { PaneLocation } from '../../lib/layout-tree';
 
+export interface SessionMenuItem {
+  label: string;
+  onSelect: () => void;
+}
+
 interface SessionItemProps {
   session: SessionInfo;
   isActive: boolean;
@@ -25,7 +30,11 @@ interface SessionItemProps {
   onStop: () => void;
   onRename: (label: string) => void;
   onRemove: () => void;
-  onDuplicate: () => void;
+  onDuplicate?: () => void;
+  /** Actions listed first in the context menu. */
+  extraMenuItems?: SessionMenuItem[];
+  /** Replaces the working directory on the row's second line. */
+  detail?: string;
   /** When provided, the context menu shows "Resume previous conversation...". */
   onResumePrevious?: () => void;
   onCliMaintenance?: () => void;
@@ -71,7 +80,7 @@ export function SessionItem({
   session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove,
   onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted,
   onToggleParked, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden,
-  onFocusPane, getPreviewLines,
+  onFocusPane, getPreviewLines, extraMenuItems, detail,
 }: Readonly<SessionItemProps>) {
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -209,7 +218,7 @@ export function SessionItem({
       }}
       role="button"
       tabIndex={0}
-      title={`${session.label}\n${session.workingDir}`}
+      title={[session.label, session.workingDir, detail].filter(Boolean).join('\n')}
       onContextMenu={handleContextMenu}
       onMouseEnter={handleMouseEnterRow}
       onMouseLeave={hidePreview}
@@ -321,7 +330,7 @@ export function SessionItem({
             </span>
             <span className="session-path">
               <CliToolBadge session={session} />
-              <span className="session-path-text">{nested || session.parked ? rowStatus.text : abbreviatePath(session.workingDir)}</span>
+              <span className="session-path-text">{nested || session.parked ? rowStatus.text : detail ?? abbreviatePath(session.workingDir)}</span>
               {paneLocation && onFocusPane && (
                 <PaneLocationBadge
                   location={paneLocation}
@@ -356,6 +365,15 @@ export function SessionItem({
             items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
           }
         }} role="menu" aria-label={`Actions for ${session.label}`} tabIndex={-1}>
+          {extraMenuItems?.map(item => {
+            const select = () => { setShowMenu(false); item.onSelect(); };
+            return (
+              <div key={item.label} className="context-menu-item" role="menuitem" tabIndex={0}
+                onClick={select} onKeyDown={onKeyActivate(select)}>
+                {item.label}
+              </div>
+            );
+          })}
           <div
             className="context-menu-item"
             role="menuitem"
@@ -365,15 +383,17 @@ export function SessionItem({
           >
             Rename
           </div>
-          <div
-            className="context-menu-item"
-            role="menuitem"
-            tabIndex={0}
-            onClick={() => { setShowMenu(false); onDuplicate(); }}
-            onKeyDown={onKeyActivate(() => { setShowMenu(false); onDuplicate(); })}
-          >
-            Duplicate
-          </div>
+          {onDuplicate && (
+            <div
+              className="context-menu-item"
+              role="menuitem"
+              tabIndex={0}
+              onClick={() => { setShowMenu(false); onDuplicate(); }}
+              onKeyDown={onKeyActivate(() => { setShowMenu(false); onDuplicate(); })}
+            >
+              Duplicate
+            </div>
+          )}
           {onResumePrevious && (
             <div
               className="context-menu-item"

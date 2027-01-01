@@ -11,7 +11,7 @@ import type {
   CliToolId,
   WaitingReason,
 } from '../../shared/types';
-import { sessionManager, findVaultRefInSession } from '../session/session-manager';
+import { sessionManager, findVaultRefInSession, type Session } from '../session/session-manager';
 import { usageService } from '../usage/usage-service';
 import { getEnvironment } from '../db/environment-repo';
 import { getStatus as getVaultStatus } from '../vault/vault-auth';
@@ -21,7 +21,10 @@ import { normalizeSplitNode } from '../workspace-recipes/normalize';
 
 const log = createLogger('ipc:session');
 
-export function registerSessionHandlers(ctx: HandlerContext): void {
+/** Creates a session whose output and state reach the renderer, and tracks its usage. */
+export type LaunchSession = (opts: CreateSessionOptions) => Promise<Session>;
+
+export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
   const ipc = createTrustedIpc(ctx.mainWindow);
   const { send } = ctx;
 
@@ -48,15 +51,14 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
     },
   };
 
-  ipc.handle(IPC.SESSION_CREATE, async (_event, opts: CreateSessionOptions) => {
-    log.info('IPC session:create', { workingDir: opts.workingDir, environmentId: opts.environmentId });
+  const launchSession: LaunchSession = async opts => {
     // Callbacks receive sessionId as their first arg — do NOT close over the
     // `session` const below. SSH transports can emit data events between
     // `transport.start()` resolving and the `await` unblocking, which would
     // hit the temporal dead zone on the const binding (v0.1.3 SSH crash).
     const session = await sessionManager.createSession(opts, sessionCallbacks);
 
-    if (opts.restoreStopped) return session.toInfo();
+    if (opts.restoreStopped) return session;
 
     // Start tracking usage for Claude sessions
     if (session.claudeSessionId && !session.usageSessionId) {
@@ -69,7 +71,12 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
       usageService.trackSession(session.toolSessionId, session.workingDir, 'opencode', session.environmentId ?? undefined);
     }
 
-    return session.toInfo();
+    return session;
+  };
+
+  ipc.handle(IPC.SESSION_CREATE, async (_event, opts: CreateSessionOptions) => {
+    log.info('IPC session:create', { workingDir: opts.workingDir, environmentId: opts.environmentId });
+    return (await launchSession({ ...opts, alwaysOnId: undefined })).toInfo();
   });
 
   ipc.handle(IPC.SESSION_VAULT_PREFLIGHT, async (_event, opts: CreateSessionOptions): Promise<VaultPreflightResult> => {
@@ -171,6 +178,8 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
     const { listTranscripts } = await import('../claude/transcripts');
     return listTranscripts(workingDir);
   });
+
+  return launchSession;
 }
 
 function isLocalEnvironment(environmentId: string | null | undefined): boolean {

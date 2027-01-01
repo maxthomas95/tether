@@ -21,6 +21,7 @@ import { registerCliMaintenanceHandlers } from './cli-maintenance-handlers';
 import { registerWorkspaceRecipesHandlers } from './workspace-recipes-handlers';
 import { registerSubagentHandlers } from './subagent-handlers';
 import { registerThemeHandlers } from './theme-handlers';
+import { registerAlwaysOnHandlers } from './always-on-handlers';
 
 /**
  * Wire up every IPC handler against the renderer window. The actual handler
@@ -37,7 +38,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow, getDocsWindow: ()
   };
 
   registerSshHandlers(ctx);
-  registerSessionHandlers(ctx);
+  registerAlwaysOnHandlers(ctx, registerSessionHandlers(ctx));
   registerEnvHandlers(ctx);
   registerCoderHandlers(ctx);
   registerProfileHandlers(ctx);

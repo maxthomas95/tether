@@ -7,6 +7,8 @@ import { captureSplit, restoreRecipeSplit } from './lib/workspace-recipes';
 import { RepoGroup } from './components/sidebar/RepoGroup';
 import { EnvironmentGroupHeader } from './components/sidebar/EnvironmentGroupHeader';
 import { NewSessionDialog } from './components/sidebar/NewSessionDialog';
+import { AlwaysOnSection } from './components/sidebar/AlwaysOnSection';
+import { useAlwaysOn } from './hooks/useAlwaysOn';
 import { NewEnvironmentDialog } from './components/sidebar/NewEnvironmentDialog';
 import { ResumeChatDialog } from './components/sidebar/ResumeChatDialog';
 import { SidebarResizeHandle } from './components/sidebar/SidebarResizeHandle';
@@ -49,6 +51,7 @@ import {
   getLeafCount,
   getPaneLocationForSession,
   isConstrainedLayout,
+  removeSessionFromTree,
 } from './lib/layout-tree';
 import type { PaneLocation } from './lib/layout-tree';
 import { toolSupportsHistory } from '../shared/cli-tools';
@@ -118,6 +121,9 @@ type CreateSessionOutcome =
 
 export function App() {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  // Main starts and restarts always-on sessions itself, so they take no part
+  // in the saved workspace, recipes or the grouping by folder.
+  const workspaceSessions = useMemo(() => sessions.filter(s => !s.alwaysOnId), [sessions]);
   const [environments, setEnvironments] = useState<EnvironmentInfo[]>([]);
   const [profiles, setProfiles] = useState<LaunchProfileInfo[]>([]);
   const [sessionDialogOpen, setSessionDialogOpen] = useState(false);
@@ -257,14 +263,14 @@ export function App() {
   // workspace before workspace.load() can read it. Persistence starts once
   // the restored sessions and any failed entries have been accounted for.
   const [workspaceReady, setWorkspaceReady] = useState(false);
-  const savedCanvas = useMemo(() => saveCanvas(canvasState, sessions.map(s => s.id)), [canvasState, sessions]);
+  const savedCanvas = useMemo(() => saveCanvas(canvasState, workspaceSessions.map(s => s.id)), [canvasState, workspaceSessions]);
   const effectiveMaxPanes = canvasEnabled ? Number.POSITIVE_INFINITY : maxPanes;
 
   const handleCanvasMode = useCallback((enabled: boolean) => {
     if (enabled) {
       const focused = splitLayoutState.root && splitLayoutState.focusedPaneId
         ? findLeaf(splitLayoutState.root, splitLayoutState.focusedPaneId)?.sessionId ?? null : null;
-      canvasDispatch({ type: 'SEED', sessionIds: sessions.map(s => s.id), focusedSessionId: focused });
+      canvasDispatch({ type: 'SEED', sessionIds: workspaceSessions.map(s => s.id), focusedSessionId: focused });
     } else if (!splitLayoutState.root) {
       const sessionId = canvasState.panels.find(p => p.id === canvasState.focusedPaneId)?.sessionId;
       if (sessionId) {
@@ -277,7 +283,7 @@ export function App() {
     handleClearBroadcastTargets();
     void window.electronAPI.config.set('sessionLayoutMode', enabled ? 'canvas' : 'split')
       .catch(error => notifyError('Could not save the layout mode', error));
-  }, [sessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError, handleClearBroadcastTargets]);
+  }, [workspaceSessions, splitLayoutState, splitDispatch, canvasState, canvasDispatch, setCanvasEnabled, notifyError, handleClearBroadcastTargets]);
 
   const markExpectedSessionExit = useCallback((sessionId: string) => {
     expectedSessionExitIds.current.add(sessionId);
@@ -338,7 +344,7 @@ export function App() {
   // switch-by-position shortcut does not rebuild the shortcut map on every
   // session state change.
   const sidebarPositionInputs = {
-    environments, sessions, repoGroupPrefs, sessionOrderPrefs,
+    environments, sessions: workspaceSessions, repoGroupPrefs, sessionOrderPrefs,
     collapsedEnvironmentIds: collapsedGroups, collapsedRepoGroupKeys,
   };
   const sidebarOrderInputsRef = useRef(sidebarPositionInputs);
@@ -349,10 +355,14 @@ export function App() {
     ? findLeaf(layoutState.root, layoutState.focusedPaneId)
     : null;
   const activeSessionId = focusedLeaf?.sessionId ?? null;
-  const savedSplit = useMemo(() => captureSplit(splitLayoutState.root, sessions.map(s => s.id)) ?? undefined,
-    [splitLayoutState.root, sessions]);
+  const savedSplit = useMemo(() => {
+    const root = sessions.reduce<LayoutNode | null>(
+      (node, s) => s.alwaysOnId ? removeSessionFromTree(node, s.id) : node, splitLayoutState.root,
+    );
+    return captureSplit(root, workspaceSessions.map(s => s.id)) ?? undefined;
+  }, [splitLayoutState.root, sessions, workspaceSessions]);
   const { reportRestoreFailures, retainPendingRestores } = useWorkspacePersistence(
-    sessions, activeSessionId, savedCanvas, workspaceReady, { notify, confirm: confirmDialog }, savedSplit,
+    workspaceSessions, activeSessionId, savedCanvas, workspaceReady, { notify, confirm: confirmDialog }, savedSplit,
   );
   // Sessions currently mounted AND visible (maximize hides everything else).
   // Used by the sidebar to decide which sessions get the amber-with-bang
@@ -389,7 +399,7 @@ export function App() {
   // already acknowledged its current waiting cycle.
   const bangSuppressedIds = acknowledgedWaitingIds;
   const environmentById = useMemo(() => new Map(environments.map(env => [env.id, env])), [environments]);
-  const { recentProjects, dismissProject, recordSession } = useRecentProjects(sessions, environments);
+  const { recentProjects, dismissProject, recordSession } = useRecentProjects(workspaceSessions, environments);
   const childAgents = useChildAgents(sessions, environmentById);
   const childAgentViewer = useChildAgentViewer(
     childAgents.lists,
@@ -525,7 +535,12 @@ export function App() {
         setCanvasEnabled(restoreCanvasMode);
 
         // --- Reconnect path: renderer reload while main process has live sessions ---
-        const liveSessions = await window.electronAPI.session.list();
+        const allLive = await window.electronAPI.session.list();
+        if (!mounted) return;
+        const liveAlwaysOn = allLive.filter(s => s.alwaysOnId);
+        for (const session of liveAlwaysOn) termManager.getOrCreate(session.id);
+        setSessions(prev => [...prev.filter(s => !liveAlwaysOn.some(l => l.id === s.id)), ...liveAlwaysOn]);
+        const liveSessions = allLive.filter(s => !s.alwaysOnId);
         if (liveSessions.length > 0) {
           // This is a reconnect scenario (renderer refreshed, not a fresh app launch).
           // The main process still owns the PTY processes — just rebuild UI state.
@@ -545,7 +560,7 @@ export function App() {
 
           for (const session of orderedSessions) termManager.getOrCreate(session.id);
           if (mounted) {
-            setSessions(orderedSessions);
+            setSessions(prev => [...prev.filter(s => s.alwaysOnId), ...orderedSessions]);
             canvasDispatch({ type: 'RESTORE', saved: workspace?.canvas, sessionIds: slotIds });
             if (restoreCanvasMode && !workspace?.canvas) {
               canvasDispatch({ type: 'SEED', sessionIds: orderedSessions.map(s => s.id), focusedSessionId: activeId ?? null });
@@ -621,8 +636,16 @@ export function App() {
         splitDispatch({ type: 'SET_FOCUS', paneId: restored.focusedPaneId });
     }, {
       isMounted: () => mounted,
-      onReady: () => setWorkspaceReady(true),
-      onError: error => notifyError('Workspace restore failed; restart Tether to retry. Saved workspace kept', error),
+      // Only now: a session that is already running makes the restore above
+      // take this launch for a window reload.
+      onReady: () => {
+        setWorkspaceReady(true);
+        void window.electronAPI.alwaysOn.startAll().catch(() => {});
+      },
+      onError: error => {
+        notifyError('Workspace restore failed; restart Tether to retry. Saved workspace kept', error);
+        void window.electronAPI.alwaysOn.startAll().catch(() => {});
+      },
     });
     return () => { mounted = false; };
   }, []);
@@ -729,8 +752,9 @@ export function App() {
     const removeExit = globalThis.electronAPI.session.onExited((sid, exitInfo) => {
       termManager.writeData(sid, '\r\n\x1b[90m[Session ended]\x1b[0m\r\n');
       const wasExpected = expectedSessionExitIds.current.delete(sid);
-      if (!wasExpected && !exitInfo.parked && exitInfo.exitCode !== 0) {
-        const session = sessionsRef.current.find(s => s.id === sid);
+      const session = sessionsRef.current.find(s => s.id === sid);
+      // An always-on session restarts itself and says so only when it gives up.
+      if (!wasExpected && !exitInfo.parked && exitInfo.exitCode !== 0 && !session?.alwaysOnId) {
         notify({
           type: 'error',
           title: session ? `Session failed: ${session.label}` : 'Session failed',
@@ -744,13 +768,8 @@ export function App() {
     return () => { removeData(); removeState(); removeExit(); removeUpdated(); };
   }, [termManager, notify]);
 
-  /**
-   * Vault preflight plus `session.create`, with the outcome returned instead
-   * of reported, so bulk actions can run several in turn and say what really
-   * happened. Registers the terminal; the caller places the session in the
-   * sidebar and the layout.
-   */
-  const createSessionFromOptions = useCallback(async (createOpts: CreateSessionOptions): Promise<CreateSessionOutcome> => {
+  /** Ask for a Vault login if this launch needs one. False when the user declined it. */
+  const ensureVaultLogin = useCallback(async (createOpts: CreateSessionOptions): Promise<boolean> => {
     // If this session would resolve vault:// refs but the Vault token is
     // missing/expired, prompt for login first so the user doesn't have to
     // open Settings, click Log In, click Save, then retry.
@@ -761,13 +780,24 @@ export function App() {
           setVaultPrompt({ reason: preflight.reason, onDone: resolve });
         });
         setVaultPrompt(null);
-        if (!loggedIn) return { status: 'cancelled' };
+        return loggedIn;
       }
     } catch (preflightErr) {
       // Preflight failure shouldn't block session creation — fall through
       // and let session.create produce its own error if one is warranted.
       console.warn('Vault preflight failed:', preflightErr);
     }
+    return true;
+  }, []);
+
+  /**
+   * Vault preflight plus `session.create`, with the outcome returned instead
+   * of reported, so bulk actions can run several in turn and say what really
+   * happened. Registers the terminal; the caller places the session in the
+   * sidebar and the layout.
+   */
+  const createSessionFromOptions = useCallback(async (createOpts: CreateSessionOptions): Promise<CreateSessionOutcome> => {
+    if (!await ensureVaultLogin(createOpts)) return { status: 'cancelled' };
     try {
       const session = await window.electronAPI.session.create(createOpts);
       recordSession(session.id);
@@ -776,7 +806,7 @@ export function App() {
     } catch (error) {
       return { status: 'failed', error };
     }
-  }, [termManager, recordSession]);
+  }, [termManager, recordSession, ensureVaultLogin]);
 
   const handleCreateSession = useCallback(async (request: CreateSessionOptions): Promise<boolean> => {
     const createOpts = withLegacyClaudeResume(request);
@@ -817,14 +847,43 @@ export function App() {
     applyLayout: applyRecipeLayout, focusPane: termManager.focusPane, notifyError,
   });
 
+  const forgetSession = useCallback((sessionId: string) => {
+    termManager.remove(sessionId);
+    layoutDispatch({ type: 'REMOVE_SESSION', sessionId });
+    setSessions(prev => prev.filter(s => s.id !== sessionId));
+    clearPendingAckDrop(sessionId);
+    waitingSinceRef.current.delete(sessionId);
+  }, [termManager, layoutDispatch, clearPendingAckDrop]);
+
+  const adoptAlwaysOnSession = useCallback((session: SessionInfo, replacedId?: string) => {
+    termManager.getOrCreate(session.id);
+    setSessions(prev => [...prev.filter(s => s.id !== session.id && s.id !== replacedId), session]);
+    if (!replacedId) return;
+    layoutDispatch({ type: 'REPLACE_SESSION_ID', fromSessionId: replacedId, toSessionId: session.id });
+    termManager.remove(replacedId);
+    clearPendingAckDrop(replacedId);
+    waitingSinceRef.current.delete(replacedId);
+  }, [termManager, layoutDispatch, clearPendingAckDrop]);
+
+  const relabelSession = useCallback((sessionId: string, label: string) => {
+    setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, label } : s));
+  }, []);
+
+  const alwaysOn = useAlwaysOn({
+    adoptSession: adoptAlwaysOnSession, forgetSession, relabelSession, openSession: openCreatedSession,
+    ensureVaultLogin, confirm: confirmDialog, notify, notifyError,
+  });
+
   const {
     handleCreateEnvironment, handleUpdateEnvironment, handleDropEnvironment, handleMoveEnvironment,
   } = useEnvironmentActions(environments, setEnvironments, notifyError);
 
   const handleDeleteEnvironment = useCallback(async (env: EnvironmentInfo) => {
     const envSessions = sessions.filter(s => s.environmentId === env.id);
-    const message = envSessions.length > 0
-      ? `Delete "${env.name}"? ${envSessions.length} session(s) will be removed.`
+    const alwaysOnCount = alwaysOn.rows.filter(row => row.environmentId === env.id).length;
+    const removedCount = envSessions.filter(s => !s.alwaysOnId).length + alwaysOnCount;
+    const message = removedCount > 0
+      ? `Delete "${env.name}"? ${removedCount} session(s) will be removed.`
       : `Delete "${env.name}"?`;
     const result = await confirmDialog({
       title: 'Delete environment',
@@ -851,7 +910,7 @@ export function App() {
       console.error('Failed to delete environment:', err);
       notifyError('Failed to delete environment', err);
     }
-  }, [sessions, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit, clearPendingAckDrop]);
+  }, [sessions, alwaysOn.rows, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit, clearPendingAckDrop]);
 
   // Close env context menu on outside click
   useEffect(() => {
@@ -943,6 +1002,10 @@ export function App() {
 
   const handleRemove = useCallback(async (id: string) => {
     const session = sessions.find(s => s.id === id);
+    if (session?.alwaysOnId) {
+      await alwaysOn.remove(session.alwaysOnId);
+      return;
+    }
     let removeWorktree = false;
 
     if (session?.worktreeOf) {
@@ -1017,7 +1080,7 @@ export function App() {
         }
       }
     }
-  }, [sessions, termManager, layoutDispatch, confirmDialog, notify, notifyError, markExpectedSessionExit, clearPendingAckDrop, restoreSnapshots]);
+  }, [sessions, alwaysOn.remove, termManager, layoutDispatch, confirmDialog, notify, notifyError, markExpectedSessionExit, clearPendingAckDrop, restoreSnapshots]);
 
   /**
    * Per-session opt-out for desktop notifications. Optimistic update on the
@@ -1056,8 +1119,8 @@ export function App() {
   const groupActionTargets = useCallback((environmentId: string, workingDir: string): SessionInfo[] => {
     const env = environments.find(e => e.id === environmentId);
     if (!env) return [];
-    return sessionsForEnvironment(env, sessions).filter(s => !s.parked && s.workingDir === workingDir);
-  }, [sessions, environments]);
+    return sessionsForEnvironment(env, workspaceSessions).filter(s => !s.parked && s.workingDir === workingDir);
+  }, [workspaceSessions, environments]);
 
   const removeSessionsLocal = useCallback(async (targets: SessionInfo[]) => {
     for (const s of targets) {
@@ -1361,7 +1424,7 @@ export function App() {
   ) => {
     if (sourceSessionId === targetSessionId) return;
     // Build the current group ordering from live sessions, then move source.
-    const groupSessions = sessions.filter(s => {
+    const groupSessions = workspaceSessions.filter(s => {
       if (s.workingDir !== workingDir) return false;
       const env = environments.find(e => e.id === envId);
       if (!env) return false;
@@ -1383,7 +1446,7 @@ export function App() {
     } catch (err) {
       notifyError('Failed to reorder sessions', err);
     }
-  }, [sessions, environments, sortSessionsInGroup, notifyError]);
+  }, [workspaceSessions, environments, sortSessionsInGroup, notifyError]);
 
   const handleDropRepoGroup = useCallback(async (
     environmentId: string,
@@ -1392,7 +1455,7 @@ export function App() {
     position: 'above' | 'below',
   ) => {
     // Get current sorted order for this environment
-    const envSessions = sessions.filter(s => {
+    const envSessions = workspaceSessions.filter(s => {
       const env = environments.find(e => e.id === environmentId);
       if (!env) return false;
       if (env.type === 'local') return !s.environmentId || s.environmentId === env.id;
@@ -1420,7 +1483,7 @@ export function App() {
     } catch (err) {
       notifyError('Failed to reorder repo groups', err);
     }
-  }, [sessions, environments, repoGroupPrefs, sortRepoGroups, notifyError]);
+  }, [workspaceSessions, environments, repoGroupPrefs, sortRepoGroups, notifyError]);
 
   // Drag handler for pane header drags
   const handlePaneDragStateChange = useCallback((dragging: boolean, sourcePaneId?: string) => {
@@ -1685,6 +1748,10 @@ export function App() {
   const handleRestartInPane = useCallback(async (paneId: string, deadSessionId: string) => {
     const dead = sessions.find(s => s.id === deadSessionId);
     if (!dead) return;
+    if (dead.alwaysOnId) {
+      await alwaysOn.start(dead.alwaysOnId);
+      return;
+    }
     try {
       const createOpts = buildSessionRestartOptions(dead);
       const fresh = await window.electronAPI.session.create(createOpts);
@@ -1702,7 +1769,7 @@ export function App() {
     } catch (err) {
       notifyError('Failed to restart session', err);
     }
-  }, [sessions, termManager, layoutDispatch, notifyError, clearPendingAckDrop]);
+  }, [sessions, alwaysOn.start, termManager, layoutDispatch, notifyError, clearPendingAckDrop]);
 
   const handleCheckForUpdates = useCallback(async () => {
     try {
@@ -1814,7 +1881,7 @@ export function App() {
         { separator: true },
         { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
-        { label: 'Duplicate Session', onClick: () => { if (activeSessionId) handleDuplicate(activeSessionId); }, disabled: !activeSession },
+        { label: 'Duplicate Session', onClick: () => { if (activeSessionId) handleDuplicate(activeSessionId); }, disabled: !activeSession || !!activeSession.alwaysOnId },
         { label: 'Check / Update CLI...', onClick: () => { if (activeSessionId) setMaintenanceTarget({ sessionId: activeSessionId }); }, disabled: !activeSession || !['claude', 'codex', 'opencode'].includes(activeSession.cliTool ?? 'claude') },
         { separator: true },
         { label: 'Next Pane', shortcut: formatChord(resolvedBindings['session.next']) || undefined, onClick: shortcutActions.onNextSession, disabled: !layoutState.root || getLeaves(layoutState.root).length < 2 },
@@ -1890,13 +1957,33 @@ export function App() {
             <Icon name="plus" /> New session
           </button>
         </div>
+        <AlwaysOnSection
+          rows={alwaysOn.rows}
+          sessions={sessions}
+          environmentById={environmentById}
+          activeSessionId={activeSessionId}
+          visibleSessionIds={visibleSessionIds}
+          paneLocations={paneLocations}
+          hiddenPaneIds={hiddenPaneIds}
+          onSelectSession={handleSelectSession}
+          onStart={id => { void alwaysOn.start(id, true); }}
+          onStop={row => { void alwaysOn.stop(row.id); }}
+          onRename={alwaysOn.rename}
+          onRemove={alwaysOn.remove}
+          onCopyHandoff={alwaysOn.copyHandoff}
+          onToggleNotificationsMuted={handleToggleNotificationsMuted}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onFocusPane={handleFocusPane}
+          getPreviewLines={handleGetPreviewLines}
+        />
         <div className="sidebar-section-heading">
           <span>Environments</span>
           <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
         </div>
         <div className="sidebar-content">
           {environments.map((env, envIndex) => {
-            const envSessions = sessionsForEnvironment(env, sessions);
+            const envSessions = sessionsForEnvironment(env, workspaceSessions);
             const isCollapsed = collapsedGroups.has(env.id);
             const runningCount = envSessions.filter(isSessionActive).length;
 
@@ -2091,7 +2178,7 @@ export function App() {
       </div>
 
       {workspaceRecipes.isOpen && <WorkspaceRecipesDialog
-        sessions={sessions} environments={environments} launching={workspaceRecipes.busy}
+        sessions={workspaceSessions} environments={environments} launching={workspaceRecipes.busy}
         blocked={vaultPrompt !== null || hostVerifyRequest !== null}
         onClose={workspaceRecipes.close} onCapture={workspaceRecipes.capture}
         onLaunch={workspaceRecipes.launch} onFinish={workspaceRecipes.finish}
@@ -2105,6 +2192,7 @@ export function App() {
         initialDirectory={welcomeInitialDirectory}
         onClose={() => { setSessionDialogOpen(false); setWelcomeInitialEnvId(undefined); setWelcomeInitialDirectory(undefined); }}
         onCreate={handleCreateSession}
+        onCreateAlwaysOn={alwaysOn.create}
       />
       <NewEnvironmentDialog
         isOpen={envDialogOpen}

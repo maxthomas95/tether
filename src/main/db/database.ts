@@ -9,6 +9,8 @@ import type { RepoGroupPref, SessionOrderPref, SavedWorkspace } from '../../shar
 import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { WorkspaceRecipe } from '../../shared/workspace-recipes';
 import { normalizeWorkspaceRecipes } from '../workspace-recipes/normalize';
+import type { AlwaysOnSession } from '../../shared/always-on';
+import { normalizeAlwaysOnSessions } from '../always-on/normalize';
 
 const log = createLogger('database');
 
@@ -73,6 +75,7 @@ export interface DbData {
   knownHosts: KnownHostEntry[];
   launchSnapshots: Record<string, LaunchSnapshotRow>;
   workspaceRecipes: WorkspaceRecipe[];
+  alwaysOnSessions: AlwaysOnSession[];
   keybindings?: Partial<Record<KeybindingAction, Chord | null>>;
 }
 
@@ -304,6 +307,7 @@ function emptyDbData(): DbData {
     knownHosts: [],
     launchSnapshots: {},
     workspaceRecipes: [],
+    alwaysOnSessions: [],
     keybindings: {},
   };
 }
@@ -352,6 +356,7 @@ function migrateLoadedDb(loaded: Record<string, unknown>): DbData {
     knownHosts: (loaded.knownHosts as KnownHostEntry[]) || [],
     launchSnapshots: normalizeLaunchSnapshots(loaded.launchSnapshots),
     workspaceRecipes: normalizeWorkspaceRecipes(loaded.workspaceRecipes),
+    alwaysOnSessions: normalizeAlwaysOnSessions(loaded.alwaysOnSessions),
     keybindings,
   };
 }

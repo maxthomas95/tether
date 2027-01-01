@@ -128,3 +128,9 @@ describe('selectNextWaiting', () => {
     expect(selectNextWaiting(sessions, new Map(), null)).toBe('b');
   });
 });
+
+it('leaves an always-on session resting at its prompt out of the queue, unless it needs permission', () => {
+  const resting = { id: 'worker', state: 'waiting', alwaysOnId: 'row' };
+  expect(needsAttention(resting)).toBe(false);
+  expect(needsAttention({ ...resting, waitingReason: 'permission' })).toBe(true);
+});

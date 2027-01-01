@@ -50,7 +50,7 @@ function makeApi() {
 
 async function render(onCreate: (...args: unknown[]) => Promise<boolean>, onClose = vi.fn()) {
   await act(async () => root.render(createElement(NewSessionDialog, {
-    isOpen: true, environments: [], profiles: [], onClose, onCreate,
+    isOpen: true, environments: [], profiles: [], onClose, onCreate, onCreateAlwaysOn: vi.fn().mockResolvedValue(true),
   })));
   return onClose;
 }

@@ -26,6 +26,7 @@ Other fields:
 - **Environment** — Local, SSH, or Coder (see [Environments](environments.md))
 - **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), [OpenCode](#multi-cli-support), or a [Custom](#multi-cli-support) binary
 - **Label** — optional display name (defaults to the directory name)
+- **Always on** — keep this session running whenever Tether is open (see [Always-on sessions](#always-on-sessions))
 - **Launch profile** — preset env vars and CLI flags (see [Settings](settings.md#launch-profiles))
 - **Environment variables** — key-value pairs passed to the CLI process. Values can be `vault://` references; see [Vault](vault.md).
 - **CLI flags** — additional command-line arguments. Multi-token flags like `--permission-mode plan` are tokenized at the transport boundary.
@@ -70,6 +71,31 @@ For **OpenCode over SSH or Coder**, restart and workspace restore also pass a kn
 Recovery requires the same remote host or Coder workspace, CLI user/home, and saved conversation history. If Claude Code has no history for the saved ID (the pane closed before its first message, the conversation was switched with `/resume` or `/clear` while hooks were off, or the history was deleted), the pane opens a fresh Claude conversation under that same ID instead of stopping on a resume error; use `/resume` inside Claude to reopen another conversation. Codex CLI and OpenCode handle missing saved history themselves; Tether does not retry with another conversation. If Tether never captured an ID (for example, remote Codex usage collection was unavailable before disconnection, or a fresh remote OpenCode session has no known ID), restarting opens a fresh session and you can use the CLI's own resume picker to recover older history. Resuming restores saved conversation context; it does not reattach a surviving process or keep a task running through disconnection.
 
 Claude Code and GitHub Copilot transcript lookups require a full session UUID. Invalid identifiers are treated as unavailable conversations and are not used as filesystem paths.
+
+## Always-on Sessions
+
+An always-on session runs whenever Tether is open. Check **Always on** in New session under **Existing directory**, and set the environment, CLI tool, launch profile and flags as usual. It works with every CLI and with Local, SSH and Coder environments.
+
+Always-on sessions have their own section at the top of the sidebar. They start in the background when Tether starts, without taking a pane; click one to open it, and close its pane to send it back. **Quitting Tether stops them.** They run on your PC or through its connection, so they also pause while the PC sleeps.
+
+- Each time Tether starts, an always-on session begins a new conversation. It starts even when **Restore sessions on launch** is off.
+- If it ends unexpectedly, Tether restarts it after a short wait and resumes the same conversation where the CLI supports that. After five quick failures in a row it stops trying and tells you. A remote machine that cannot be reached is retried every few minutes; a refused sign-in or a missing Vault login is not.
+- **Stop** in its menu, or the CLI's own exit command, leaves it stopped until you choose **Start** or reopen Tether. **Start** resumes the conversation.
+- **Remove** asks first, then stops it and takes it off the list.
+- Resting at its prompt does not count as waiting for you. A permission prompt does.
+- It is not part of the saved workspace, workspace recipes, or the switch-by-position shortcuts.
+
+Tether only keeps the session running. It does not send it work or read its replies.
+
+### Let other sessions message it
+
+For Claude Code, check **Let other Claude Code sessions message this one**. Tether starts it with `--name` and `--remote-control`, so a Claude Code session on the same PC, or on another machine with Remote Control on, can hand it work and get a reply. Messages between machines go through your Claude account. The dialog shows the name other sessions use; spaces become dashes. A new name takes effect the next time the session starts.
+
+Choose **Copy handoff instructions** from its menu and paste the text into the session that should hand work over.
+
+- The folder must already be trusted by Claude Code. The session opens once when you create it so you can answer that prompt.
+- Claude Code decides what a message may do. With permission prompts on, the session stops and asks as it would for you. A session that skips permission prompts may hold a message until you approve it.
+- Codex CLI, GitHub Copilot CLI and OpenCode can be always on, but have no equivalent messaging.
 
 ## Multi-CLI Support
 

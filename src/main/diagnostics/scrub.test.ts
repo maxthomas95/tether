@@ -27,6 +27,7 @@ function emptyDb(overrides: Partial<DbData> = {}): DbData {
     knownHosts: [],
     launchSnapshots: {},
     workspaceRecipes: [],
+    alwaysOnSessions: [],
     ...overrides,
   };
 }
