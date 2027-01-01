@@ -124,6 +124,10 @@ jobs:
           cache: 'npm'
       - run: npm i -g npm@10.9.4 --ignore-scripts
       - run: npm ci
+      # Tether ships on Windows, and some launch tests only run there. They live in
+      # this job because it is already a required check.
+      - name: Unit tests on Windows
+        run: npm test
       - run: npm run test:packaging
       - run: npm run make
       - run: npm run verify:package

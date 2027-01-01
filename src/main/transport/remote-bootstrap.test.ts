@@ -9,6 +9,9 @@ import { quotePosixShellArg } from './posix-shell';
 
 const bash = process.platform === 'win32'
   ? path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : '/bin/bash';
+// Git Bash takes about 13 seconds alone and more than twice that while the whole
+// suite runs, so Windows gets a longer limit. Native shells finish quickly.
+const ptyTimeoutMs = process.platform === 'win32' ? 90_000 : 25_000;
 describe('secure remote bootstrap', () => {
   it('bounds launch size before any transport sends it', () => {
     expect(() => buildRemoteBootstrap('x'.repeat(1024 * 1024))).toThrow('exceeds');
@@ -34,7 +37,7 @@ describe('secure remote bootstrap', () => {
     let output = ''; let launched = false; let sent = false;
     try {
       const exit = await new Promise<number>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Real PTY bootstrap timed out')), 25_000);
+        const timer = setTimeout(() => reject(new Error('Real PTY bootstrap timed out')), ptyTimeoutMs);
         proc.onData(data => {
           output += data;
           if (!launched && output.includes('TETHER_TEST_PROMPT$ ')) { launched = true; proc.write('history -a; ' + bootstrap.command); }
@@ -54,5 +57,5 @@ describe('secure remote bootstrap', () => {
       // Cleanup must not replace the assertion error with its own.
       try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* left for the OS temp cleaner */ }
     }
-  }, 30_000);
+  }, ptyTimeoutMs + 5_000);
 });

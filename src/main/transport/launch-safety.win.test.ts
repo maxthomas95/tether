@@ -43,7 +43,7 @@ describe.skipIf(process.platform !== 'win32')('Windows launch safety', () => {
         const timer = setTimeout(() => {
           pty.kill();
           reject(new Error('node-pty argv fixture timed out'));
-        }, 2_000);
+        }, 20_000);
         pty.onData(() => { /* drain */ });
         pty.onExit(() => {
           clearTimeout(timer);
@@ -55,9 +55,9 @@ describe.skipIf(process.platform !== 'win32')('Windows launch safety', () => {
       expect(received).toEqual(args);
       expect(existsSync(sentinel)).toBe(false);
     } finally {
-      rmSync(fixtureDir, { recursive: true, force: true });
+      rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  });
+  }, 25_000);
 
   it('rejects double quotes for the batch-shim fallback', () => {
     expect(() => escapeCmdExeArgForNodePty('foo"bar')).toThrow(/double quotes/);
