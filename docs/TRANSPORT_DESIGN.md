@@ -60,6 +60,8 @@ CLI flags concatenate: per-tool global defaults → per-tool profile flags → s
 - The Windows shell fallback quotes arguments through the shared shell helpers and rejects embedded double quotes at that boundary.
 - PTYs use `xterm-256color` and `COLORTERM=truecolor`; resize calls reach `pty.resize`.
 - Windows local and Coder PTYs use `useConptyDll: true` with packaged `conpty.dll`/`OpenConsole.exe`, allowing clean shutdown with Electron's `RunAsNode` fuse disabled.
+- On Windows, `spawn()` returns before the process exists. `start()` waits for the first output, and rejects if the process could not be created (for example, a missing folder).
+- `node-pty` is pinned to an exact 1.2.0 beta. Stable 1.1.0 can crash the main process when several PTYs exit at the same time ([node-pty #921](https://github.com/microsoft/node-pty/issues/921)). Move to stable 1.2.0 when it is released.
 - Both stop and kill use node-pty's process termination. Platform behavior differs; a Windows stop is not a promise of POSIX SIGTERM handling.
 - PTYs live in main and can survive a renderer reload. Renderer reattachment does not restore a buffer destroyed by a renderer crash.
 

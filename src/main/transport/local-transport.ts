@@ -27,6 +27,7 @@ export class LocalTransport implements SessionTransport {
   private dataCallbacks: Array<(data: string) => void> = [];
   private exitCallbacks: Array<(info: TransportExitInfo) => void> = [];
   private _connected = false;
+  private cancelLaunch: (() => void) | null = null;
 
   get connected(): boolean {
     return this._connected;
@@ -71,7 +72,7 @@ export class LocalTransport implements SessionTransport {
       binary,
       argCount: tokenizedArgs.length,
     });
-    this.ptyProcess = pty.spawn(spawnFile, spawnArgs, {
+    const proc: IPty = pty.spawn(spawnFile, spawnArgs, {
       // The bundled ConPTY closes sessions without node-pty's fork helper,
       // which cannot run when Electron's RunAsNode fuse is disabled.
       ...(isWin32 ? { useConptyDll: true } : {}),
@@ -86,24 +87,53 @@ export class LocalTransport implements SessionTransport {
         COLORTERM: 'truecolor',
       } as Record<string, string>,
     });
-    this.exitWaiter.track(this.ptyProcess);
+    this.ptyProcess = proc;
+    this.exitWaiter.track(proc);
 
     this._connected = true;
 
-    this.ptyProcess.onData((data: string) => {
+    // On Windows, spawn() returns before the process is created. A failure such
+    // as a missing folder arrives as an exit with no pid, so wait for the first
+    // output (ConPTY always sends some) before calling the launch a success.
+    let launched = Boolean(proc.pid);
+    let launchSucceeded: () => void = () => {};
+    let launchFailed: (error: Error) => void = () => {};
+    const launch = launched ? Promise.resolve() : new Promise<void>((resolve, reject) => {
+      launchSucceeded = resolve;
+      launchFailed = reject;
+    });
+    const markLaunched = () => {
+      launched = true;
+      this.cancelLaunch = null;
+      launchSucceeded();
+    };
+    if (!launched) {
+      this.cancelLaunch = () => launchFailed(new Error('Session launch cancelled'));
+    }
+
+    proc.onData((data: string) => {
+      if (!launched) markLaunched();
       for (const cb of this.dataCallbacks) {
         cb(data);
       }
     });
 
-    this.ptyProcess.onExit(({ exitCode, signal }) => {
+    proc.onExit(({ exitCode, signal }) => {
       this._connected = false;
       this.ptyProcess = null;
+      if (!launched && !proc.pid) {
+        this.cancelLaunch = null;
+        launchFailed(new Error(`Cannot create process, error code: ${exitCode}`));
+        return;
+      }
+      if (!launched) markLaunched();
       const info: TransportExitInfo = { exitCode, signal: signal?.toString() };
       for (const cb of this.exitCallbacks) {
         cb(info);
       }
     });
+
+    await launch;
   }
 
   write(data: string): void {
@@ -133,6 +163,8 @@ export class LocalTransport implements SessionTransport {
     this.ptyProcess.kill();
     this._connected = false;
     this.ptyProcess = null;
+    this.cancelLaunch?.();
+    this.cancelLaunch = null;
   }
 
   onData(callback: (data: string) => void): void {
