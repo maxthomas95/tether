@@ -13,8 +13,5 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.ts', 'src/**/*.test-helper.ts', 'src/**/__mocks__/**', 'src/**/*.d.ts'],
     },
-    alias: {
-      '@shared': '/src/shared',
-    },
   },
 });

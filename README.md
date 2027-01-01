@@ -1,69 +1,88 @@
 <p align="center">
-  <img src="src/renderer/assets/logo.png" alt="" width="88" />
+  <img src="src/renderer/assets/logo.png" alt="" width="140" />
 </p>
 
 <h1 align="center">Tether</h1>
 
 <p align="center">
-  Run Claude Code, Codex CLI, and OpenCode side by side on Windows.<br/>
-  Keep local projects, SSH hosts, and Coder workspaces in one window.
+  <strong>All your coding agents. One window. Still the real terminal.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/maxthomas95/tether/releases/latest"><strong>Download for Windows</strong></a> ·
-  <a href="https://github.com/maxthomas95/tether/releases">Beta builds</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://tethercli.app">Website</a>
+  Tether is a Windows desktop app for running Claude Code, Codex CLI, and OpenCode side by side,<br/>
+  on your PC, over SSH, and in Coder workspaces.
+</p>
+
+<p align="center">
+  <a href="https://github.com/maxthomas95/tether/releases/latest"><img src="https://img.shields.io/github/v/release/maxthomas95/tether" alt="Latest stable release" /></a>
+  <a href="https://github.com/maxthomas95/tether/actions/workflows/ci.yml"><img src="https://github.com/maxthomas95/tether/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <br/>
+  <a href="https://sonarcloud.io/summary/overall?id=maxthomas95_tether"><img src="https://sonarcloud.io/api/project_badges/measure?project=maxthomas95_tether&metric=alert_status" alt="Sonar quality gate" /></a>
+  <a href="https://sonarcloud.io/summary/overall?id=maxthomas95_tether"><img src="https://sonarcloud.io/api/project_badges/measure?project=maxthomas95_tether&metric=security_rating" alt="Sonar security rating" /></a>
+  <a href="https://sonarcloud.io/summary/overall?id=maxthomas95_tether"><img src="https://sonarcloud.io/api/project_badges/measure?project=maxthomas95_tether&metric=sqale_rating" alt="Sonar maintainability rating" /></a>
+  <a href="https://sonarcloud.io/summary/overall?id=maxthomas95_tether"><img src="https://sonarcloud.io/api/project_badges/measure?project=maxthomas95_tether&metric=coverage" alt="Sonar test coverage" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/maxthomas95/tether/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://tethercli.app">Website</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
   <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace with Claude Code reviewing local changes beside Codex running tests over SSH. The sidebar shows a parked OpenCode session and a Coder session waiting for permission." width="900" /></a>
 </p>
 
-Review a change in Claude Code on your laptop while Codex CLI runs tests on a remote machine. Press **Ctrl+Shift+A** to jump to the next session waiting for you. Tether sends each CLI’s output straight to xterm.js, so its prompts, colors, and interactive menus work as usual.
+## Why?
 
-## Download
+You have Claude in one tab, Codex in another, and something in tmux on a VM. One of them has been waiting on a permission prompt for 20 minutes, and you're not sure which.
 
-Download the [Windows release](https://github.com/maxthomas95/tether/releases/latest). Run the [**Setup** installer](src/docs/getting-started.md#installing-on-windows) to choose a folder for your Windows account, or extract the **portable ZIP** and open `Tether.exe`. Windows builds are currently unsigned.
+Tether puts them all in one sidebar, grouped by project, and shows you who needs you.
 
-Install and sign in to your CLI on the machine where it will run. Tether also supports **GitHub Copilot CLI** and [custom commands](src/docs/sessions.md#multi-cli-support). Tether includes its desktop runtime. [Optional local hooks](src/docs/settings.md#cli-hooks) require Node.js on your PATH.
+> **Dumb pipe, smart shell.** Tether never rewrites or redraws what your CLI prints. Every session is a real terminal, so prompts, colors, and menus work the way they always have.
 
-## Quick start
+## What you get
 
-1. Press **Ctrl+N** and choose **Existing directory**.
-2. Pick **Local**, select a project folder and your CLI, then click **Create session**.
-3. Open another project the same way. Choose a split under **Layout** and drag the first session from the sidebar into the empty pane.
+- **See who needs you.** Status dots show who is running, waiting, idle, or crashed. `Ctrl+Shift+A` jumps to the next waiting agent, [permission prompts first](src/docs/sessions.md#attention-queue).
+- **Work anywhere.** Mix [local, SSH, and Coder](src/docs/environments.md) sessions in the same window.
+- **Arrange it your way.** Use split panes or a free-form [canvas](src/docs/sessions.md#canvas-workspace), and save a setup as a [workspace recipe](src/docs/sessions.md#workspace-recipes).
+- **Pick up where you left off.** [Restore your workspace](src/docs/sessions.md#workspace-persistence) on launch, or [resume an old conversation](src/docs/sessions.md#resume-conversation).
+- **Watch the subagents.** Claude's [child agents](src/docs/sessions.md#subagents) appear under their session, with a transcript you can open.
+- **Know what it costs.** Track [usage](src/docs/usage-quota.md) for Claude, Codex, and local OpenCode sessions, plus Claude and Codex subscription limits.
+- **Keep secrets out of config.** Point environment variables at [HashiCorp Vault](src/docs/vault.md).
+- **Make it yours.** Choose from 11 themes or add your own, and remap any [shortcut](src/docs/keyboard-shortcuts.md).
+- **Meet Pip.** An optional [cable gremlin](src/docs/settings.md#pip-sidebar-pet) who lives in your sidebar and reacts to your agents.
 
-For remote work, [connect an SSH host or Coder workspace](src/docs/environments.md) and select it when creating the session.
+GitHub Copilot CLI and [custom commands](src/docs/sessions.md#multi-cli-support) work too.
 
-## Working across projects
+## Get started
 
-| When you want to… | Try this |
-|---|---|
-| Find a terminal | Press **Ctrl+P** and type part of the project, host, or CLI name. |
-| See who needs input | Click **N waiting** or press **Ctrl+Shift+A**. [Permission prompts come first.](src/docs/sessions.md#attention-queue) |
-| Keep output handy without reminders | Right-click a session and choose [**Park session**](src/docs/sessions.md#parking-a-session). It stays live in its project. Find it with **Ctrl+P** and `is:parked`. |
-| Return to yesterday’s work | [Restore your workspace](src/docs/sessions.md#workspace-persistence) or [resume a saved conversation](src/docs/sessions.md#resume-conversation). Restarting launches a new process. History depends on the CLI. |
-| Check costs and limits | Open [Usage & Quota](src/docs/usage-quota.md) for estimates, CLI-reported costs, and supported subscription limits. |
+1. **[Download Tether](https://github.com/maxthomas95/tether/releases/latest)** and run the Setup installer, or unzip the portable build.
+2. Press `Ctrl+N`, then pick a project folder and a CLI.
+3. Do it again for the next project. Set **Layout** to two or four panes and drag a session from the sidebar to see both.
 
-See [keyboard shortcuts](src/docs/keyboard-shortcuts.md) for navigation and [workspace recipes](src/docs/sessions.md#workspace-recipes) to save a layout for reuse.
+You'll need your CLI installed and signed in on the machine where it runs. The [getting started guide](src/docs/getting-started.md) covers the rest.
 
-This README follows `main`. Parking was added after 0.8.0-beta.1. See the [changelog](CHANGELOG.md) for release details or open **Help → Documentation** for the guide that matches your installed version.
+> [!NOTE]
+> Windows builds are currently unsigned. This README follows `main`, so the newest features may only be in the [beta builds](https://github.com/maxthomas95/tether/releases). macOS and Linux are planned for after 1.0.
 
-## Network endpoints
+## Privacy
 
-Update checks, pricing refreshes, and subscription quota polling are on by default. Each CLI also makes its own network requests. See [network destinations and privacy controls](docs/NETWORK.md) for firewall rules and opt-ins, or [Vault](src/docs/vault.md) for secret management.
+Tether checks for updates, refreshes model pricing, and polls subscription limits by default. See [every network destination and how to control it](docs/NETWORK.md).
 
 ## Contributing
 
-To run from a checkout with Node.js 24, use the same npm version as CI.
+With Node.js 24:
 
 ```bash
 npx npm@10.9.4 ci
 npm run start
 ```
 
-See the [contributing guide](CONTRIBUTING.md) for setup and checks, the [architecture](docs/ARCHITECTURE.md) for how Tether works, and the [roadmap](ROADMAP.md) for planned work. Please follow the [code of conduct](CODE_OF_CONDUCT.md) and [report vulnerabilities privately](SECURITY.md).
+Start with the [contributing guide](CONTRIBUTING.md), then see the [architecture](docs/ARCHITECTURE.md) for how it all fits together. Please follow the [code of conduct](CODE_OF_CONDUCT.md) and [report vulnerabilities privately](SECURITY.md).
 
 ## License
 

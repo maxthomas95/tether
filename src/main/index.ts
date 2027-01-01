@@ -24,6 +24,7 @@ import { IPC } from '../shared/constants';
 import { createLogger, closeLogger } from './logger';
 import { countSessionsInFlight, shouldConfirmQuit } from './quit-guard';
 import { pruneLaunchSnapshots } from './session/launch-snapshots';
+import { parseUpdateChannel } from '../shared/update-channel';
 import {
   REPAIR_DISPLAY_SWITCH,
   isRepairDisplayRequest,
@@ -252,7 +253,7 @@ const createWindow = () => {
         if (db.config.updateCheckEnabled === 'false') return;
 
         const { checkForUpdates } = await import('./update/update-checker');
-        const channel = db.config.updateChannel === 'beta' ? 'beta' as const : 'stable' as const;
+        const channel = parseUpdateChannel(db.config.updateChannel);
         const result = await checkForUpdates(channel);
         if (!result.updateAvailable) return;
 
