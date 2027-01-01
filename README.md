@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace with four sessions in a grid: Claude Code editing a local project, Codex fixing a test over SSH, OpenCode, and a Claude session on Coder asking for permission. The sidebar groups them by project and shows one waiting." width="900" /></a>
+  <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace split by a diagonal line. The dark side shows Claude Code, Codex and OpenCode sessions in a four-pane grid beside a sidebar with usage and limits. The light side shows the sessions as floating panels on a canvas, with one asking for permission." width="900" /></a>
 </p>
 
 ## Why?
