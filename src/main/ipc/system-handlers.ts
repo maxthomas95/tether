@@ -6,6 +6,7 @@ import { CLI_TOOL_REGISTRY } from '../../shared/cli-tools';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
 import { repairDisplay } from '../display/display-repair';
+import { parseUpdateChannel } from '../../shared/update-channel';
 
 const log = createLogger('ipc:system');
 const COMMAND_LOOKUP_TIMEOUT_MS = 3_000;
@@ -36,7 +37,7 @@ export function registerSystemHandlers(ctx: HandlerContext): void {
   ipc.handle(IPC.UPDATE_CHECK, async () => {
     const { getDb } = await import('../db/database');
     const { checkForUpdates } = await import('../update/update-checker');
-    const channel = getDb().config.updateChannel === 'beta' ? 'beta' as const : 'stable' as const;
+    const channel = parseUpdateChannel(getDb().config.updateChannel);
     return checkForUpdates(channel);
   });
 

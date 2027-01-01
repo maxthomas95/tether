@@ -14,6 +14,7 @@ const isVaultRef = (v: string): boolean => v.startsWith(VAULT_REF_PREFIX);
 import type { GitProviderInfo, GitProviderType, LaunchProfileInfo, VaultConfig, VaultStatus, CliToolId, KnownHostInfo, UsageExportFormat, NotificationPrefs, SessionInfo } from '../../shared/types';
 import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
 import { CLI_TOOL_REGISTRY, readCliLaunchOption } from '../../shared/cli-tools';
+import { parseUpdateChannel, type UpdateChannel } from '../../shared/update-channel';
 import { KeybindingsEditor } from './KeybindingsEditor';
 import { PipSettingsSection, type PipSettingsControl } from './PipSettingsSection';
 import { HelpAnchor } from './HelpAnchor';
@@ -173,7 +174,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
   const [codexLifecycleHooksEnabled, setCodexLifecycleHooksEnabled] = useState(false);
   const [updateCheckEnabled, setUpdateCheckEnabled] = useState(true);
   const [confirmQuitWithActiveSessions, setConfirmQuitWithActiveSessions] = useState(true);
-  const [updateChannel, setUpdateChannel] = useState<'stable' | 'beta'>('stable');
+  const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [quotaEnabled, setQuotaEnabled] = useState(true);
   const [codexQuotaWarningPercent, setCodexQuotaWarningPercent] = useState(0);
   const [usageStripEnabled, setUsageStripEnabled] = useState(true);
@@ -313,7 +314,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       // string, or any other value counts as disabled.
       setCliHooksEnabled(cliHooks === 'true');
       setCodexLifecycleHooksEnabled(codexLifecycleHooks === 'true');
-      setUpdateChannel(updateCh === 'beta' ? 'beta' : 'stable');
+      setUpdateChannel(parseUpdateChannel(updateCh));
       setUiDensity(densityValue === 'compact' ? 'compact' : 'comfortable');
       setLoaded(true);
     });
@@ -792,16 +793,26 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               id="update-channel-select"
               className="form-input"
               value={updateChannel}
-              onChange={e => setUpdateChannel(e.target.value as 'stable' | 'beta')}
+              onChange={e => setUpdateChannel(parseUpdateChannel(e.target.value))}
               disabled={!updateCheckEnabled}
             >
               <option value="stable">Stable</option>
               <option value="beta">Beta</option>
+              <option value="next">Next (experimental)</option>
             </select>
-            <p className="form-hint">
-              <strong>Stable</strong> only shows final releases. <strong>Beta</strong> also
-              shows pre-release builds with the latest features and fixes.
-            </p>
+            {updateChannel === 'next' ? (
+              <p className="form-hint" role="note" style={{ color: 'var(--status-waiting)' }}>
+                <strong>Next will have bugs. Use it at your own risk.</strong> These builds try out
+                unfinished features that may change, break or be removed. A Next build replaces this
+                copy of Tether and uses the same settings. To go back you have to uninstall it first.
+              </p>
+            ) : (
+              <p className="form-hint">
+                <strong>Stable</strong> only shows final releases. <strong>Beta</strong> also
+                shows pre-release builds with finished features and fixes. <strong>Next</strong> shows
+                experimental builds.
+              </p>
+            )}
           </div>
 
           {/* Folders */}
