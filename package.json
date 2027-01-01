@@ -77,12 +77,9 @@
     "@electron/packager": {
       "@electron-internal/extract-zip": "1.0.11"
     },
-    "tar": "8.1.5",
+    "tar": "8.2.3",
     "tmp": "0.2.7",
-    "glob@^10": "14.0.8",
-    "glob@^13": "14.0.8",
-    "minimatch@^9": "11.0.11",
-    "minimatch@^10": "11.0.11",
+    "glob": "15.0.20",
     "@electron/asar": "4.3.4"
   }
 }

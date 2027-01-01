@@ -14,6 +14,11 @@ vulnerabilities from GitHub's dependency graph, including fork PRs. It does not
 replace the audits above. If an update introduces an advisory, review and fix
 the dependency change rather than adding a broad advisory exclusion.
 
+`overrides` in `package.json` pins patched build tools that their parents do not
+ask for yet. `@electron/asar` 4.3.4 asks for glob 14, but the fixes are only in
+glob 15, so glob is pinned there. Exact pins do not move on their own: check them
+when `npm audit` reports a finding, and drop each once its parent catches up.
+
 ## Native build headers
 
 The build dependencies use tar 8. The pinned node-gyp downloader requires the
