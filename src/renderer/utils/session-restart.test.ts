@@ -13,6 +13,10 @@ describe('session recovery identity', () => {
       .toMatchObject({ parked: true, resumeToolSessionId: 'native' });
   });
 
+  it('keeps the sidebar group', () => {
+    expect(buildSessionRestartOptions({ ...dead, groupId: 'g1' }).groupId).toBe('g1');
+  });
+
   it('prefers the current native id over a stale legacy alias and usage identity', () => {
     expect(buildSessionRestartOptions({ ...dead, toolSessionId: 'current', claudeSessionId: 'old',
       usageSessionId: 'remote:scoped-usage-id' }).resumeToolSessionId).toBe('current');

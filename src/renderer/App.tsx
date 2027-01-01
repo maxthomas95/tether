@@ -63,7 +63,10 @@ import { buildSessionRestartOptions } from './utils/session-restart';
 import { needsAttention, selectNextWaiting } from './utils/attention-queue';
 import { isSessionActive, isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt } from './utils/sidebar-order';
+import { groupSessions, namedGroupsFor, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt, withKnownGroups } from './utils/sidebar-order';
+import { namedGroupId, sidebarGroupKey } from '../shared/session-groups';
+import { useSessionGroups } from './hooks/useSessionGroups';
+import { MoveToGroupDialog } from './components/sidebar/MoveToGroupDialog';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
 } from './utils/sidebar-width';
@@ -169,6 +172,8 @@ export function App() {
   const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
   const [repoGroupPrefs, setRepoGroupPrefs] = useState<RepoGroupPref[]>([]);
   const [sessionOrderPrefs, setSessionOrderPrefs] = useState<SessionOrderPref[]>([]);
+  // Placement only. Persistence reads workspaceSessions, so a group that is missing here is not forgotten.
+  const sidebarSessions = useMemo(() => withKnownGroups(workspaceSessions, repoGroupPrefs), [workspaceSessions, repoGroupPrefs]);
   const [hideTerminalCursor, setHideTerminalCursor] = useState(true);
   const [terminalCursorStyle, setTerminalCursorStyle] = useState<TerminalCursorStyle>('block');
   const [terminalCursorBlink, setTerminalCursorBlink] = useState(true);
@@ -188,6 +193,8 @@ export function App() {
   // open NewSession with an env preselected, or open NewEnvironment with a
   // type preselected. Cleared whenever the relevant dialog closes.
   const [welcomeInitialEnvId, setWelcomeInitialEnvId] = useState<string | undefined>(undefined);
+  /** Set while the New Session dialog was opened from a named group. */
+  const [newSessionGroup, setNewSessionGroup] = useState<{ environmentId: string; groupId: string; name: string } | null>(null);
   const [welcomeInitialEnvType, setWelcomeInitialEnvType] = useState<EnvironmentType | undefined>(undefined);
   const [envMenuOpenId, setEnvMenuOpenId] = useState<string | null>(null);
   const envMenuRef = useRef<HTMLDivElement>(null);
@@ -345,7 +352,7 @@ export function App() {
   // switch-by-position shortcut does not rebuild the shortcut map on every
   // session state change.
   const sidebarPositionInputs = {
-    environments, sessions: workspaceSessions, repoGroupPrefs, sessionOrderPrefs,
+    environments, sessions: sidebarSessions, repoGroupPrefs, sessionOrderPrefs,
     collapsedEnvironmentIds: collapsedGroups, collapsedRepoGroupKeys,
   };
   const sidebarOrderInputsRef = useRef(sidebarPositionInputs);
@@ -1117,11 +1124,28 @@ export function App() {
     void handleCreateSession(relaunchRequest(source, { label }));
   }, [sessions, handleCreateSession]);
 
-  const groupActionTargets = useCallback((environmentId: string, workingDir: string): SessionInfo[] => {
+  const sessionGroups = useSessionGroups(sessions, repoGroupPrefs, setRepoGroupPrefs, notifyError);
+
+  const handleNewSessionInGroup = useCallback((environmentId: string, groupKey: string) => {
+    const group = namedGroupsFor(environmentId, repoGroupPrefs).find(g => g.id === namedGroupId(groupKey));
+    if (!group) return;
+    setNewSessionGroup({ environmentId, groupId: group.id, name: group.name });
+    setWelcomeInitialEnvId(environmentId);
+    setWelcomeInitialDirectory(sidebarSessions.find(s => s.groupId === group.id)?.workingDir);
+    setSessionDialogOpen(true);
+  }, [repoGroupPrefs, sidebarSessions]);
+
+  const handleCreateFromDialog = useCallback((request: CreateSessionOptions) => handleCreateSession(
+    newSessionGroup && newSessionGroup.environmentId === request.environmentId
+      ? { ...request, groupId: newSessionGroup.groupId }
+      : request,
+  ), [handleCreateSession, newSessionGroup]);
+
+  const groupActionTargets = useCallback((environmentId: string, groupKey: string): SessionInfo[] => {
     const env = environments.find(e => e.id === environmentId);
     if (!env) return [];
-    return sessionsForEnvironment(env, workspaceSessions).filter(s => !s.parked && s.workingDir === workingDir);
-  }, [workspaceSessions, environments]);
+    return sessionsForEnvironment(env, sidebarSessions).filter(s => !s.parked && sidebarGroupKey(s) === groupKey);
+  }, [sidebarSessions, environments]);
 
   const removeSessionsLocal = useCallback(async (targets: SessionInfo[]) => {
     for (const s of targets) {
@@ -1418,36 +1442,35 @@ export function App() {
 
   const handleReorderSession = useCallback(async (
     envId: string,
-    workingDir: string,
+    groupKey: string,
     sourceSessionId: string,
     targetSessionId: string,
     position: 'above' | 'below',
   ) => {
     if (sourceSessionId === targetSessionId) return;
+    // A row dropped from another group joins this one first.
+    const source = sidebarSessions.find(s => s.id === sourceSessionId);
+    if (!source) return;
+    if (sidebarGroupKey(source) !== groupKey && !await sessionGroups.moveSession(sourceSessionId, namedGroupId(groupKey) ?? null)) return;
     // Build the current group ordering from live sessions, then move source.
-    const groupSessions = workspaceSessions.filter(s => {
-      if (s.workingDir !== workingDir) return false;
-      const env = environments.find(e => e.id === envId);
-      if (!env) return false;
-      if (env.type === 'local') return !s.environmentId || s.environmentId === env.id;
-      return s.environmentId === env.id;
-    });
-    const sortedIds = sortSessionsInGroup(envId, workingDir, groupSessions).map(s => s.id);
+    const env = environments.find(e => e.id === envId);
+    const members = env ? sessionsForEnvironment(env, sidebarSessions).filter(s => sidebarGroupKey(s) === groupKey) : [];
+    const sortedIds = sortSessionsInGroup(envId, groupKey, members).map(s => s.id);
     const without = sortedIds.filter(id => id !== sourceSessionId);
     const targetIdx = without.indexOf(targetSessionId);
     if (targetIdx === -1) return;
     const insertIdx = position === 'above' ? targetIdx : targetIdx + 1;
     without.splice(insertIdx, 0, sourceSessionId);
     setSessionOrderPrefs(prev => [
-      ...prev.filter(p => !(p.environmentId === envId && p.workingDir === workingDir)),
-      { environmentId: envId, workingDir, orderedIds: without },
+      ...prev.filter(p => !(p.environmentId === envId && p.workingDir === groupKey)),
+      { environmentId: envId, workingDir: groupKey, orderedIds: without },
     ]);
     try {
-      await window.electronAPI.sessionOrder.setPref(envId, workingDir, without);
+      await window.electronAPI.sessionOrder.setPref(envId, groupKey, without);
     } catch (err) {
       notifyError('Failed to reorder sessions', err);
     }
-  }, [workspaceSessions, environments, sortSessionsInGroup, notifyError]);
+  }, [sidebarSessions, environments, sortSessionsInGroup, sessionGroups.moveSession, notifyError]);
 
   const handleDropRepoGroup = useCallback(async (
     environmentId: string,
@@ -1456,24 +1479,17 @@ export function App() {
     position: 'above' | 'below',
   ) => {
     // Get current sorted order for this environment
-    const envSessions = workspaceSessions.filter(s => {
-      const env = environments.find(e => e.id === environmentId);
-      if (!env) return false;
-      if (env.type === 'local') return !s.environmentId || s.environmentId === env.id;
-      return s.environmentId === env.id;
-    });
-    const dirs = [...new Set(envSessions.map(s => s.workingDir))];
-    const sorted = sortRepoGroups(
-      dirs.map(d => [d, []] as [string, SessionInfo[]]),
-      environmentId,
-    ).map(([d]) => d);
+    const env = environments.find(e => e.id === environmentId);
+    if (!env) return;
+    const envPrefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
+    const sorted = sortRepoGroups(groupSessions(sessionsForEnvironment(env, sidebarSessions), envPrefs), environmentId)
+      .map(([key]) => key);
     // Remove source, insert at target position
     const without = sorted.filter(d => d !== sourceDir);
     const targetIdx = without.indexOf(targetDir);
     const insertIdx = position === 'above' ? targetIdx : targetIdx + 1;
     without.splice(insertIdx, 0, sourceDir);
     // Build updated prefs preserving pinned status
-    const envPrefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
     const updated = reorderRepoPrefs(environmentId, without, envPrefs);
     setRepoGroupPrefs(prev => [
       ...prev.filter(p => p.environmentId !== environmentId),
@@ -1484,7 +1500,7 @@ export function App() {
     } catch (err) {
       notifyError('Failed to reorder repo groups', err);
     }
-  }, [workspaceSessions, environments, repoGroupPrefs, sortRepoGroups, notifyError]);
+  }, [sidebarSessions, environments, repoGroupPrefs, sortRepoGroups, notifyError]);
 
   // Drag handler for pane header drags
   const handlePaneDragStateChange = useCallback((dragging: boolean, sourcePaneId?: string) => {
@@ -1574,7 +1590,9 @@ export function App() {
     setSessionDialogOpen(true);
   }, []);
 
-  const modalOpen = sessionDialogOpen || envDialogOpen || settingsOpen || shortcutsOpen || searchOpen || aboutOpen || workspaceRecipes.isOpen
+  const { moveTarget } = sessionGroups;
+  const movingSession = moveTarget ? sidebarSessions.find(s => s.id === moveTarget.sessionId) : undefined;
+  const modalOpen = sessionDialogOpen || movingSession !== undefined || envDialogOpen || settingsOpen || shortcutsOpen || searchOpen || aboutOpen || workspaceRecipes.isOpen
     || usageHistoryOpen || setupWizardOpen || hostVerifyRequest !== null || resumePickerFor !== null
     || vaultPrompt !== null || confirmDialogProps.isOpen;
 
@@ -1982,7 +2000,8 @@ export function App() {
             <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
           </div>
           {environments.map((env, envIndex) => {
-            const envSessions = sessionsForEnvironment(env, workspaceSessions);
+            const envSessions = sessionsForEnvironment(env, sidebarSessions);
+            const groupEntries = groupSessions(envSessions, repoGroupPrefs.filter(p => p.environmentId === env.id));
             const isCollapsed = collapsedGroups.has(env.id);
             const runningCount = envSessions.filter(isSessionActive).length;
 
@@ -2006,15 +2025,9 @@ export function App() {
                   onMove={direction => handleMoveEnvironment(env.id, direction)}
                   onDropEnvironment={handleDropEnvironment}
                 />
-                {!isCollapsed && envSessions.length > 0 && (
+                {!isCollapsed && groupEntries.length > 0 && (
                   (() => {
-                    const byDir = new Map<string, SessionInfo[]>();
-                    for (const s of envSessions) {
-                      const dir = s.workingDir;
-                      if (!byDir.has(dir)) byDir.set(dir, []);
-                      byDir.get(dir)!.push(s);
-                    }
-                    const sortedEntries = sortRepoGroups(Array.from(byDir.entries()), env.id);
+                    const sortedEntries = sortRepoGroups(groupEntries, env.id);
                     return sortedEntries.map(([dir, dirSessions], idx) => (
                       <RepoGroup
                         key={repoGroupKey(env.id, dir)}
@@ -2044,6 +2057,10 @@ export function App() {
                         showResumeBadge={showResumeBadge}
                         onToggleNotificationsMuted={handleToggleNotificationsMuted}
                         onToggleParked={handleToggleParked}
+                        onMoveToGroup={(environmentId, sessionId) => sessionGroups.openMove({ environmentId, sessionId })}
+                        onDropSession={(sessionId, groupKey) => { void sessionGroups.moveSession(sessionId, namedGroupId(groupKey) ?? null); }}
+                        onNewSessionInGroup={handleNewSessionInGroup}
+                        onRemoveGroup={sessionGroups.removeGroup}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
                         onReorderSession={handleReorderSession}
@@ -2063,7 +2080,7 @@ export function App() {
                     ));
                   })()
                 )}
-                {!isCollapsed && envSessions.length === 0 && (
+                {!isCollapsed && groupEntries.length === 0 && (
                   <div className="session-item" style={{ opacity: 0.5 }}>
                     <span className="status-dot status-dot--idle" />
                     <div className="session-info">
@@ -2189,10 +2206,18 @@ export function App() {
         profiles={profiles}
         initialEnvId={welcomeInitialEnvId}
         initialDirectory={welcomeInitialDirectory}
-        onClose={() => { setSessionDialogOpen(false); setWelcomeInitialEnvId(undefined); setWelcomeInitialDirectory(undefined); }}
-        onCreate={handleCreateSession}
+        onClose={() => { setSessionDialogOpen(false); setWelcomeInitialEnvId(undefined); setWelcomeInitialDirectory(undefined); setNewSessionGroup(null); }}
+        groupName={newSessionGroup?.name}
+        onCreate={handleCreateFromDialog}
         onCreateAlwaysOn={alwaysOn.create}
       />
+      {moveTarget && movingSession && <MoveToGroupDialog
+        session={movingSession}
+        groups={namedGroupsFor(moveTarget.environmentId, repoGroupPrefs)}
+        onMove={groupId => sessionGroups.moveSession(movingSession.id, groupId)}
+        onCreate={name => sessionGroups.moveToNewGroup(moveTarget.environmentId, movingSession.id, name)}
+        onClose={sessionGroups.closeMove}
+      />}
       <NewEnvironmentDialog
         isOpen={envDialogOpen}
         onClose={() => { setEnvDialogOpen(false); setEditingEnv(null); setWelcomeInitialEnvType(undefined); }}

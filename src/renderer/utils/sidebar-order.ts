@@ -1,4 +1,5 @@
 import type { EnvironmentInfo, RepoGroupPref, SessionInfo, SessionOrderPref } from '../../shared/types';
+import { namedGroupId, namedGroupKey, sidebarGroupKey } from '../../shared/session-groups';
 
 /**
  * The sidebar's ordering rules as pure functions, so the rendered list and
@@ -39,7 +40,7 @@ export function orderEnvironments<T extends Pick<EnvironmentInfo, 'id'>>(environ
   return environments.toSorted((a, b) => rankOf(a) - rankOf(b));
 }
 
-/** Repo groups inside one environment: pinned first, then the saved order, then by path. */
+/** Groups inside one environment: pinned first, then the saved order, then by path (or name, for named groups). */
 export function sortRepoGroupEntries(
   entries: [string, SessionInfo[]][],
   envPrefs: RepoGroupPref[],
@@ -54,8 +55,13 @@ export function sortRepoGroupEntries(
     const orderA = prefA?.sortOrder ?? Infinity;
     const orderB = prefB?.sortOrder ?? Infinity;
     if (orderA !== orderB) return orderA - orderB;
-    return a[0].localeCompare(b[0]);
+    return sortName(a[0], prefA).localeCompare(sortName(b[0], prefB));
   });
+}
+
+/** A named group's key is an opaque id, so it sorts by its name instead. */
+function sortName(key: string, pref: RepoGroupPref | undefined): string {
+  return namedGroupId(key) === undefined ? key : pref?.displayName ?? key;
 }
 
 /** Reordering visible groups must preserve aliases, including currently closed projects. */
@@ -88,20 +94,48 @@ export function sortSessionsByPref(
   });
 }
 
-/** Group an environment's sessions by working directory, in first-seen order. */
-export function groupByWorkingDir(sessions: SessionInfo[]): [string, SessionInfo[]][] {
-  const byDir = new Map<string, SessionInfo[]>();
+/**
+ * Group an environment's sessions by named group or working directory, in
+ * first-seen order. Named groups are listed even when they are empty.
+ */
+export function groupSessions(sessions: SessionInfo[], envPrefs: RepoGroupPref[] = []): [string, SessionInfo[]][] {
+  const byKey = new Map<string, SessionInfo[]>();
   for (const session of sessions) {
-    const group = byDir.get(session.workingDir);
+    const key = sidebarGroupKey(session);
+    const group = byKey.get(key);
     if (group) group.push(session);
-    else byDir.set(session.workingDir, [session]);
+    else byKey.set(key, [session]);
   }
-  return Array.from(byDir.entries());
+  for (const { workingDir: key } of envPrefs) {
+    if (namedGroupId(key) !== undefined && !byKey.has(key)) byKey.set(key, []);
+  }
+  return Array.from(byKey.entries());
 }
 
-/** Stable identity for a repo group within its environment. */
-export function repoGroupKey(environmentId: string, workingDir: string): string {
-  return JSON.stringify([environmentId, workingDir]);
+export interface NamedGroup { id: string; name: string }
+
+/** The named groups of one environment, by name. */
+export function namedGroupsFor(environmentId: string, prefs: RepoGroupPref[]): NamedGroup[] {
+  return prefs.flatMap(pref => {
+    const id = pref.environmentId === environmentId ? namedGroupId(pref.workingDir) : undefined;
+    return id === undefined ? [] : [{ id, name: pref.displayName ?? 'Group' }];
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Sessions as the sidebar should place them: one whose named group no longer
+ * exists (or whose prefs could not be read) is listed under its folder.
+ */
+export function withKnownGroups(sessions: SessionInfo[], prefs: RepoGroupPref[]): SessionInfo[] {
+  const known = new Set(prefs.map(pref => pref.workingDir));
+  return sessions.map(session => session.groupId && !known.has(namedGroupKey(session.groupId))
+    ? { ...session, groupId: undefined }
+    : session);
+}
+
+/** Stable identity for a sidebar group within its environment. */
+export function repoGroupKey(environmentId: string, groupKey: string): string {
+  return JSON.stringify([environmentId, groupKey]);
 }
 
 /**
@@ -118,12 +152,12 @@ export function sidebarSessionOrder(
   const seen = new Set<string>();
   for (const env of environments) {
     const groups = sortRepoGroupEntries(
-      groupByWorkingDir(sessionsForEnvironment(env, sessions)),
+      groupSessions(sessionsForEnvironment(env, sessions)),
       repoGroupPrefs.filter(pref => pref.environmentId === env.id),
     );
-    for (const [workingDir, groupSessions] of groups) {
-      const pref = sessionOrderPrefs.find(p => p.environmentId === env.id && p.workingDir === workingDir);
-      for (const session of sortSessionsByPref(pref, groupSessions)) {
+    for (const [groupKey, members] of groups) {
+      const pref = sessionOrderPrefs.find(p => p.environmentId === env.id && p.workingDir === groupKey);
+      for (const session of sortSessionsByPref(pref, members)) {
         if (seen.has(session.id)) continue;
         seen.add(session.id);
         ordered.push(session);
@@ -147,7 +181,7 @@ export function visibleSidebarSessions(
   return orderedSessions.filter(session => {
     const environmentId = session.environmentId ?? localEnvironment?.id;
     if (!environmentId || collapsedEnvironmentIds.has(environmentId)) return false;
-    return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, session.workingDir));
+    return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, sidebarGroupKey(session)));
   });
 }
 

@@ -38,7 +38,7 @@ export function buildLaunchRequest(form: LaunchFormValues, extra: Partial<Create
  * under an API-key or model profile is not relaunched under the defaults.
  */
 export function relaunchRequest(
-  source: Pick<SessionInfo, 'workingDir' | 'environmentId' | 'cliTool' | 'customCliBinary' | 'launchSnapshotId'>,
+  source: Pick<SessionInfo, 'workingDir' | 'environmentId' | 'cliTool' | 'customCliBinary' | 'launchSnapshotId' | 'groupId'>,
   extra: Partial<CreateSessionOptions> = {},
 ): CreateSessionOptions {
   return {
@@ -47,6 +47,7 @@ export function relaunchRequest(
     cliTool: source.cliTool,
     customCliBinary: source.customCliBinary,
     launchSnapshotId: source.launchSnapshotId,
+    groupId: source.groupId,
     ...extra,
   };
 }

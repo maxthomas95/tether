@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
-import { groupByWorkingDir, moveEnvironmentId, orderEnvironments, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
+import { namedGroupKey } from '../../shared/session-groups';
+import { groupSessions, moveEnvironmentId, namedGroupsFor, withKnownGroups, orderEnvironments, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
   return { id, label: id, workingDir, environmentId: environmentId ?? null, state: 'running', createdAt } as SessionInfo;
@@ -34,7 +35,7 @@ describe('sidebar ordering', () => {
   });
 
   it('groups by working directory in first-seen order', () => {
-    const grouped = groupByWorkingDir([session('a', '/one'), session('b', '/two'), session('c', '/one')]);
+    const grouped = groupSessions([session('a', '/one'), session('b', '/two'), session('c', '/one')]);
     expect(grouped.map(([dir, list]) => [dir, list.map(s => s.id)])).toEqual([['/one', ['a', 'c']], ['/two', ['b']]]);
   });
 
@@ -103,6 +104,41 @@ describe('sidebar ordering', () => {
 it('keeps alias and pin metadata for open and absent groups when reordering', () => {
   const prefs = ['a', 'b', 'closed'].map(workingDir => ({ workingDir, environmentId: 'local', displayName: workingDir + ' name', pinned: true }));
   expect(reorderRepoPrefs('local', ['b', 'a'], prefs)).toEqual([{ ...prefs[1], sortOrder: 0 }, { ...prefs[0], sortOrder: 1 }, prefs[2]]);
+});
+
+describe('named groups', () => {
+  const pref = (id: string, displayName: string, environmentId = 'env-ssh') =>
+    ({ environmentId, workingDir: namedGroupKey(id), pinned: false, displayName });
+  const prefs = [pref('g2', 'Zulu'), pref('g1', 'Alpha'), pref('g3', 'Elsewhere', 'env-local')];
+  const grouped = (id: string, groupId?: string) => ({ ...session(id, '~', 'env-ssh'), groupId });
+
+  it('splits sessions that share a folder and lists empty groups', () => {
+    const entries = groupSessions([grouped('a', 'g1'), grouped('b'), grouped('c', 'g1')], prefs.slice(0, 2));
+    expect(entries.map(([key, list]) => [key, list.map(s => s.id)])).toEqual([
+      [namedGroupKey('g1'), ['a', 'c']], ['~', ['b']], [namedGroupKey('g2'), []],
+    ]);
+  });
+
+  it('sorts named groups by name rather than id', () => {
+    const named = [pref('1', 'Zulu'), pref('2', 'Alpha')];
+    expect(sortRepoGroupEntries(groupSessions([], named), named).map(([key]) => key)).toEqual([namedGroupKey('2'), namedGroupKey('1')]);
+    expect(namedGroupsFor('env-ssh', prefs)).toEqual([{ id: 'g1', name: 'Alpha' }, { id: 'g2', name: 'Zulu' }]);
+  });
+
+  it('lists a session under its folder when its group is gone, without changing the input', () => {
+    const sessions = [grouped('a', 'g1'), grouped('b', 'gone')];
+    expect(withKnownGroups(sessions, prefs).map(s => s.groupId)).toEqual(['g1', undefined]);
+    expect(sessions[1].groupId).toBe('gone');
+  });
+
+  it('follows the named group when collapsed and for Ctrl+1..9', () => {
+    const inputs = {
+      environments: [ssh], sessions: [grouped('a', 'g1'), grouped('b')], repoGroupPrefs: prefs, sessionOrderPrefs: [],
+      collapsedEnvironmentIds: new Set<string>(), collapsedRepoGroupKeys: new Set([repoGroupKey('env-ssh', namedGroupKey('g1'))]),
+    };
+    expect(visibleSessionAt(inputs, 0)?.id).toBe('b');
+    expect(visibleSessionAt(inputs, 1)).toBeUndefined();
+  });
 });
 
 describe('environment order', () => {

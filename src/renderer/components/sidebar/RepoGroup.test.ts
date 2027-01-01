@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo, RepoBranchStatus } from '../../../shared/types';
 import type { ChildAgentInfo, ChildAgentList } from '../../../shared/child-agents';
 import { change, click, createView } from '../visibility.test-helper';
+import { SESSION_REORDER_TYPE, setDraggedSession } from '../../lib/session-drag';
 
 const sessionItemProps: Array<Record<string, unknown>> = [];
 const childRowProps: Array<Record<string, unknown>> = [];
@@ -61,6 +62,7 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     pinned: false,
     onTogglePin: vi.fn(),
     onDropRepoGroup: vi.fn(),
+    onDropSession: vi.fn(),
     onSelectSession: vi.fn(),
     onStop: vi.fn(),
     onRename: vi.fn(),
@@ -346,6 +348,67 @@ describe('drag and drop', () => {
     const props = await render();
     await fire(header(), dragEvent('drop', fakeDataTransfer([groupType], payload), 5));
     expect(props.onDropRepoGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe('named groups', () => {
+  const groupKey = 'tether-group:g1';
+  const named = (overrides: Partial<Props> = {}) => render({
+    repoPath: groupKey, displayName: 'ironkin', onRenameGroup: vi.fn(), onRemoveGroup: vi.fn(), onNewSessionInGroup: vi.fn(),
+    sessions: [session('a', { groupId: 'g1', worktreeOf: '/repo/src' })], ...overrides,
+  });
+
+  it('shows its name only, with no branch or worktree marker', async () => {
+    branchStatus = { branch: 'main', dirtyCount: 0 } as RepoBranchStatus;
+    await named();
+    expect(header().querySelector('.repo-group-name')?.textContent).toBe('ironkin');
+    expect(header().title).toBe('');
+    expect(header().querySelector('.repo-group-worktree')).toBeNull();
+    expect(branchStatusCalls.at(-1)).toEqual([groupKey, false]);
+  });
+
+  it('offers a new session and ungrouping, and no folder name to reset to', async () => {
+    const props = await named();
+    await openMenu();
+    expect(menuItem('Reset group name')).toBeUndefined();
+    await click(menuItem('New session in group'));
+    expect(props.onNewSessionInGroup).toHaveBeenCalledWith('env-1', groupKey);
+    await openMenu();
+    await click(menuItem('Ungroup sessions'));
+    expect(props.onRemoveGroup).toHaveBeenCalledWith('env-1', groupKey);
+  });
+
+  it('renders empty and can then be deleted', async () => {
+    await named({ sessions: [] });
+    await openMenu();
+    expect(menuItem('Delete group')).toBeTruthy();
+  });
+
+  it('keeps its name when a rename is left blank', async () => {
+    const props = await named();
+    await key(header(), 'F2');
+    const input = view.container.querySelector<HTMLInputElement>('.repo-group-rename')!;
+    await change(input, '  ');
+    await key(input, 'Enter');
+    expect(props.onRenameGroup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a named group', groupKey, {}, true],
+    ['its own folder group', '/repo/tether', { groupId: 'g2' }, true],
+    ['another folder', '/repo/other', {}, false],
+    ['the group it is already in', groupKey, { groupId: 'g1' }, false],
+    ['another environment', groupKey, { environmentId: 'env-2' }, false],
+  ])('dropping a session on %s', async (_name, repoPath, dragged, accepted) => {
+    const onDropSession = vi.fn();
+    await render({ repoPath, onDropSession });
+    setDraggedSession(session('moved', dragged));
+    const dt = fakeDataTransfer([SESSION_REORDER_TYPE]);
+    await fire(header(), dragEvent('dragover', dt, 5));
+    expect(header().className.includes('repo-group-header--drop-into')).toBe(accepted);
+    await fire(header(), dragEvent('drop', dt, 5));
+    setDraggedSession(null);
+    expect(onDropSession.mock.calls).toEqual(accepted ? [['moved', repoPath]] : []);
   });
 });
 

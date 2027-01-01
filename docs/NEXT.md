@@ -4,6 +4,7 @@
 ## What is being tried
 
 - **Always-on sessions:** keep a session running whenever Tether is open. It starts in the background, restarts after a crash and has its own sidebar section. Claude Code sessions can also take messages from your other Claude Code sessions. Check **Always on** in New session to try it.
+- **Session groups:** put sessions in groups you name, whatever folder they run in, for example several SSH sessions that all start in `~`. Right-click a session and choose **Move to group…** to try it.
 
 It also has the fixes that were on `main` when it was built.
 
@@ -13,6 +14,6 @@ It also has the fixes that were on `main` when it was built.
 2. Run the `Setup.exe` below. It replaces your copy of Tether and keeps your settings. Tether saves a copy of them as `data.before-next-<version>.json` the first time each Next build runs.
 3. Choose **Settings → General → Update channel → Next** to hear about newer Next builds.
 
-**To go back,** change the update channel, uninstall Tether in Windows Settings, then install the version you want. Uninstalling keeps your settings, but older versions drop anything only Next understands, such as always-on sessions.
+**To go back,** change the update channel, uninstall Tether in Windows Settings, then install the version you want. Uninstalling keeps your settings, but older versions drop anything only Next understands, such as always-on sessions and which group a session is in.
 
 Builds are unsigned, so Windows may show a warning. Compare your download with `SHA256SUMS`.

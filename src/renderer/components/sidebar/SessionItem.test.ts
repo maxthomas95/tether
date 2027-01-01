@@ -2,6 +2,7 @@
 import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '../../../shared/types';
+import { setDraggedSession } from '../../lib/session-drag';
 import { SessionItem } from './SessionItem';
 import { change, click, createView } from '../visibility.test-helper';
 
@@ -444,6 +445,20 @@ describe('drag to reorder', () => {
     expect(target.className).not.toContain('session-item--drop');
     expect(onReorderDrop).not.toHaveBeenCalled();
     await drag(source, 'dragend', data);
+  });
+
+  it('lets a row join a named group, but never an always-on one', async () => {
+    const { source, target, onReorderDrop } = await renderPair({ workingDir: '/repo/other', groupId: 'g1' });
+    const data = transfer();
+    await drag(source, 'dragstart', data);
+    await drag(target, 'drop', data, 10);
+    expect(onReorderDrop).toHaveBeenCalledExactlyOnceWith('a', 'b', 'above');
+    await drag(source, 'dragend', data);
+
+    await drag(target, 'dragstart', transfer());
+    setDraggedSession({ ...session({ id: 'z' }), alwaysOnId: 'on' });
+    expect((await drag(target, 'dragover', data, 10)).defaultPrevented).toBe(false);
+    setDraggedSession(null);
   });
 
   it('ignores a pane drag that carries no reorder intent, and a drop without a source id', async () => {

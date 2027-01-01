@@ -1,5 +1,6 @@
 import { createTrustedIpc } from './trusted-ipc';
 import { IPC } from '../../shared/constants';
+import { normalizeGroupId } from '../../shared/session-groups';
 import type {
   CreateSessionOptions,
   SavedSession,
@@ -105,6 +106,12 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
     sessionManager.setParked(sessionId, parked);
   });
 
+  ipc.handle(IPC.SESSION_SET_GROUP, (_event, sessionId: string, groupId: string | null) => {
+    const normalized = normalizeGroupId(groupId);
+    if (typeof sessionId !== 'string' || (groupId !== null && !normalized)) throw new TypeError('Invalid session group request');
+    sessionManager.setGroup(sessionId, normalized);
+  });
+
   ipc.handle(IPC.SESSION_REMOVE, async (_event, sessionId: string) => {
     sessionManager.removeSession(sessionId);
   });
@@ -200,5 +207,6 @@ function projectSavedSession(input: SavedSession): SavedSession {
     restorePending: input.restorePending === true ? true : undefined,
     stopped: input.stopped === true ? true : undefined,
     parked: input.parked === true ? true : undefined,
+    groupId: normalizeGroupId(input.groupId),
   };
 }

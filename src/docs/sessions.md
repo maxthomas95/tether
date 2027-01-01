@@ -195,7 +195,7 @@ Duplicate keeps the selected launch profile and the session-specific environment
 
 ### Reordering
 
-Drag sessions within a group to reorder them. Order is persisted per repo group. Repo groups and environments can be reordered too; see [Session Grouping](#session-grouping).
+Drag sessions within a group to reorder them. Order is persisted per group. Dropping a session on another [named group](#named-groups) moves it there. Repo groups and environments can be reordered too; see [Session Grouping](#session-grouping).
 
 ### Parking a session
 
@@ -254,6 +254,18 @@ Press **Ctrl+Shift+F**, choose **Session → Find in Terminal**, or click the fi
 - **W** toggles whole-word matching
 - **Esc** closes the bar, clears search highlights, and returns focus to the terminal
 
+## Named Groups
+
+Use a named group when sessions belong together but their folders don't show it, such as several SSH sessions that all start in `~`. Named groups work in every environment and with every CLI.
+
+- **Create one:** right-click a session, choose **Move to group…**, type a name and choose **Create**.
+- **Add sessions:** use **Move to group…** again, or drag a session onto the group's header or one of its rows. A group belongs to one environment, so sessions can't be dragged in from another.
+- **Start a session in it:** right-click the group header and choose **New session in group…**. Changing the environment in the dialog starts the session outside the group.
+- **Take a session out:** choose **Move to group… → No group**, or drag it back onto the group for its folder.
+- **Remove the group:** right-click its header and choose **Ungroup sessions**. The sessions stay open and go back under their folders. An empty group stays in the sidebar until you choose **Delete group**.
+
+Grouping only changes the sidebar. It never changes a session's working directory or restarts it. Groups are remembered across restarts, and a duplicated or restarted session stays in its group. Sessions launched from a workspace recipe start under their folders. [Always-on sessions](#always-on-sessions) keep their own section.
+
 ## Bulk Actions on a Group
 
 Right-click a repo-group header for the actions below. When the group includes [parked sessions](#parking-a-session), the menu says **Stop unparked**, **Restart unparked** and **Clear unparked**. All three leave the parked sessions alone.
@@ -264,7 +276,7 @@ Right-click a repo-group header for the actions below. When the group includes [
 
 ## Session Grouping
 
-Sessions are grouped by environment in the sidebar. Within each environment they are further grouped by working directory. Groups are collapsible and reorderable.
+Sessions are grouped by environment in the sidebar. Within each environment they are further grouped by working directory, or by a [named group](#named-groups) you put them in. Groups are collapsible and reorderable.
 
 To reorder environments (Local, SSH hosts and Coder deployments), drag an environment's header above or below another, or choose **Move up** or **Move down** from its **⋯** menu. Drag a repo-group header to reorder groups inside its environment. The order is remembered and new environments are added at the bottom. The New Session dialog lists environments in the same order and preselects the top one when you start from **New session**. **Ctrl+1–9** follow the order shown in the sidebar.
 

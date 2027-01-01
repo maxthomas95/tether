@@ -246,9 +246,11 @@ interface NewSessionDialogProps {
   /** Optional environment to preselect when the dialog opens. Used by the welcome pane CTAs. */
   initialEnvId?: string;
   initialDirectory?: string;
+  /** Name of the sidebar group the session will join, as long as the preselected environment is kept. */
+  groupName?: string;
 }
 
-export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, initialEnvId, initialDirectory }: NewSessionDialogProps) {
+export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, initialEnvId, initialDirectory, groupName }: NewSessionDialogProps) {
   const formId = useId();
   const [envId, setEnvId] = useState<string>('');
   const initializedOpen = useRef(false);
@@ -1005,7 +1007,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     <div className="dialog-overlay" inert={resumeOpen} aria-hidden={resumeOpen || undefined}>
       <div ref={dialogRef} className={dialogClass} role="dialog" aria-modal="true" aria-label="New session" onKeyDown={handleKeyDown}>
         <div className="dialog-header">
-          <span>New session</span>
+          <span>{groupName && !alwaysOn && envId === initialEnvId ? `New session in ${groupName}` : 'New session'}</span>
           <HelpAnchor page="sessions" anchor="creating-sessions" label="Creating sessions" className="dialog-header-help" />
           <button className="dialog-close" aria-label="Close dialog" onClick={resetAndClose}>&times;</button>
         </div>

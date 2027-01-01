@@ -10,6 +10,7 @@ const sessionManagerMock = vi.hoisted(() => ({
   stopSession: vi.fn(),
   renameSession: vi.fn(),
   setParked: vi.fn(),
+  setGroup: vi.fn(),
   removeSession: vi.fn(),
   writeToSession: vi.fn(),
   resizeSession: vi.fn(),
@@ -213,6 +214,15 @@ describe('session-handlers', () => {
     expect(sessionManagerMock.setParked.mock.calls).toEqual([['s1', true], ['s1', false]]);
   });
 
+  it('SESSION_SET_GROUP accepts a group id or null and rejects anything else', async () => {
+    await harness.invoke(IPC.SESSION_SET_GROUP, 's1', 'group-1');
+    await harness.invoke(IPC.SESSION_SET_GROUP, 's1', null);
+    for (const invalid of [undefined, '', 'has space', 7]) {
+      await expect(harness.invoke(IPC.SESSION_SET_GROUP, 's1', invalid)).rejects.toThrow(TypeError);
+    }
+    expect(sessionManagerMock.setGroup.mock.calls).toEqual([['s1', 'group-1'], ['s1', undefined]]);
+  });
+
   it('marks exits from parked sessions even if creation has not yet reached the renderer', async () => {
     sessionManagerMock.createSession.mockResolvedValue(fakeSession());
     await harness.invoke(IPC.SESSION_CREATE, { workingDir: '/repo', parked: true });
@@ -237,6 +247,12 @@ describe('session-handlers', () => {
       expect(await harness.invoke(IPC.WORKSPACE_LOAD)).toEqual({ sessions: [parked, row], activeIndex: 1 });
       await harness.invoke(IPC.WORKSPACE_SAVE, [{ ...row, parked: false }, row], 1);
       expect(JSON.stringify(dbState.savedWorkspace)).not.toContain('parked');
+    });
+
+    it('round-trips the sidebar group and drops a malformed one', async () => {
+      const row = { workingDir: '~', label: 'graph' };
+      await harness.invoke(IPC.WORKSPACE_SAVE, [{ ...row, groupId: 'group-1' }, { ...row, groupId: { bad: true } }], 0);
+      expect(await harness.invoke(IPC.WORKSPACE_LOAD)).toEqual({ sessions: [{ ...row, groupId: 'group-1' }, row], activeIndex: 0 });
     });
 
     it('WORKSPACE_SAVE persists into db.savedWorkspace', async () => {

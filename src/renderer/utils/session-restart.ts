@@ -14,6 +14,7 @@ export function buildSessionRestartOptions(session: SessionInfo): CreateSessionO
     worktreeOf: session.worktreeOf,
     launchSnapshotId: session.launchSnapshotId,
     parked: session.parked,
+    groupId: session.groupId,
     resumeToolSessionId: toolSupportsResume(cliTool) ? nativeId : undefined,
   };
 }

@@ -8,10 +8,13 @@ import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import type { PaneLocation } from '../../lib/layout-tree';
 import { useBranchStatus } from '../../hooks/useBranchStatus';
 import { isSessionActive } from '../../utils/session-status';
+import { namedGroupId } from '../../../shared/session-groups';
+import { SESSION_REORDER_TYPE, draggedSessionFor, isInGroup } from '../../lib/session-drag';
 
 type GroupAction = (environmentId: string, workingDir: string) => void;
 
 interface RepoGroupProps {
+  /** Group key: the working directory, or a named group's key. */
   repoPath: string;
   displayName?: string;
   onRenameGroup?: (environmentId: string, workingDir: string, name: string) => void;
@@ -45,6 +48,14 @@ interface RepoGroupProps {
   /** When provided, surfaces the "Mute notifications" toggle on each session row. */
   onToggleNotificationsMuted?: (id: string, muted: boolean) => void;
   onToggleParked?: (id: string, parked: boolean) => void;
+  /** Opens the group picker for a session. */
+  onMoveToGroup?: (environmentId: string, sessionId: string) => void;
+  /** A session from another group was dropped on this group's header. */
+  onDropSession: (sessionId: string, groupKey: string) => void;
+  /** Named groups only. */
+  onNewSessionInGroup?: GroupAction;
+  /** Named groups only: forget the group and list its sessions under their folders. */
+  onRemoveGroup?: GroupAction;
   onDragStart?: (sessionId: string) => void;
   onDragEnd?: () => void;
   /**
@@ -81,6 +92,33 @@ interface RepoGroupProps {
   viewedChildAgent?: { sessionId: string; agentId: string } | null;
 }
 
+/** A group's default name, plus its folder and worktree source unless it is a named group. */
+function describeGroup(key: string, isLocal: boolean, sessions: SessionInfo[]): { defaultName: string; path?: string; sourceRepo?: string } {
+  if (namedGroupId(key) !== undefined) return { defaultName: 'Group' };
+  const sourceRepo = isLocal ? sessions.find(s => s.worktreeOf)?.worktreeOf : undefined;
+  const projectPath = sourceRepo || key;
+  return { defaultName: projectPath.split(/[\\/]/).findLast(Boolean) || projectPath, path: key, sourceRepo };
+}
+
+/** The dragged session, when dropping it on this group's header would move it into the group. */
+function sessionJoining(event: React.DragEvent, groupKey: string, environmentId: string, environmentType: EnvironmentType) {
+  if (!event.dataTransfer.types.includes(SESSION_REORDER_TYPE)) return null;
+  const source = draggedSessionFor(id => id === environmentId || (id === null && environmentType === 'local'), groupKey);
+  return source && !isInGroup(source, groupKey) ? source : null;
+}
+
+function NamedGroupMenuItems({ isEmpty, onNewSession, onRemove }: Readonly<{ isEmpty: boolean; onNewSession: () => void; onRemove: () => void }>) {
+  return (
+    <>
+      <button type="button" role="menuitem" className="context-menu-item" onClick={onNewSession}>New session in group…</button>
+      <button type="button" role="menuitem" className="context-menu-item" onClick={onRemove}
+        title="Sessions stay open and are listed under their folders">
+        {isEmpty ? 'Delete group' : 'Ungroup sessions'}
+      </button>
+    </>
+  );
+}
+
 export function RepoGroup({
   repoPath,
   displayName,
@@ -107,6 +145,10 @@ export function RepoGroup({
   showResumeBadge,
   onToggleNotificationsMuted,
   onToggleParked,
+  onMoveToGroup,
+  onDropSession,
+  onNewSessionInGroup,
+  onRemoveGroup,
   onDragStart,
   onDragEnd,
   onReorderSession,
@@ -124,7 +166,8 @@ export function RepoGroup({
   onOpenChildAgent,
   viewedChildAgent,
 }: Readonly<RepoGroupProps>) {
-  const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
+  const isNamedGroup = namedGroupId(repoPath) !== undefined;
+  const [dropPosition, setDropPosition] = useState<'above' | 'below' | 'into' | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -137,7 +180,7 @@ export function RepoGroup({
     }
     if (showMenu) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [editing, showMenu]);
-  const branchStatus = useBranchStatus(repoPath, environmentType === 'local');
+  const branchStatus = useBranchStatus(repoPath, environmentType === 'local' && !isNamedGroup);
   const dirtyHint = branchStatus && branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : '';
 
   // Close context menu on outside click
@@ -173,9 +216,7 @@ export function RepoGroup({
     );
   };
 
-  const sourceRepo = environmentType === 'local' ? sessions.find(s => s.worktreeOf)?.worktreeOf : undefined;
-  const projectPath = sourceRepo || repoPath;
-  const dirName = projectPath.split(/[\\/]/).findLast(Boolean) || projectPath;
+  const { defaultName: dirName, path, sourceRepo } = describeGroup(repoPath, environmentType === 'local', sessions);
   const beginRename = () => {
     setShowMenu(false);
     setEditing(true);
@@ -183,6 +224,8 @@ export function RepoGroup({
   const commitRename = () => {
     const next = nameInput.current?.value.trim();
     setEditing(false);
+    // A named group has no folder name to fall back to.
+    if (isNamedGroup && !next) return;
     if (next !== undefined && next !== (displayName ?? dirName)) onRenameGroup?.(environmentId, repoPath, next);
   };
 
@@ -201,7 +244,15 @@ export function RepoGroup({
     e.dataTransfer.effectAllowed = 'move';
   };
 
+  const joiningSession = (e: React.DragEvent) => sessionJoining(e, repoPath, environmentId, environmentType);
+
   const handleDragOver = (e: React.DragEvent) => {
+    if (joiningSession(e)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDropPosition('into');
+      return;
+    }
     if (!e.dataTransfer.types.includes('application/tether-repogroup')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -217,6 +268,11 @@ export function RepoGroup({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDropPosition(null);
+    const joining = joiningSession(e);
+    if (joining) {
+      onDropSession(joining.id, repoPath);
+      return;
+    }
     const raw = e.dataTransfer.getData('application/tether-repogroup');
     if (!raw) return;
     try {
@@ -247,7 +303,7 @@ export function RepoGroup({
         <div
           ref={headerRef}
           className={headerClasses}
-          title={repoPath}
+          title={path}
           aria-expanded={!collapsed}
           onClick={editing ? undefined : onToggleCollapsed}
           onKeyDown={e => {
@@ -267,7 +323,7 @@ export function RepoGroup({
         >
           <Icon name="chevron" size={12} style={{ transform: collapsed ? undefined : 'rotate(90deg)' }} />
           {editing ? <input
-            ref={nameInput} aria-label="Repo group name" className="session-rename-input repo-group-rename"
+            ref={nameInput} aria-label={isNamedGroup ? 'Group name' : 'Repo group name'} className="session-rename-input repo-group-rename"
             defaultValue={displayName ?? dirName} placeholder={dirName} maxLength={80}
             onBlur={commitRename}
             onKeyDown={event => {
@@ -321,7 +377,7 @@ export function RepoGroup({
             if (event.key === 'Escape') { setShowMenu(false); headerRef.current?.focus(); }
           }} role="menu" tabIndex={-1}>
             {onRenameGroup && <button type="button" role="menuitem" className="context-menu-item" onClick={beginRename}>Rename group</button>}
-            {displayName && onRenameGroup && <button type="button" role="menuitem" className="context-menu-item" onClick={() => {
+            {displayName && !isNamedGroup && onRenameGroup && <button type="button" role="menuitem" className="context-menu-item" onClick={() => {
               setShowMenu(false); onRenameGroup(environmentId, repoPath, '');
             }}>Reset group name</button>}
             <div
@@ -339,6 +395,11 @@ export function RepoGroup({
             >
               {pinned ? 'Unpin' : 'Pin to top'}
             </div>
+            {isNamedGroup && <NamedGroupMenuItems
+              isEmpty={sessions.length === 0}
+              onNewSession={() => { setShowMenu(false); onNewSessionInGroup?.(environmentId, repoPath); }}
+              onRemove={() => { setShowMenu(false); onRemoveGroup?.(environmentId, repoPath); }}
+            />}
             {(onStopAllInGroup || onRestartAllInGroup || onClearAllInGroup) && (
               <div className="context-menu-separator" role="separator" />
             )}
@@ -368,6 +429,7 @@ export function RepoGroup({
               showResumeBadge={showResumeBadge}
               onToggleNotificationsMuted={onToggleNotificationsMuted ? (muted) => onToggleNotificationsMuted(session.id, muted) : undefined}
               onToggleParked={onToggleParked ? parked => onToggleParked(session.id, parked) : undefined}
+              onMoveToGroup={onMoveToGroup ? () => onMoveToGroup(environmentId, session.id) : undefined}
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
               onReorderDrop={

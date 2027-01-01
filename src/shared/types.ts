@@ -186,6 +186,8 @@ export interface SavedSession {
   stopped?: boolean;
   /** Restore this row quietly, including during startup. */
   parked?: boolean;
+  /** Named sidebar group this session was placed in. */
+  groupId?: string;
 }
 
 export interface SavedWorkspace {
@@ -218,6 +220,8 @@ export interface SessionInfo {
   waitingReason?: WaitingReason;
   /** Set aside until explicitly unparked. The detected state stays current. */
   parked?: boolean;
+  /** Named sidebar group. Without one, the session is listed under its working directory. */
+  groupId?: string;
   pid?: number;
   createdAt: string;
   /** Tool-native session id used for resume on the next launch. */
@@ -301,6 +305,8 @@ export interface CreateSessionOptions {
   restoreStopped?: boolean;
   /** Apply parking before the first hook, output or exit can arrive. */
   parked?: boolean;
+  /** Named sidebar group to list the session under. Display only. */
+  groupId?: string;
   workingDir: string;
   label?: string;
   environmentId?: string;
@@ -571,10 +577,11 @@ export interface UsageExportResult {
 
 export interface RepoGroupPref {
   environmentId: string;
+  /** Sidebar group key: a working directory, or a named group's key (see session-groups.ts). */
   workingDir: string;
   pinned: boolean;
   sortOrder?: number;
-  /** Sidebar only. The checkout path remains the identity for every operation. */
+  /** Sidebar only. The group key remains the identity for every operation. */
   displayName?: string;
 }
 
@@ -586,6 +593,7 @@ export interface RepoGroupPref {
  */
 export interface SessionOrderPref {
   environmentId: string;
+  /** Sidebar group key, as in RepoGroupPref. */
   workingDir: string;
   orderedIds: string[];
 }
@@ -665,6 +673,8 @@ export interface TetherAPI {
     list(): Promise<SessionInfo[]>;
     stop(sessionId: string): Promise<void>;
     setParked(sessionId: string, parked: boolean): Promise<void>;
+    /** Place a session in a named sidebar group, or back under its folder with null. */
+    setGroup(sessionId: string, groupId: string | null): Promise<void>;
     rename(sessionId: string, label: string): Promise<void>;
     remove(sessionId: string): Promise<void>;
     sendInput(sessionId: string, data: string): void;

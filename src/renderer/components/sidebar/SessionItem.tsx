@@ -5,6 +5,8 @@ import { PaneLocationBadge } from './PaneLocationBadge';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import { abbreviatePath } from '../../utils/paths';
 import { ENDED_STATUS, isEndedState } from '../../utils/session-status';
+import { sidebarGroupKey } from '../../../shared/session-groups';
+import { SESSION_REORDER_TYPE, draggedSessionFor, setDraggedSession } from '../../lib/session-drag';
 import { Icon } from '../Icon';
 import type { PaneLocation } from '../../lib/layout-tree';
 
@@ -43,12 +45,13 @@ interface SessionItemProps {
   /** When provided, render the "Mute notifications" / "Unmute notifications" context-menu toggle. */
   onToggleNotificationsMuted?: (muted: boolean) => void;
   onToggleParked?: (parked: boolean) => void;
+  onMoveToGroup?: () => void;
   nested?: boolean;
   onDragStart?: (sessionId: string) => void;
   onDragEnd?: () => void;
   /**
-   * Called when another session in the same repo group is dropped onto this
-   * one. The parent group resolves source vs. target and persists the new order.
+   * Called when another session that fits this row's group is dropped onto it.
+   * The parent moves the source into the group if needed and persists the order.
    */
   onReorderDrop?: (sourceSessionId: string, targetSessionId: string, position: 'above' | 'below') => void;
   /** When this session occupies a pane in the active layout, where it is. */
@@ -68,18 +71,10 @@ interface SessionItemProps {
 /** Hover-intent delay before the preview popover is requested and shown. */
 const PREVIEW_HOVER_DELAY_MS = 350;
 
-/**
- * Module-local snapshot of the session being dragged for reorder. Set on
- * dragStart, cleared on dragEnd. dragOver consults this so we can show the
- * indicator only when source and target are in the same repo group —
- * dataTransfer.getData isn't readable until drop in Electron's HTML5 DnD.
- */
-let activeReorderSource: { id: string; environmentId: string | null; workingDir: string } | null = null;
-
 export function SessionItem({
   session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove,
   onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted,
-  onToggleParked, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden,
+  onToggleParked, onMoveToGroup, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden,
   onFocusPane, getPreviewLines, extraMenuItems, detail,
 }: Readonly<SessionItemProps>) {
   const [showMenu, setShowMenu] = useState(false);
@@ -183,16 +178,14 @@ export function SessionItem({
   };
 
   /**
-   * Re-checked inline in handlers (not at render) because activeReorderSource
-   * is module-local and mutates without triggering a re-render — render-time
-   * closure would be stale.
+   * Re-checked inline in handlers (not at render) because the dragged session
+   * changes without triggering a re-render — a render-time value would be stale.
    */
-  const isReorderEligible = (): boolean =>
-    !!onReorderDrop &&
-    !!activeReorderSource &&
-    activeReorderSource.id !== session.id &&
-    activeReorderSource.environmentId === (session.environmentId ?? null) &&
-    activeReorderSource.workingDir === session.workingDir;
+  const isReorderEligible = (): boolean => {
+    if (!onReorderDrop) return false;
+    const source = draggedSessionFor(id => id === (session.environmentId ?? null), sidebarGroupKey(session));
+    return !!source && source.id !== session.id;
+  };
 
   const itemClasses = [
     'session-item',
@@ -230,23 +223,19 @@ export function SessionItem({
         e.dataTransfer.setData('application/tether-session', session.id);
         // Second payload signals reorder intent — separate type so existing
         // pane-drop receivers (TerminalPane / DropZoneOverlay) ignore it.
-        e.dataTransfer.setData('application/tether-session-reorder', session.id);
+        e.dataTransfer.setData(SESSION_REORDER_TYPE, session.id);
         e.dataTransfer.effectAllowed = 'copyMove';
-        activeReorderSource = {
-          id: session.id,
-          environmentId: session.environmentId ?? null,
-          workingDir: session.workingDir,
-        };
+        setDraggedSession(session);
         onDragStart?.(session.id);
       }}
       onDragEnd={() => {
-        activeReorderSource = null;
+        setDraggedSession(null);
         setReorderDropPosition(null);
         onDragEnd?.();
       }}
       onDragOver={(e) => {
         if (!isReorderEligible()) return;
-        if (!e.dataTransfer.types.includes('application/tether-session-reorder')) return;
+        if (!e.dataTransfer.types.includes(SESSION_REORDER_TYPE)) return;
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'move';
@@ -260,7 +249,7 @@ export function SessionItem({
           setReorderDropPosition(null);
           return;
         }
-        const sourceId = e.dataTransfer.getData('application/tether-session-reorder');
+        const sourceId = e.dataTransfer.getData(SESSION_REORDER_TYPE);
         if (!sourceId || sourceId === session.id) {
           setReorderDropPosition(null);
           return;
@@ -410,6 +399,13 @@ export function SessionItem({
               onClick={() => { setShowMenu(false); onCliMaintenance(); }}
               onKeyDown={onKeyActivate(() => { setShowMenu(false); onCliMaintenance(); })}>
               Check / update CLI…
+            </div>
+          )}
+          {onMoveToGroup && (
+            <div className="context-menu-item" role="menuitem" tabIndex={0}
+              onClick={() => { setShowMenu(false); onMoveToGroup(); }}
+              onKeyDown={onKeyActivate(() => { setShowMenu(false); onMoveToGroup(); })}>
+              Move to group…
             </div>
           )}
           {onToggleParked && (

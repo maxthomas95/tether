@@ -908,6 +908,18 @@ describe('SessionManager', () => {
       expect(show).toHaveBeenCalledOnce();
     });
 
+    it('moves a session between sidebar groups without touching its process or folder', async () => {
+      const cb = callbacks();
+      const session = await manager.createSession({ workingDir: '/repo', groupId: 'g1' }, cb);
+      expect(session.toInfo().groupId).toBe('g1');
+      cb.onUpdate.mockClear();
+      manager.setGroup(session.id, 'g1');
+      expect(cb.onUpdate).not.toHaveBeenCalled();
+      manager.setGroup(session.id, undefined);
+      expect(cb.onUpdate).toHaveBeenCalledExactlyOnceWith(session.id, expect.objectContaining({ groupId: undefined, workingDir: '/repo' }));
+      expect(transportHarness.state.instances[0].stop).not.toHaveBeenCalled();
+    });
+
     it('preserves manual mute and supports restored stopped rows without launching a process', async () => {
       const cb = callbacks();
       const session = await manager.createSession({ workingDir: '/repo', restoreStopped: true, parked: true }, cb);

@@ -19,6 +19,7 @@ import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../opencode/session-watcher';
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
 import { getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../shared/cli-tools';
+import { normalizeGroupId } from '../../shared/session-groups';
 import type { CodexLifecycleEventType, CodexLifecycleMetadata, CodexSessionActivity } from '../../shared/codex-activity';
 import { reduceCodexSessionActivity } from '../codex/activity';
 import type { HookEvent } from '../cli-config/hook-frame-server';
@@ -180,6 +181,7 @@ export class Session {
   notificationsMuted = false;
   /** Independent of detector state and the user's separate notification mute. */
   parked = false;
+  groupId: string | undefined;
   /** Active codex session-id watcher, so we can cancel on removal. */
   codexDetectCancel: (() => void) | null = null;
   /** Ends the codex watcher after one last look, once the CLI has exited. */
@@ -247,6 +249,7 @@ export class Session {
       worktreeOf: this.worktreeOf || undefined,
       notificationsMuted: this.notificationsMuted || undefined,
       parked: this.parked || undefined,
+      groupId: this.groupId,
       launchProfileName: this.launchProfileName,
       launchSnapshotId: this.launchSnapshotId,
       codexLaunch: this.codexLaunch,
@@ -488,6 +491,14 @@ export class SessionManager {
     const session = this.sessions.get(id);
     if (!session || session.parked === parked) return;
     session.parked = parked;
+    this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
+  }
+
+  /** Sidebar metadata only; the working directory and the running process are untouched. */
+  setGroup(id: string, groupId: string | undefined): void {
+    const session = this.sessions.get(id);
+    if (!session || session.groupId === groupId) return;
+    session.groupId = groupId;
     this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
   }
 
@@ -767,6 +778,7 @@ export class SessionManager {
     this.callbacksMap.set(id, callbacks);
     session.alwaysOnId = opts.alwaysOnId;
     session.parked = opts.parked === true;
+    session.groupId = normalizeGroupId(opts.groupId);
     session.launchSnapshotId = prepared.snapshotId;
     if (opts.restoreStopped) {
       session.state = 'stopped';
