@@ -1,5 +1,5 @@
 # Builds of the `next` branch. A push tests and packages it. A tag such as
-# next-0.8.101 on that branch also publishes an experimental prerelease for the
+# next-1.0.101 on that branch also publishes an experimental prerelease for the
 # Next update channel. See RELEASE.md, "Next".
 name: Next build
 
@@ -38,15 +38,15 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^next-(\d+\.\d+)\.(\d+)$' -or [int]$Matches[2] -lt 101) {
-            throw 'Expected a tag such as next-0.8.101, with a patch number from 101 up'
+          if ($env:RELEASE_TAG -notmatch '^next-\d+\.\d+\.(\d+)$' -or [int]$Matches[1] -lt 101) {
+            throw 'Expected a tag such as next-1.0.101, with a patch number from 101 up'
           }
-          $line = $Matches[1]
           git merge-base --is-ancestor HEAD origin/next
           if ($LASTEXITCODE -ne 0) { throw 'A Next release must come from the next branch' }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if (-not $version.StartsWith("$line.")) { throw "package.json is at $version, so the tag must start with its major and minor" }
-          npm version $env:RELEASE_TAG.Substring(5) --no-git-tag-version
+          $next = $env:RELEASE_TAG.Substring(5)
+          if ([version]$next -le [version]$version) { throw "$next must be newer than $version, the version on main" }
+          npm version $next --no-git-tag-version
           if ($LASTEXITCODE -ne 0) { throw 'Could not set the version' }
       - run: npm ci
       - run: npm run typecheck
