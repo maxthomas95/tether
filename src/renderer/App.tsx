@@ -1957,31 +1957,31 @@ export function App() {
             <Icon name="plus" /> New session
           </button>
         </div>
-        <AlwaysOnSection
-          rows={alwaysOn.rows}
-          sessions={sessions}
-          environmentById={environmentById}
-          activeSessionId={activeSessionId}
-          visibleSessionIds={visibleSessionIds}
-          paneLocations={paneLocations}
-          hiddenPaneIds={hiddenPaneIds}
-          onSelectSession={handleSelectSession}
-          onStart={id => { void alwaysOn.start(id, true); }}
-          onStop={row => { void alwaysOn.stop(row.id); }}
-          onRename={alwaysOn.rename}
-          onRemove={alwaysOn.remove}
-          onCopyHandoff={alwaysOn.copyHandoff}
-          onToggleNotificationsMuted={handleToggleNotificationsMuted}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onFocusPane={handleFocusPane}
-          getPreviewLines={handleGetPreviewLines}
-        />
-        <div className="sidebar-section-heading">
-          <span>Environments</span>
-          <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
-        </div>
         <div className="sidebar-content">
+          <AlwaysOnSection
+            rows={alwaysOn.rows}
+            sessions={sessions}
+            environmentById={environmentById}
+            activeSessionId={activeSessionId}
+            visibleSessionIds={visibleSessionIds}
+            paneLocations={paneLocations}
+            hiddenPaneIds={hiddenPaneIds}
+            onSelectSession={handleSelectSession}
+            onStart={id => { void alwaysOn.start(id, true); }}
+            onStop={row => { void alwaysOn.stop(row.id); }}
+            onRename={alwaysOn.rename}
+            onRemove={alwaysOn.remove}
+            onCopyHandoff={alwaysOn.copyHandoff}
+            onToggleNotificationsMuted={handleToggleNotificationsMuted}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+            onFocusPane={handleFocusPane}
+            getPreviewLines={handleGetPreviewLines}
+          />
+          <div className="sidebar-section-heading sidebar-section-heading--pinned">
+            <span>Environments</span>
+            <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
+          </div>
           {environments.map((env, envIndex) => {
             const envSessions = sessionsForEnvironment(env, workspaceSessions);
             const isCollapsed = collapsedGroups.has(env.id);
