@@ -16,6 +16,7 @@ const electronState = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: {
+    getVersion: () => '0.0.0',
     getPath: (name: string) => {
       if (name !== 'userData') throw new Error(`unexpected app path: ${name}`);
       return electronState.userData;

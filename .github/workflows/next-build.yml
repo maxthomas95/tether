@@ -1,49 +1,88 @@
-# Private preview builds of the `next` branch ("Tether Next"). Nothing here
-# reaches GitHub Releases, so installed copies are never offered these builds.
-# Install or update with scripts/install-next.ps1. See docs/NEXT_CHANNEL.md.
-name: Tether Next build
+# Builds of the `next` branch. A push tests and packages it. A tag such as
+# next-0.8.101 on that branch also publishes an experimental prerelease for the
+# Next update channel. See RELEASE.md, "Next".
+name: Next build
 
 on:
   push:
     branches: [next]
+    tags: ['next-*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: next-build
-  cancel-in-progress: true
+  group: next-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
-    env:
-      TETHER_CHANNEL: next
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
       - run: npm i -g npm@10.9.4 --ignore-scripts
+      - name: Take the version from the release tag
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^next-(\d+\.\d+)\.(\d+)$' -or [int]$Matches[2] -lt 101) {
+            throw 'Expected a tag such as next-0.8.101, with a patch number from 101 up'
+          }
+          $line = $Matches[1]
+          git merge-base --is-ancestor HEAD origin/next
+          if ($LASTEXITCODE -ne 0) { throw 'A Next release must come from the next branch' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if (-not $version.StartsWith("$line.")) { throw "package.json is at $version, so the tag must start with its major and minor" }
+          npm version $env:RELEASE_TAG.Substring(5) --no-git-tag-version
+          if ($LASTEXITCODE -ne 0) { throw 'Could not set the version' }
       - run: npm ci
       - run: npm run typecheck
       - run: npm run typecheck:tests
       - run: npm run lint
       - run: npm test
-      - run: npm run package
+      - run: npm run audit:security
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run make
       - run: npm run verify:package
-      - run: npm run smoke:windows -- "out/Tether Next-win32-x64/Tether Next.exe"
+      - run: npm run smoke:windows
+      - name: Exercise the installer with both previous Windows releases
+        if: github.ref_type == 'tag'
+        timeout-minutes: 15
+        run: ./scripts/test-installer.ps1
+      - name: Prepare release assets and checksums
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path out/release -Force | Out-Null
+          Copy-Item -LiteralPath "out/make/inno/Tether-$version-Setup.exe" -Destination out/release
+          Copy-Item -LiteralPath "out/make/zip/win32/x64/tether-win32-x64-$version.zip" -Destination "out/release/Tether-$version-portable.zip"
+          Get-ChildItem out/release -File | Where-Object { $_.Extension -in '.exe', '.zip' } | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content out/release/SHA256SUMS -Encoding ascii
+      - name: Attest the release binaries
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: out/release/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tether-next-windows
-          path: out/Tether Next-win32-x64/
-          include-hidden-files: true
+          name: next-windows
+          path: out/release/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
       - name: Upload smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -52,3 +91,30 @@ jobs:
           path: out/smoke-windows/
           if-no-files-found: ignore
           retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh run download "$GITHUB_RUN_ID" --name next-windows --dir release
+      - run: sha256sum --check SHA256SUMS
+        working-directory: release
+      # Never Latest: that is what the Stable channel and the download links use.
+      - run: gh release create "$RELEASE_TAG" release/* --verify-tag --prerelease --latest=false --title "$RELEASE_TAG (experimental)" --notes-file docs/NEXT.md
+      # Versions up to 0.8.2 read only the first 30 releases. The tags stay.
+      - name: Keep only the newest three Next releases
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName | select(test("^next-[0-9]+\\.[0-9]+\\.[0-9]+$"))' \
+            | sort --version-sort --reverse | tail -n +4 \
+            | while read -r old; do gh release delete "$old" --yes; done

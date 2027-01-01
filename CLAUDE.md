@@ -40,7 +40,6 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode
 | `ROADMAP.md` | Pre-1.0 polish plan and post-1.0 plans |
 | `docs/ARCHITECTURE.md` | System diagram, component design, data schema, IPC design, key decisions |
 | `docs/TRANSPORT_DESIGN.md` | Transport interface (TypeScript), Local/SSH/Coder adapter specs, data flow |
-| `docs/NEXT_CHANNEL.md` | Tether Next: the private build of the `next` branch, and its branch rules |
 | `docs/1.0_RELEASE_CHECKLIST.md` | Release-mechanics gates (audit, signing, fuses, smoke) for tagging 1.0 |
 | `src/docs/*.md` | In-app help docs (rendered in the docs window) |
 | `docs/archive/` | Historical originals — `PRODUCT_SPEC.md`, `MVP_SCOPE.md`, `UI_DESIGN.md`. Frozen reference, not maintained. |

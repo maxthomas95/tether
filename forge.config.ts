@@ -6,14 +6,10 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import path from 'node:path';
 import fs from 'node:fs';
-import { IS_NEXT_BUILD } from './vite.channel';
 
 const config: ForgeConfig = {
   packagerConfig: {
-    // Tether Next gets its own name and icon so the two can be told apart in
-    // the taskbar and Task Manager.
-    ...(IS_NEXT_BUILD ? { name: 'Tether Next', executableName: 'Tether Next' } : {}),
-    icon: IS_NEXT_BUILD ? './assets/icon-next' : './assets/icon',
+    icon: './assets/icon',
     asar: {
       unpack: '**/node_modules/{node-pty,ssh2}/**',
     },

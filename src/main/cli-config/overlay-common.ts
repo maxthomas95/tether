@@ -8,7 +8,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../db/atomic-write';
-import { APP_IDENTITY } from '../../shared/app-channel';
 
 /**
  * Filesystem seam for overlays. The pure merge/scrub logic in each overlay is
@@ -57,19 +56,9 @@ export const localConfigFileStore: ConfigFileStore = {
 /**
  * Sentinel substring identifying Tether-managed hook entries. Appears in the
  * helper path (`…/tether-cli-hook/index.js`) so we don't need to inject a
- * separate marker — scrub matches by substring. Tether Next uses a different
- * folder name so the two apps never remove each other's entries.
+ * separate marker — scrub matches by substring.
  */
-export const SENTINEL_TOKEN = APP_IDENTITY.hookMarker;
-
-/** Environment variables the hook helper reads; it derives the same prefix from its folder name. */
-export const HOOK_ENV = {
-  socket: `${APP_IDENTITY.hookEnvPrefix}HOOK_SOCKET`,
-  token: `${APP_IDENTITY.hookEnvPrefix}HOOK_TOKEN`,
-  sessionId: `${APP_IDENTITY.hookEnvPrefix}SESSION_ID`,
-  envFile: `${APP_IDENTITY.hookEnvPrefix}HOOK_ENV_FILE`,
-  logPath: `${APP_IDENTITY.hookEnvPrefix}HOOK_LOG_PATH`,
-} as const;
+export const SENTINEL_TOKEN = 'tether-cli-hook';
 
 /**
  * Returns a single-writer mutex bound to this call. Each overlay gets its

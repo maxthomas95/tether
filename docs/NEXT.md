@@ -1,0 +1,18 @@
+> [!WARNING]
+> **Next will have bugs. Use it at your own risk.** This is an experimental build of work in progress, not a beta and not a supported release. Features can change, break or be removed. For everyday work, use [the latest stable release](https://github.com/maxthomas95/tether/releases/latest).
+
+## What is being tried
+
+- **Always-on sessions:** keep a session running whenever Tether is open. It starts in the background, restarts after a crash and has its own sidebar section. Claude Code sessions can also take messages from your other Claude Code sessions. Check **Always on** in New session to try it.
+
+It also has the fixes that were on `main` when it was built.
+
+## Installing
+
+1. Quit Tether. That stops running terminals.
+2. Run the `Setup.exe` below. It replaces your copy of Tether and keeps your settings. Tether saves a copy of them as `data.before-next-<version>.json` the first time each Next build runs.
+3. Choose **Settings → General → Update channel → Next** to hear about newer Next builds.
+
+**To go back,** change the update channel, uninstall Tether in Windows Settings, then install the version you want. Uninstalling keeps your settings, but older versions drop anything only Next understands, such as always-on sessions.
+
+Builds are unsigned, so Windows may show a warning. Compare your download with `SHA256SUMS`.

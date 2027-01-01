@@ -27,6 +27,7 @@ async function loadDatabaseWithUserData(userData: string) {
   vi.doMock('electron', () => ({
     app: {
       getPath: () => userData,
+      getVersion: () => '0.0.0',
     },
   }));
   vi.doMock('../logger', () => ({

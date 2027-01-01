@@ -12,12 +12,13 @@ const storage = {
   decryptString: (value: Buffer) => value.toString().slice(7),
 };
 
-async function loadDatabaseWithUserData(userData: string) {
+async function loadDatabaseWithUserData(userData: string, version = '0.8.3') {
   vi.resetModules();
   vi.doMock('electron', () => ({
     safeStorage: storage,
     app: {
       getPath: () => userData,
+      getVersion: () => version,
     },
   }));
   vi.doMock('../logger', () => ({
@@ -48,6 +49,28 @@ describe('database', () => {
     }
     tempDirs = [];
     storage.available = true; storage.fail = false;
+  });
+
+  it('keeps a copy of the profile from before each Next build first ran', async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-db-'));
+    tempDirs.push(userData);
+    const file = path.join(userData, 'data.json');
+    const copies = () => fs.readdirSync(userData).filter(name => name.startsWith('data.before-next-')).sort();
+    fs.writeFileSync(file, JSON.stringify({ config: { theme: 'nord' }, defaultEnvVars: { SECRET: 'fixture' } }));
+
+    (await loadDatabaseWithUserData(userData, '0.8.3')).getDb();
+    expect(copies()).toEqual([]);
+
+    const next = await loadDatabaseWithUserData(userData, '0.8.101');
+    next.getDb().config.theme = 'mocha';
+    next.saveDb();
+    (await loadDatabaseWithUserData(userData, '0.8.101')).getDb();
+    const copy = fs.readFileSync(path.join(userData, 'data.before-next-0.8.101.json'), 'utf8');
+    expect(JSON.parse(copy).config.theme).toBe('nord');
+    expect(copy).not.toContain('fixture');
+
+    for (const patch of [102, 103, 104]) (await loadDatabaseWithUserData(userData, `0.8.${patch}`)).getDb();
+    expect(copies()).toEqual([102, 103, 104].map(patch => `data.before-next-0.8.${patch}.json`));
   });
 
   it('migrates old credential locations once, preserves refs and decrypts every environment value', async () => {

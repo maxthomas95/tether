@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import logoSrc from '../assets/logo.png';
 import { onKeyActivate } from '../utils/a11y';
 import { Icon } from './Icon';
-import { APP_IDENTITY } from '../../shared/app-channel';
+import { isNextVersion } from '../../shared/update-channel';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -82,7 +82,10 @@ export function MenuBar({ menus, onSearch, searchShortcut, paneLimit, layoutRead
   return (
     <div className="menubar" ref={barRef}>
       <img src={logoSrc} alt="Tether" className="menubar-logo" />
-      <span className="menubar-title">{APP_IDENTITY.appName}</span>
+      <span className="menubar-title">
+        Tether
+        {isNextVersion(__APP_VERSION__) && <span className="menubar-next" title="Experimental build. Expect bugs.">Next</span>}
+      </span>
       {menus.map((menu, i) => (
         <div
           key={menu.label}

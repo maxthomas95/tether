@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { APP_IDENTITY } from '../shared/app-channel';
 
 // Self-hosted fonts (Phase 1 UX refresh). JetBrains Mono is a variable font;
 // IBM Plex Sans ships per-weight CSS subpaths. Load before any styles so
@@ -29,8 +28,6 @@ import '@fontsource/atkinson-hyperlegible/700.css';
 import './styles/tokens.css';
 import './styles/global.css';
 import './styles/terminal-search.css';
-
-document.title = APP_IDENTITY.appName;
 
 const root = document.getElementById('root');
 if (root) {

@@ -1,4 +1,3 @@
-import { ensureNextShortcut } from './channel-setup'; // Must stay first: it picks the profile folder.
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import path from 'node:path';
 import { createTrustedIpc } from './ipc/trusted-ipc';
@@ -21,7 +20,6 @@ import { createOutboundWebhookService } from './notifications/outbound-webhook-s
 import { getLoaderTheme, DEFAULT_LOADER_THEME } from '../shared/loader-themes';
 import { buildThemeQuery, getTheme } from '../shared/themes';
 import { loadLocalThemes } from './themes/local-themes';
-import { APP_IDENTITY, IS_NEXT } from '../shared/app-channel';
 import { IPC } from '../shared/constants';
 import { createLogger, closeLogger } from './logger';
 import { countSessionsInFlight, shouldConfirmQuit } from './quit-guard';
@@ -41,8 +39,9 @@ installProcessGuards();
 
 const log = createLogger('app');
 
+// Preserve the existing Windows notification and taskbar identity after migration.
 if (process.platform === 'win32' && app.isPackaged) {
-  app.setAppUserModelId(APP_IDENTITY.appUserModelId);
+  app.setAppUserModelId('com.squirrel.tether.Tether');
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -212,8 +211,8 @@ const createWindow = () => {
     height: 800,
     minWidth: 600,
     minHeight: 400,
-    title: APP_IDENTITY.appName,
-    icon: path.join(__dirname, IS_NEXT ? '../../assets/icon-next.ico' : '../../assets/icon.ico'),
+    title: 'Tether',
+    icon: path.join(__dirname, '../../assets/icon.ico'),
     backgroundColor: loaderTheme.bg,
     show: false,
     titleBarStyle: 'hidden',
@@ -413,11 +412,6 @@ if (app.isPackaged && process.platform === 'win32' && process.argv.includes('--t
     // Dev runs start Electron itself, which this task could not relaunch.
     if (process.platform === 'win32' && app.isPackaged) registerRepairDisplayTask(app, process.execPath);
     createWindow();
-    try {
-      ensureNextShortcut(process.execPath);
-    } catch (err) {
-      log.warn('Could not write the Start menu shortcut', { error: err instanceof Error ? err.message : String(err) });
-    }
   });
 
   app.on('window-all-closed', () => {

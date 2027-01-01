@@ -2,7 +2,6 @@
 
 import { app } from 'electron';
 import { createLogger } from '../logger';
-import { IS_NEXT } from '../../shared/app-channel';
 import type { UpdateCheckResult } from '../../shared/types';
 
 const log = createLogger('update');
@@ -67,9 +66,6 @@ export async function checkForUpdates(channel: UpdateChannel = 'stable'): Promis
     releaseUrl: '',
     currentVersion,
   };
-
-  // A release would replace the private build with one that lacks its features.
-  if (IS_NEXT) return { ...empty, error: 'Tether Next does not update from GitHub Releases. Run scripts/install-next.ps1 to get the latest build.' };
 
   try {
     const controller = new AbortController();

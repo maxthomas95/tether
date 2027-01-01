@@ -11,6 +11,7 @@ import type { WorkspaceRecipe } from '../../shared/workspace-recipes';
 import { normalizeWorkspaceRecipes } from '../workspace-recipes/normalize';
 import type { AlwaysOnSession } from '../../shared/always-on';
 import { normalizeAlwaysOnSessions } from '../always-on/normalize';
+import { isNextVersion } from '../../shared/update-channel';
 
 const log = createLogger('database');
 
@@ -361,6 +362,28 @@ function migrateLoadedDb(loaded: Record<string, unknown>): DbData {
   };
 }
 
+/**
+ * A Next build shares this profile with the other channels, so keep a copy from
+ * before each one first ran. Written after credential migration, never raw.
+ */
+function backUpBeforeNext(filePath: string, loaded: DbData): void {
+  try {
+    const version = app.getVersion();
+    if (!isNextVersion(version)) return;
+    const dir = path.dirname(filePath);
+    const backup = path.join(dir, `data.before-next-${version}.json`);
+    if (fs.existsSync(backup)) return;
+    atomicWriteFileSync(backup, JSON.stringify(loaded, null, 2));
+    const older = fs.readdirSync(dir)
+      .filter(name => /^data\.before-next-\d+\.\d+\.\d+\.json$/.test(name))
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+      .slice(3);
+    for (const name of older) fs.unlinkSync(path.join(dir, name));
+  } catch (err) {
+    log.warn('Could not back up the profile before running a Next build', { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 export function getDb(): DbData {
   if (data) return data;
 
@@ -396,6 +419,7 @@ export function getDb(): DbData {
   if (JSON.stringify(migrated) !== JSON.stringify(loadedData)) {
     atomicWriteFileSync(filePath, JSON.stringify(migrated, null, 2));
   }
+  backUpBeforeNext(filePath, migrated);
   data = migrated;
   return data;
 }

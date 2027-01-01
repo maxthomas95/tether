@@ -6,8 +6,6 @@ import { installClaudeHooks, uninstallClaudeHooks } from './claude-settings-over
 import { installCodexHooks, uninstallCodexHooks } from './codex-config-overlay';
 import { installCodexLifecycleHooks, uninstallCodexLifecycleHooks } from './codex-lifecycle-overlay';
 import { resolveHookNodePath } from './node-runtime';
-import { HOOK_ENV, SENTINEL_TOKEN } from './overlay-common';
-import { IS_NEXT } from '../../shared/app-channel';
 import { sessionManager } from '../session/session-manager';
 import { getDb } from '../db/database';
 import { createLogger } from '../logger';
@@ -45,21 +43,6 @@ const installedClis = new Set<CliToolId>();
  * this file and upload it to their hosts byte-for-byte.
  */
 export function getHelperPath(): string {
-  return IS_NEXT ? path.join(app.getPath('userData'), SENTINEL_TOKEN, 'index.js') : bundledHelperPath();
-}
-
-/**
- * Tether Next runs the same helper from its own folder: the folder name is what
- * marks a hook entry as its own and tells the helper which variables to read.
- */
-function prepareHelper(): void {
-  if (!IS_NEXT) return;
-  const target = getHelperPath();
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.copyFileSync(bundledHelperPath(), target);
-}
-
-function bundledHelperPath(): string {
   // Packaged: shipped under <resources>/tether-cli-hook/ via Forge's
   // extraResource list. Dev: read from repo at cli-tools/tether-cli-hook/.
   if (app.isPackaged) {
@@ -79,11 +62,6 @@ function isCodexLifecycleEnabled(): boolean {
 }
 
 export async function startHookService(): Promise<void> {
-  try {
-    prepareHelper();
-  } catch (err) {
-    log.warn('Could not prepare the hook helper', { error: err instanceof Error ? err.message : String(err) });
-  }
   const helper = getHelperPath();
   if (!fs.existsSync(helper)) {
     log.warn('Hook helper not found — CLI hooks disabled this session', { helper });
@@ -150,10 +128,8 @@ export async function startHookService(): Promise<void> {
       error: err instanceof Error ? err.message : String(err),
     });
   }
-  // Codex has one `notify` slot. An installed Tether owns it; taking it here
-  // would leave that copy treating the entry as the user's own.
   try {
-    if (!IS_NEXT && await installCodexHooks({ helperPath: helper, nodePath })) {
+    if (await installCodexHooks({ helperPath: helper, nodePath })) {
       installedClis.add('codex');
       anyInstalled = true;
     }
@@ -230,12 +206,12 @@ export async function stopHookService(): Promise<void> {
 export function envForSession(tetherSessionId: string, cliTool: CliToolId = 'claude'): Record<string, string> {
   if (!bridge || !installedClis.has(cliTool)) return {};
   const env: Record<string, string> = {
-    [HOOK_ENV.socket]: bridge.socketPath,
-    [HOOK_ENV.token]: bridge.token,
-    [HOOK_ENV.sessionId]: tetherSessionId,
+    TETHER_HOOK_SOCKET: bridge.socketPath,
+    TETHER_HOOK_TOKEN: bridge.token,
+    TETHER_SESSION_ID: tetherSessionId,
   };
   if (!app.isPackaged || process.env.TETHER_DEBUG_HOOKS === '1') {
-    env[HOOK_ENV.logPath] = path.join(app.getPath('userData'), 'logs', 'hook-helper.log');
+    env.TETHER_HOOK_LOG_PATH = path.join(app.getPath('userData'), 'logs', 'hook-helper.log');
   }
   return env;
 }

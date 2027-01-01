@@ -10,7 +10,7 @@ const electronState = vi.hoisted(() => {
   return { userData: nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'tether-always-on-')) };
 });
 vi.mock('electron', () => ({
-  app: { getPath: () => electronState.userData },
+  app: { getPath: () => electronState.userData, getVersion: () => '0.0.0' },
   safeStorage: {
     isEncryptionAvailable: () => true,
     encryptString: (value: string) => Buffer.from([...value].reverse().join(''), 'utf8'),

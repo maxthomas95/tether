@@ -150,6 +150,17 @@ textarea:focus-visible,
   margin-right: var(--space-3);
 }
 
+.menubar-next {
+  margin-left: var(--space-1-5);
+  padding: 0 var(--space-1);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  color: var(--status-waiting);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .menubar-item {
   background: none;
   border: none;

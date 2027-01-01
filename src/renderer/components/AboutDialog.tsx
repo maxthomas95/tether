@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import logoSrc from '../assets/logo.png';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { APP_IDENTITY, BUILD_COMMIT, IS_NEXT } from '../../shared/app-channel';
+import { isNextVersion } from '../../shared/update-channel';
 
 interface AboutDialogProps {
   isOpen: boolean;
@@ -53,10 +53,15 @@ export function AboutDialog({ isOpen, onClose }: AboutDialogProps) {
         </div>
         <div className="dialog-body" style={{ textAlign: 'center', padding: '20px 20px 16px' }}>
           <img src={logoSrc} alt="Tether" style={{ width: 64, height: 64, marginBottom: 12 }} />
-          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>{APP_IDENTITY.appName}</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Tether</div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
-            Version {__APP_VERSION__}{IS_NEXT && BUILD_COMMIT ? ` (${BUILD_COMMIT})` : ''}
+            Version {__APP_VERSION__}
           </div>
+          {isNextVersion(__APP_VERSION__) && (
+            <div style={{ fontSize: 13, color: 'var(--status-waiting)', marginBottom: 12 }}>
+              Next build. Experimental, use at your own risk.
+            </div>
+          )}
           <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 16 }}>
             Desktop session multiplexer for Claude Code and Codex CLI.
             <br />
