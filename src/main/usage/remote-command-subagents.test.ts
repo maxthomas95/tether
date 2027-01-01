@@ -48,7 +48,7 @@ describe('subagent requests over the resident reader', () => {
 
   it('sends every poll down the one process an elevated host authenticated once', async () => {
     const host = sshHost({ useSudo: true, password: 'pw' });
-    const connection = await connectRemoteUsage('env', '', undefined, { resident: true });
+    const connection = await connectRemoteUsage('env', '');
     const answered: Promise<unknown>[] = [];
     for (let i = 0; i < 40; i++) {
       answered.push(connection.poll(request));
@@ -103,7 +103,7 @@ describe('subagent requests over the resident reader', () => {
   it('runs Coder as one long-lived command and never spawns again per poll', async () => {
     vi.mocked(getEnvironment).mockReturnValue({ type: 'coder', config: JSON.stringify({ binaryPath: 'coder-bin' }) } as never);
     const { child, written } = coderChild();
-    const connection = await connectRemoteUsage('env', 'owner/ws', undefined, { resident: true });
+    const connection = await connectRemoteUsage('env', 'owner/ws');
     expect(spawnMock).toHaveBeenCalledOnce();
     const command = spawnMock.mock.calls[0][1].at(-1) as string;
     const token = /TETHER_PROBE_READY=([0-9a-f]{32}) exec/.exec(command)![1];
@@ -127,7 +127,7 @@ describe('subagent requests over the resident reader', () => {
   it('fails in-flight Coder polls when the command exits, and marks the reader dead', async () => {
     vi.mocked(getEnvironment).mockReturnValue({ type: 'coder', config: '{}' } as never);
     const { child } = coderChild();
-    const connection = await connectRemoteUsage('env', 'ws', undefined, { resident: true });
+    const connection = await connectRemoteUsage('env', 'ws');
     const pending = connection.poll(request);
     const failed = expect(pending).rejects.toThrow('unavailable');
     child.emit('close', 1);
@@ -136,22 +136,25 @@ describe('subagent requests over the resident reader', () => {
     expect(spawnMock).toHaveBeenCalledOnce();
   });
 
-  it('leaves usage polling for Coder exactly as it was unless a resident reader is requested', async () => {
+  it('serves Coder usage polls from the same long-lived command instead of launching one per poll', async () => {
     vi.mocked(getEnvironment).mockReturnValue({ type: 'coder', config: '{}' } as never);
-    const child = coderChild(false).child;
+    const { child, written } = coderChild();
     const connection = await connectRemoteUsage('env', 'ws');
-    expect(spawnMock).not.toHaveBeenCalled();
-    const pending = connection.poll({ cli: 'claude', marker: 'm', workingDir: '.' });
+    for (let i = 0; i < 12; i++) {
+      const pending = connection.poll({ cli: 'claude', marker: 'm', workingDir: '.' });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(decode(written.join('').trim().split('\n').at(-1)!).id).toBe(i);
+      child.stdout.write(MARK + JSON.stringify({ id: i, status: 'pending' }) + '\n');
+      await expect(pending).resolves.toEqual({ status: 'pending', id: i });
+    }
     expect(spawnMock).toHaveBeenCalledOnce();
-    child.stdout.write(MARK + '{"status":"pending"}\n');
-    child.emit('close', 0);
-    await expect(pending).resolves.toEqual({ status: 'pending' });
+    connection.close();
   });
 
   it('bounds one reply line and drops the reader instead of buffering without end', async () => {
     vi.mocked(getEnvironment).mockReturnValue({ type: 'coder', config: '{}' } as never);
     const { child } = coderChild();
-    const connection = await connectRemoteUsage('env', 'ws', undefined, { resident: true });
+    const connection = await connectRemoteUsage('env', 'ws');
     const pending = connection.poll(request);
     const failed = expect(pending).rejects.toThrow('unavailable');
     child.stdout.write(Buffer.alloc(16 * 1024 * 1024 + 1, 0x61));

@@ -1,58 +1,22 @@
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildProbeCommand, coderUsageConnection, connectRemoteUsage, parseProbeReply } from './remote-command';
+import { buildProbeCommand, connectRemoteUsage, parseProbeReply } from './remote-command';
 import { getEnvironment } from '../db/environment-repo';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { connectSshControl } from '../cli-config/remote/ssh-control-connection';
 import { remoteUsageKey, type RemoteUsageRequest } from './remote-protocol';
 
-const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../db/environment-repo', () => ({ getEnvironment: vi.fn() }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn() }));
 vi.mock('../cli-config/remote/ssh-control-connection', () => ({ connectSshControl: vi.fn() }));
 
 const request: RemoteUsageRequest = { cli: 'codex', marker: 'pane', workingDir: '/work' };
-function child() {
-  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: vi.fn() });
-  spawnMock.mockReturnValueOnce(child);
-  return child;
-}
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe('remote usage command boundary', () => {
-  it('passes Coder workspace as an argument and never allocates a PTY or starts a stopped workspace', async () => {
-    const process = child();
-    const connection = coderUsageConnection('C:\\Tools\\coder.exe', 'owner/work space');
-    const pending = connection.poll(request);
-    expect(spawnMock).toHaveBeenCalledWith('C:\\Tools\\coder.exe', ['ssh', '--disable-autostart', 'owner/work space', '--', expect.any(String)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    process.stdout.write('login banner\n__TETHER_USAGE__{"status":"pending"}\n');
-    process.emit('close', 0);
-    await expect(pending).resolves.toEqual({ status: 'pending' });
-    connection.close();
-  });
-
-  it('bounds hung commands and output without exposing remote stderr', async () => {
-    vi.useFakeTimers();
-    const process = child();
-    const pending = coderUsageConnection('coder', 'work').poll(request);
-    const checked = expect(pending).rejects.toThrow('timed out');
-    process.stderr.write('a remote secret must not reach the error');
-    await vi.advanceTimersByTimeAsync(30_000);
-    await checked;
-    expect(process.kill).toHaveBeenCalledOnce();
-
-    const noisy = child();
-    const oversized = coderUsageConnection('coder', 'work').poll(request);
-    noisy.stdout.write(Buffer.alloc(4 * 1024 * 1024 + 1));
-    await expect(oversized).rejects.toThrow('exceeded limit');
-    expect(noisy.kill).toHaveBeenCalledOnce();
-  });
-
   it('rejects invalid cursors and distinguishes same native id on separate hosts/workspaces/tools', () => {
     const source = { scope: 'user', nativeSessionId: 'same', path: '/rollout.jsonl', identity: 'id' };
     expect(() => parseProbeReply('__TETHER_USAGE__' + JSON.stringify({ status: 'ready', source, offset: -1, text: '' }))).toThrow('cursor');

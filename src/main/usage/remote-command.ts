@@ -20,7 +20,6 @@ import {
   type RemoteUsageRequest,
 } from './remote-protocol';
 
-const MAX_BYTES = 4 * 1024 * 1024;
 /** One reply line from the resident reader; subagent replies carry raw transcript bytes. */
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
@@ -106,54 +105,6 @@ export function parseProbeReply(stdout: string): RemoteUsageReply {
   const line = stdout.split('\n').findLast(l => l.startsWith(PROBE_MARKER));
   if (!line) throw new Error('Remote usage reader unavailable');
   return parseProbeLine(line);
-}
-
-/** A separate, non-PTY command process; Coder owns its authenticated tunnel. */
-export function coderUsageConnection(binary: string, workspace: string): RemoteUsageConnection {
-  const children = new Set<ReturnType<typeof spawn>>();
-  let closed = false;
-  const poll = (request: RemoteUsageRequest) => new Promise<RemoteUsageReply>((resolve, reject) => {
-      if (closed) { reject(new Error('Usage connection closed')); return; }
-      const child = spawn(binary, ['ssh', '--disable-autostart', workspace, '--', buildProbeCommand(request)], {
-        windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      children.add(child);
-      const chunks: Buffer[] = [];
-      let bytes = 0;
-      let settled = false;
-      const finish = (error?: Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        children.delete(child);
-        if (error) { child.kill(); reject(error); return; }
-        try { resolve(parseProbeReply(Buffer.concat(chunks).toString('utf8'))); }
-        catch { reject(new Error('Remote usage reader unavailable')); }
-      };
-      const timer = setTimeout(() => finish(new Error('Remote usage command timed out')), TIMEOUT_MS);
-      child.stdout.on('data', (data: Buffer) => {
-        bytes += data.length;
-        if (bytes > MAX_BYTES) finish(new Error('Remote usage output exceeded limit'));
-        else chunks.push(data);
-      });
-      // Bound stderr too, but never retain or log remote shell output.
-      child.stderr.on('data', (data: Buffer) => {
-        bytes += data.length;
-        if (bytes > MAX_BYTES) finish(new Error('Remote usage output exceeded limit'));
-      });
-      child.on('error', () => finish(new Error('Coder usage command failed')));
-      child.on('close', code => finish(code === 0 ? undefined : new Error('Coder usage command failed')));
-      child.stdin.on('error', () => { /* exit/error handles a closed pipe */ });
-      child.stdin.end();
-    });
-  return {
-    poll: poll as RemoteUsageConnection['poll'],
-    close: () => {
-      closed = true;
-      for (const child of children) child.kill();
-      children.clear();
-    },
-  };
 }
 
 type ProbeReply = RemoteUsageReply | RemoteChildReply;
@@ -302,25 +253,20 @@ function coderResidentProcess(binary: string, workspace: string, token: string):
   };
 }
 
-export interface ConnectOptions {
-  /**
-   * Coder only. Keep one reader process for the whole connection instead of one
-   * `coder ssh` per poll. SSH is always resident. Usage keeps the per-poll form
-   * it has always had; subagent polling is frequent enough to need this one.
-   */
-  resident?: boolean;
-}
-
 /** ssh2's wording when every configured method was refused, i.e. a failed logon on the host. */
 const SSH_AUTH_REFUSED = /authentication methods failed|authentication failed/i;
 
-export async function connectRemoteUsage(environmentId: string, workspace: string, signal?: AbortSignal, options: ConnectOptions = {}): Promise<RemoteUsageConnection> {
+/**
+ * Starts one resident reader and returns once it is ready. Polls never start a
+ * process: launching `coder` blocks the main thread, and with it every
+ * terminal, for as long as Windows takes to verify a several-hundred-MB binary.
+ */
+export async function connectRemoteUsage(environmentId: string, workspace: string, signal?: AbortSignal): Promise<RemoteUsageConnection> {
   const env = getEnvironment(environmentId);
   if (!env || (env.type !== 'ssh' && env.type !== 'coder')) throw new Error('Remote environment unavailable');
   const config = JSON.parse(env.config) as Record<string, unknown>;
   if (env.type === 'coder') {
     const binary = typeof config.binaryPath === 'string' && config.binaryPath.trim() ? config.binaryPath.trim() : 'coder';
-    if (!options.resident) return coderUsageConnection(binary, workspace);
     const token = crypto.randomBytes(16).toString('hex');
     const proc = coderResidentProcess(binary, workspace, token);
     await awaitReady(proc, token, false);

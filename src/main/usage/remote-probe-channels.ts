@@ -30,7 +30,7 @@ export const HEALTHY_MS = 10 * 60_000;
  */
 const IDLE_CLOSE_MS = 60_000;
 
-type Connect = (environmentId: string, workspace: string, signal?: AbortSignal, options?: { resident?: boolean }) => Promise<RemoteUsageConnection>;
+type Connect = (environmentId: string, workspace: string, signal?: AbortSignal) => Promise<RemoteUsageConnection>;
 
 /** Survives the host entry (and its reader) being dropped, so idle gaps do not reset the backoff. */
 interface HostHealth {
@@ -133,7 +133,7 @@ export class RemoteProbeChannels {
   private async open(host: Host): Promise<RemoteUsageConnection> {
     if (host.connection) return host.connection;
     if (this.now() < host.health.retryAt) throw new Error('Remote usage reader unavailable');
-    host.connecting ??= this.connect(host.target.environmentId, host.target.workspace, host.abort.signal, { resident: true })
+    host.connecting ??= this.connect(host.target.environmentId, host.target.workspace, host.abort.signal)
       .then(connection => {
         if (this.hosts.get(host.key) !== host) { connection.close(); throw new Error('Remote usage reader unavailable'); }
         host.connection = connection;

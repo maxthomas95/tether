@@ -3,13 +3,13 @@ import { RemoteUsageService, type RemoteUsageSession } from './remote-usage-serv
 import { UsageService } from './usage-service';
 import { getDb } from '../db/database';
 import type { RemoteUsageReply, RemoteUsageSource } from './remote-protocol';
-import type { RemoteUsageConnection } from './remote-command';
+import { RemoteProbeRequestError, type RemoteUsageConnection } from './remote-command';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
 vi.mock('../cli/metadata-command', () => ({ runCliMetadata: async () => ({ ok: false, reason: 'unavailable' }) }));
 vi.mock('../db/database');
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn() }) }));
-vi.mock('./remote-command', () => ({ connectRemoteUsage: vi.fn() }));
+vi.mock('./remote-command', async importOriginal => ({ ...await importOriginal<typeof import('./remote-command')>(), connectRemoteUsage: vi.fn() }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: vi.fn(), scanAllTranscripts: () => [], readTranscriptCwd: () => null }));
 vi.mock('../codex/transcripts', () => ({ scanAllCodexTranscripts: () => [] }));
 vi.mock('../opencode/usage-reader', () => ({ readCrushSessions: () => [] }));
@@ -196,6 +196,30 @@ describe('remote usage collection lifecycle', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(healthy.onStatus).toHaveBeenLastCalledWith('collecting');
     expect(usage.getAll().byEnvironment?.[0].totalTokens).toBe(23);
+  });
+
+  it.each([
+    ['keeps the reader when one session gets an error reply', 'reply', 1],
+    ['replaces a reader that has died', 'dead', 2],
+    ['replaces a reader that stopped answering', 'timeout', 2],
+  ] as const)('%s', async (_name, kind, connects) => {
+    const poll = vi.fn(async (request: { marker: string; cursor?: unknown }) => {
+      if (request.marker === 'broken') throw new RemoteProbeRequestError('failed', kind);
+      return request.cursor ? { ...reply, text: '' } : { status: 'ready' as const, source };
+    });
+    const close = vi.fn();
+    const connect = vi.fn(async () => connection(poll, close));
+    remote = new RemoteUsageService(connect, usage);
+    const broken = options('broken');
+    const healthy = options('healthy');
+    remote.start(broken);
+    remote.start(healthy);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(broken.onStatus).toHaveBeenLastCalledWith('unavailable');
+    expect(healthy.onStatus).toHaveBeenLastCalledWith('collecting');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(connect).toHaveBeenCalledTimes(connects);
+    expect(close).toHaveBeenCalledTimes(kind === 'reply' ? 0 : 2);
   });
 
   it('does not remove a successor group when a cancelled connection completes late', async () => {
