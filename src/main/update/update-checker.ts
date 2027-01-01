@@ -3,12 +3,11 @@
 import { app } from 'electron';
 import { createLogger } from '../logger';
 import type { UpdateCheckResult } from '../../shared/types';
+import { isNextTag, NEXT_TAG_PREFIX, type UpdateChannel } from '../../shared/update-channel';
 
 const log = createLogger('update');
 
-const GITHUB_API = 'https://api.github.com/repos/maxthomas95/tether/releases';
-
-export type UpdateChannel = 'stable' | 'beta';
+const GITHUB_API = 'https://api.github.com/repos/maxthomas95/tether/releases?per_page=100';
 
 interface ParsedVersion {
   base: string;        // e.g. "0.7.0"
@@ -44,16 +43,22 @@ function compareParsed(a: ParsedVersion, b: ParsedVersion): number {
   return 0;
 }
 
-function parseVersion(tag: string): string | null {
-  const m = tag.match(/^v?(\d+\.\d+\.\d+)/);
-  return m ? m[1] : null;
-}
-
 interface GitHubRelease {
   tag_name: string;
   html_url: string;
   draft: boolean;
   prerelease: boolean;
+}
+
+function isOnChannel(release: GitHubRelease, channel: UpdateChannel): boolean {
+  if (release.draft) return false;
+  if (channel === 'next' || isNextTag(release.tag_name)) return channel === 'next' && isNextTag(release.tag_name);
+  return channel === 'beta' || !release.prerelease;
+}
+
+/** `next-0.8.101` carries the same numeric version the app reports. */
+function withoutNextPrefix(tag: string): string {
+  return isNextTag(tag) ? tag.slice(NEXT_TAG_PREFIX.length) : tag;
 }
 
 export async function checkForUpdates(channel: UpdateChannel = 'stable'): Promise<UpdateCheckResult> {
@@ -88,15 +93,15 @@ export async function checkForUpdates(channel: UpdateChannel = 'stable'): Promis
     const releases: GitHubRelease[] = await res.json();
 
     const candidates = releases
-      .filter(r => !r.draft && (channel === 'beta' || !r.prerelease))
-      .map(r => ({ ...r, parsed: parseVersionFull(r.tag_name) }))
+      .filter(r => isOnChannel(r, channel))
+      .map(r => ({ ...r, parsed: parseVersionFull(withoutNextPrefix(r.tag_name)) }))
       .filter((r): r is typeof r & { parsed: ParsedVersion } => r.parsed !== null);
 
     if (candidates.length === 0) return empty;
 
     candidates.sort((a, b) => compareParsed(b.parsed, a.parsed));
     const latest = candidates[0];
-    const latestVersion = parseVersion(latest.tag_name) ?? latest.parsed.base;
+    const latestVersion = latest.parsed.base;
 
     const isNewer = currentParsed
       ? compareParsed(latest.parsed, currentParsed) > 0

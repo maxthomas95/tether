@@ -28,6 +28,7 @@ import { SetupWizard } from './components/SetupWizard';
 import { Notifications, useNotifications } from './components/Notifications';
 import { ConfirmDialog, useConfirmDialog } from './components/ConfirmDialog';
 import type { UsageBudgetAlert } from './utils/usage-budget';
+import { updateNotice } from './utils/update-notice';
 import { formatCost } from './utils/usage-format';
 import { codexResetNotice } from './utils/codex-quota';
 import type { CodexResetOutcome } from '../shared/codex-types';
@@ -1716,8 +1717,7 @@ export function App() {
         setAvailableUpdate(result.latestVersion);
         notify({
           type: 'info',
-          title: `Update available: v${result.latestVersion}`,
-          message: `A new version of Tether is available (you have v${result.currentVersion}).`,
+          ...updateNotice(result),
           action: {
             label: 'View Release',
             onClick: () => window.electronAPI.update.openReleasePage(result.releaseUrl),
@@ -1746,8 +1746,7 @@ export function App() {
       setAvailableUpdate(result.latestVersion);
       notify({
         type: 'info',
-        title: `Update available: v${result.latestVersion}`,
-        message: `A new version of Tether is available (you have v${result.currentVersion}).`,
+        ...updateNotice(result),
         action: {
           label: 'View Release',
           onClick: () => window.electronAPI.update.openReleasePage(result.releaseUrl),

@@ -15,7 +15,7 @@ This milestone brings the 0.6.x beta train to stable. The [changelog](CHANGELOG.
 
 ## Before Windows 1.0
 
-`0.8.0-beta.1` opens a pre-1.0 soak of about a month. During the soak, `main` takes fixes and dependency updates only; new features wait for 1.x. 1.0 graduates the soaked beta.
+`0.8.0-beta.1` opens a pre-1.0 soak of about a month. During the soak, `main` takes fixes and dependency updates only; new features wait for 1.x. 1.0 graduates the soaked beta. The one exception is the **Next** update channel, which lets features in progress be tried without adding them to `main`. See [Releasing](RELEASE.md#next).
 
 ### Validate daily workflows
 

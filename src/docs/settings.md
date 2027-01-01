@@ -45,9 +45,18 @@ Finish active work and quit Tether before running Setup. Updates keep your Windo
 Choose which release track you follow:
 
 - **Stable** — only shows final, numbered releases (e.g. `v0.7.0`). This is the default.
-- **Beta** — also shows pre-release builds (e.g. `v0.8.0-beta.1`) with the latest features and fixes before they graduate to stable.
+- **Beta** — also shows pre-release builds (e.g. `v0.8.0-beta.1`) with finished features and fixes before they graduate to stable.
+- **Next (experimental)** — only shows builds of work in progress (e.g. `next-0.8.101`).
 
 The channel takes effect on the next update check.
+
+#### Before you choose Next
+
+**Next will have bugs. Use it at your own risk.** It is for trying features early, not for work you depend on. Features can change, break or be removed, and a feature in Next is not a promise that it will ship.
+
+- A Next build replaces your copy of Tether and uses the same settings.
+- To go back, change the channel, quit Tether and uninstall it in Windows Settings, then install the build you want from the [Releases page](https://github.com/maxthomas95/tether/releases). Setup does not install an older version over a newer one. Uninstalling keeps your settings, but an older version drops anything that only Next understands.
+- You are welcome to report problems. Say that you are on Next and include the version from **Help → About**.
 
 ### Folders
 
