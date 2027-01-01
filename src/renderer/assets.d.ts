@@ -1,5 +1,8 @@
 declare const __APP_VERSION__: string;
 
+// Side-effect stylesheet imports; TypeScript 6 and later check that these resolve.
+declare module '*.css';
+
 declare module '*.png' {
   const src: string;
   export default src;
