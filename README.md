@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace with Claude Code reviewing local changes beside Codex running tests over SSH. The sidebar shows a parked OpenCode session and a Coder session waiting for permission." width="900" /></a>
+  <a href="screenshot.png?raw=true"><img src="screenshot.png" alt="Tether sample workspace with four sessions in a grid: Claude Code editing a local project, Codex fixing a test over SSH, OpenCode, and a Claude session on Coder asking for permission. The sidebar groups them by project and shows one waiting." width="900" /></a>
 </p>
 
 ## Why?
@@ -41,6 +41,10 @@
 You have Claude in one tab, Codex in another, and something in tmux on a VM. One of them has been waiting on a permission prompt for 20 minutes, and you're not sure which.
 
 Tether puts them all in one sidebar, grouped by project, and shows you who needs you.
+
+<p align="center">
+  <a href="docs/demo.gif?raw=true"><img src="docs/demo.gif" alt="A Coder session asks for permission while you work in another project. Ctrl+Shift+A jumps to it, Enter approves, and the build finishes. Pip, the sidebar pet, points out who is waiting." width="900" /></a>
+</p>
 
 > **Dumb pipe, smart shell.** Tether never rewrites or redraws what your CLI prints. Every session is a real terminal, so prompts, colors, and menus work the way they always have.
 
