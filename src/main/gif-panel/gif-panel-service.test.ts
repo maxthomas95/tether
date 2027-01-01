@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GifPanelService, MAX_GIF_BYTES } from './gif-panel-service';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+let temp: string;
 let root: string;
 let source: string;
 let service: GifPanelService;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'tether-gif-test-'));
+  // The service stores real paths; TEMP can be a Windows short name (RUNNER~1).
+  temp = await fs.realpath(os.tmpdir());
+  root = await fs.mkdtemp(path.join(temp, 'tether-gif-test-'));
   source = path.join(root, 'collection');
   await fs.mkdir(source);
   service = new GifPanelService({ enabled: true }, () => {});
@@ -19,7 +22,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('tether-gif-test-')) throw new Error('Invalid test directory');
+  if (path.dirname(root) !== temp || !path.basename(root).startsWith('tether-gif-test-')) throw new Error('Invalid test directory');
   await fs.rm(root, { recursive: true, force: true });
 });
 
