@@ -8,14 +8,15 @@ vulnerabilities even if you cannot upgrade.
 
 | Version | Security support |
 | --- | --- |
-| Latest stable release | Receives security fixes |
+| Latest stable release | Receives security fixes, without new features |
 | Latest beta release and `main` | Reports welcome; fixes on a best-effort basis |
+| Next builds (`next-*`) | Experimental; no security support |
 | Older releases | No guaranteed backports; upgrade to the latest stable release |
 
 Available builds are listed on the
 [Releases page](https://github.com/maxthomas95/tether/releases). The
 [latest stable](https://github.com/maxthomas95/tether/releases/latest) is the
-recommended track; beta builds require selecting the Beta channel. Update
+recommended track; Beta and Next builds require selecting that channel. Update
 notifications link to a release page; users download and install the build.
 
 ## Release artifacts and security boundaries

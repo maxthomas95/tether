@@ -101,12 +101,12 @@ npm run release -- stable --dry-run
 
 Decided 2026-06-09, after the stable/beta channel split. Tether runs a **release train with on-demand maintenance hotfixes**:
 
-- **`main` is the train.** Everything merges there — features and fixes alike. No long-lived develop/stable branches.
+- **`main` is the train.** Fixes and finished features merge there. Features that need time in daily use first live on `next`, the one other long-lived branch.
 - **Betas are save points, not promises.** Cut them freely from main's tip whenever there's something to test (`npm run release -- beta.N`). They're marked pre-release, so only the beta update channel sees them. There is no cost to cutting many.
 - **Stable graduates a soaked beta.** When the current beta feels solid, cut `stable` — stable users get everything at once, already tested on the beta channel. Prefer shipping stable a bit *earlier* over letting main drift far ahead of the last stable tag.
 - **The hotfix bar.** A fix earns a stable hotfix **only** if it is one of:
   1. a user-visible breakage on the current stable,
-  2. a security issue in the *shipped app* (dev-tooling CVEs don't count),
+  2. a security issue in the *shipped app*, including Electron and the other bundled runtime dependencies (dev-tooling CVEs don't count),
   3. data loss.
 
   Everything else rides the train and waits for the next stable — including "valuable but preventive" fixes. Don't cut opportunistic hotfixes; they ship un-soaked code to the most risk-averse channel.
@@ -129,7 +129,26 @@ Decided 2026-06-09, after the stable/beta channel split. Tether runs a **release
 | `stable` | `v0.6.0` | Latest Release | Graduating betas to a stable milestone |
 | `beta.N` | `v0.7.0-beta.1` | Pre-release | New features for early adopters |
 | `alpha.N` | `v0.7.0-alpha.1` | Pre-release | Rough builds for internal testing |
+| `next` | `next-0.8.101` | Pre-release | Experimental builds of the `next` branch. Not cut by the script; see [Next](#next) |
 | `hotfix.N` | `v0.6.1-hotfix.1` | Latest Release | Urgent patches to the current stable. **Only via the script if `main` has nothing unreleased to stable** — otherwise see [Hotfixing stable when `main` has unreleased features](#hotfixing-stable-when-main-has-unreleased-features) |
+
+What each channel promises users:
+
+| Channel | New features | Security fixes | Expect |
+|---|---|---|---|
+| **Stable** | At the next stable release | As hotfixes, from 1.0 on | Software to rely on |
+| **Beta** | When finished | With the next beta | The occasional bug |
+| **Next** | While in progress | When `main` is next merged in | Bugs. Use at your own risk |
+
+### Next
+
+Next lets a feature be used every day without adding it to `main` during a soak.
+
+- **Flow:** features go to `next`. Fixes go to `main`, and `main` is merged into `next` often. A feature that has proved itself moves to `main` by a normal PR.
+- **Tags start with `next-`, never `v`.** Versions up to 0.8.2 offer every `v*` prerelease to Beta users, but cannot read a `next-` tag and skip it.
+- **Version:** `main`'s major and minor with a patch from 101 up, such as `0.8.101`. That is newer than every beta and older than the next stable. Setup accepts only numeric versions and refuses to go back to an older one.
+- **Publish as a prerelease, never Latest,** with a note that it will have bugs.
+- **Keep only the newest three releases.** Versions up to 0.8.2 read only the first 30 releases, so too many would hide Stable from them.
 
 ### Git tag
 

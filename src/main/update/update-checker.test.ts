@@ -17,6 +17,7 @@ vi.mock('../logger', () => ({
 }));
 
 import { checkForUpdates } from './update-checker';
+import { parseUpdateChannel } from '../../shared/update-channel';
 
 const fetchMock = vi.fn();
 const failedResponse = { ok: false, status: 503 };
@@ -93,6 +94,28 @@ describe('checkForUpdates', () => {
     const result = await checkForUpdates('beta');
 
     expect(result.latestTag).toBe('v0.7.0');
+  });
+
+  it('keeps Next builds on the Next channel, and everything else off it', async () => {
+    mockReleases(makeRelease('next-0.8.101', true), makeRelease('next-0.8.102', true), makeRelease('v0.8.3-beta.4', true), makeRelease('v0.7.0'), makeRelease('v2.0.0'));
+    expect((await checkForUpdates('next'))).toMatchObject({ updateAvailable: true, latestVersion: '0.8.102', latestTag: 'next-0.8.102' });
+
+    mockReleases(makeRelease('next-0.8.101', true), makeRelease('v0.8.3-beta.4', true), makeRelease('v0.7.0'));
+    expect((await checkForUpdates('beta')).latestTag).toBe('v0.8.3-beta.4');
+    expect((await checkForUpdates('stable')).latestTag).toBe('v0.7.0');
+
+    // A Next release published without the prerelease flag still stays off Stable.
+    mockReleases(makeRelease('next-0.8.101'), makeRelease('v0.7.0'));
+    expect((await checkForUpdates('stable')).latestTag).toBe('v0.7.0');
+  });
+
+  it('offers nothing on Next until a Next build is newer', async () => {
+    mockReleases(makeRelease('v0.8.3-beta.4', true), makeRelease('next-0.5.101', true));
+    expect((await checkForUpdates('next')).updateAvailable).toBe(false);
+  });
+
+  it('reads any unknown saved channel as Stable', () => {
+    expect(['stable', 'beta', 'next', 'nightly', undefined].map(parseUpdateChannel)).toEqual(['stable', 'beta', 'next', 'stable', 'stable']);
   });
 
   it('defaults to stable channel when not specified', async () => {
