@@ -47,8 +47,8 @@ export function suggestAlwaysOnName({ environment, directory, reposRoot, taken =
 export function alwaysOnDetail(row: AlwaysOnInfo, session?: Pick<SessionInfo, 'state' | 'waitingReason'>): string {
   switch (row.status) {
     case 'starting': return 'Starting';
-    case 'retrying': return `Restarting soon: ${row.error ?? 'ended unexpectedly'}`;
-    case 'failed': return `Not running: ${row.error ?? 'could not start'}`;
+    case 'retrying': return `Restarting: ${row.error ?? 'ended unexpectedly'}`;
+    case 'failed': return `Failed: ${row.error ?? 'could not start'}`;
     case 'stopped': return 'Stopped';
     default:
       if (session?.state === 'starting') return 'Starting';

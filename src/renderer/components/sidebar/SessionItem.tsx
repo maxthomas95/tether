@@ -321,7 +321,7 @@ export function SessionItem({
               <CliToolBadge session={session} />
               {session.alwaysOnId && (
                 <span className="cli-tool-badge always-on-badge" title="Starts with Tether and runs until you quit it">
-                  <Icon name="alwaysOn" size={11} />Always on
+                  Always on
                 </span>
               )}
               <span className="session-path-text">{nested || session.parked ? rowStatus.text : detail ?? abbreviatePath(session.workingDir)}</span>

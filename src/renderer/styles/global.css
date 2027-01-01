@@ -525,8 +525,8 @@ textarea:focus-visible,
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-.always-on-section .session-item { padding-left: 20px; }
-.always-on-section .session-item--active { padding-left: 18px; }
+.always-on-section .session-item { padding-left: 16px; }
+.always-on-section .session-item--active { padding-left: 14px; }
 .always-on-toggle { display: flex; align-items: center; gap: var(--space-1-5); }
 .always-on-explainer { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }
 .always-on-explainer strong { color: var(--text-primary); font-weight: 600; }
@@ -1005,10 +1005,11 @@ textarea:focus-visible,
   color: var(--text-secondary);
 }
 
-/* Wider than a CLI badge: the whole label has to be readable. */
+/* In a narrow sidebar the CLI badge gives way first, so what the session is doing stays readable. */
+.always-on-section .session-path-text { min-width: 57px; flex-shrink: 1000; }
+.always-on-section .cli-tool-badge { min-width: 0; padding: 0 3px; flex-shrink: 1; }
+.always-on-section .always-on-badge { flex-shrink: 0; }
 .always-on-badge {
-  gap: 3px;
-  max-width: none;
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
