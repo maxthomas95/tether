@@ -1974,36 +1974,17 @@ export function App() {
             <Icon name="plus" /> New session
           </button>
         </div>
+        <div className="sidebar-section-heading">
+          <span>Environments</span>
+          <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
+        </div>
         <div className="sidebar-content">
-          <AlwaysOnSection
-            rows={alwaysOn.rows}
-            sessions={sessions}
-            environmentById={environmentById}
-            activeSessionId={activeSessionId}
-            visibleSessionIds={visibleSessionIds}
-            paneLocations={paneLocations}
-            hiddenPaneIds={hiddenPaneIds}
-            onSelectSession={handleSelectSession}
-            onStart={id => { void alwaysOn.start(id, true); }}
-            onStop={row => { void alwaysOn.stop(row.id); }}
-            onRename={alwaysOn.rename}
-            onRemove={alwaysOn.remove}
-            onCopyHandoff={alwaysOn.copyHandoff}
-            onToggleNotificationsMuted={handleToggleNotificationsMuted}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-            onFocusPane={handleFocusPane}
-            getPreviewLines={handleGetPreviewLines}
-          />
-          <div className="sidebar-section-heading sidebar-section-heading--pinned">
-            <span>Environments</span>
-            <button className="icon-button" aria-label="Add environment" title="Add environment" onClick={() => setEnvDialogOpen(true)}><Icon name="plus" /></button>
-          </div>
           {environments.map((env, envIndex) => {
             const envSessions = sessionsForEnvironment(env, sidebarSessions);
             const groupEntries = groupSessions(envSessions, repoGroupPrefs.filter(p => p.environmentId === env.id));
             const isCollapsed = collapsedGroups.has(env.id);
-            const runningCount = envSessions.filter(isSessionActive).length;
+            const alwaysOnRows = sessionsForEnvironment(env, alwaysOn.rows);
+            const runningCount = envSessions.filter(isSessionActive).length + alwaysOnRows.filter(row => row.status === 'running').length;
 
             return (
               <div key={env.id} className="env-group">
@@ -2025,6 +2006,28 @@ export function App() {
                   onMove={direction => handleMoveEnvironment(env.id, direction)}
                   onDropEnvironment={handleDropEnvironment}
                 />
+                {!isCollapsed && (
+                  <AlwaysOnSection
+                    environment={env}
+                    rows={alwaysOnRows}
+                    sessions={sessions}
+                    activeSessionId={activeSessionId}
+                    visibleSessionIds={visibleSessionIds}
+                    paneLocations={paneLocations}
+                    hiddenPaneIds={hiddenPaneIds}
+                    onSelectSession={handleSelectSession}
+                    onStart={id => { void alwaysOn.start(id, true); }}
+                    onStop={row => { void alwaysOn.stop(row.id); }}
+                    onRename={alwaysOn.rename}
+                    onRemove={alwaysOn.remove}
+                    onCopyHandoff={alwaysOn.copyHandoff}
+                    onToggleNotificationsMuted={handleToggleNotificationsMuted}
+                    onDragStart={handleDragStart}
+                    onDragEnd={handleDragEnd}
+                    onFocusPane={handleFocusPane}
+                    getPreviewLines={handleGetPreviewLines}
+                  />
+                )}
                 {!isCollapsed && groupEntries.length > 0 && (
                   (() => {
                     const sortedEntries = sortRepoGroups(groupEntries, env.id);
@@ -2080,7 +2083,7 @@ export function App() {
                     ));
                   })()
                 )}
-                {!isCollapsed && groupEntries.length === 0 && (
+                {!isCollapsed && groupEntries.length === 0 && alwaysOnRows.length === 0 && (
                   <div className="session-item" style={{ opacity: 0.5 }}>
                     <span className="status-dot status-dot--idle" />
                     <div className="session-info">
@@ -2210,6 +2213,7 @@ export function App() {
         groupName={newSessionGroup?.name}
         onCreate={handleCreateFromDialog}
         onCreateAlwaysOn={alwaysOn.create}
+        alwaysOnNames={alwaysOn.rows.map(row => row.name)}
       />
       {moveTarget && movingSession && <MoveToGroupDialog
         session={movingSession}

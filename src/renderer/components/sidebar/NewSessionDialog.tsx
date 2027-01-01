@@ -10,7 +10,8 @@ import type { CliToolDef } from '../../../shared/cli-tools';
 import { onKeyActivate } from '../../utils/a11y';
 import { shouldHandleDialogEnter } from '../../utils/dialog-keyboard';
 import { submitAndClose } from '../../utils/submit-and-close';
-import { messageName, supportsMessaging, type CreateAlwaysOnOptions } from '../../../shared/always-on';
+import { MAX_ALWAYS_ON_NAME_LENGTH, messageName, supportsMessaging, type CreateAlwaysOnOptions } from '../../../shared/always-on';
+import { suggestAlwaysOnName } from '../../utils/always-on';
 import { buildLaunchRequest } from '../../utils/create-session-request';
 
 type CliFlagsPerTool = Partial<Record<CliToolId, string[]>>;
@@ -243,6 +244,8 @@ interface NewSessionDialogProps {
   onClose: () => void;
   onCreate: (request: CreateSessionOptions) => Promise<boolean>;
   onCreateAlwaysOn: (options: CreateAlwaysOnOptions) => Promise<boolean>;
+  /** Names already in use, so the suggested one is free. */
+  alwaysOnNames?: readonly string[];
   /** Optional environment to preselect when the dialog opens. Used by the welcome pane CTAs. */
   initialEnvId?: string;
   initialDirectory?: string;
@@ -250,7 +253,7 @@ interface NewSessionDialogProps {
   groupName?: string;
 }
 
-export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, initialEnvId, initialDirectory, groupName }: NewSessionDialogProps) {
+export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, alwaysOnNames, initialEnvId, initialDirectory, groupName }: NewSessionDialogProps) {
   const formId = useId();
   const [envId, setEnvId] = useState<string>('');
   const initializedOpen = useRef(false);
@@ -260,6 +263,8 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const [label, setLabel] = useState('');
   const [alwaysOn, setAlwaysOn] = useState(false);
   const [reachable, setReachable] = useState(false);
+  /** Null until edited, so the suggestion follows the folder and environment. */
+  const [alwaysOnNameInput, setAlwaysOnNameInput] = useState<string | null>(null);
   const [reposRoot, setReposRoot] = useState<string | null>(null);
   const [repoDirs, setRepoDirs] = useState<string[]>([]);
   const [showRepoConfig, setShowRepoConfig] = useState(false);
@@ -699,8 +704,26 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     if (dir) setDirectory(dir);
   };
 
-  // An always-on session needs a name; the folder's is the same default a plain session gets.
-  const alwaysOnName = label.trim() || directory.trim().split(/[\\/:]/).findLast(Boolean) || '';
+  const defaultAlwaysOnName = suggestAlwaysOnName({ environment: selectedEnv, directory, reposRoot, taken: alwaysOnNames });
+  const canMessage = supportsMessaging(cliTool);
+  const alwaysOnName = alwaysOnNameInput?.trim() || defaultAlwaysOnName;
+
+  /** An always-on session usually looks after every repo, so it starts from the folder that holds them. */
+  const toggleAlwaysOn = (checked: boolean) => {
+    setAlwaysOn(checked);
+    if (checked) setCreateWorktree(false);
+    if (!reposRoot || isSSH || isCoder) return;
+    const environmentDefault = typeof selectedEnv?.config?.defaultDir === 'string' ? selectedEnv.config.defaultDir : '';
+    // A folder the user picked is kept.
+    if (checked && (!directory.trim() || directory === environmentDefault)) setDirectory(reposRoot);
+    else if (!checked && directory === reposRoot) setDirectory(environmentDefault);
+  };
+
+  const changeEnvironment = (id: string) => {
+    setEnvId(id);
+    const isLocal = environments.find(env => env.id === id)?.type === 'local';
+    setDirectory(alwaysOn && isLocal && reposRoot ? reposRoot : '');
+  };
 
   /** The launch settings chosen in this dialog, for a session in `workingDir`. */
   const launchRequest = (workingDir: string, sessionLabel: string, extra: Partial<CreateSessionOptions> = {}): CreateSessionOptions =>
@@ -741,7 +764,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     const sourceDir = directory.trim();
     if (!sourceDir || creatingWorktree || creatingSession) return;
 
-    if (alwaysOn && !createWorktree) {
+    if (alwaysOn) {
       setCreatingSession(true);
       try {
         const launch = launchRequest(sourceDir, alwaysOnName);
@@ -915,6 +938,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     setLabel('');
     setAlwaysOn(false);
     setReachable(false);
+    setAlwaysOnNameInput(null);
     setEnvId('');
     setDirIsRepo(false);
     setCreateWorktree(false);
@@ -1055,7 +1079,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
               <select id="new-session-environment"
                 className="form-input"
                 value={envId}
-                onChange={e => { setEnvId(e.target.value); setDirectory(''); }}
+                onChange={e => changeEnvironment(e.target.value)}
               >
                 {environments.map(env => (
                   <option key={env.id} value={env.id}>
@@ -1095,6 +1119,59 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
             </div>
           )}
 
+          {activeTab === 'local' && (
+            <div className="form-group">
+              <div className="always-on-toggle">
+                <label className="form-radio-label">
+                  <input type="checkbox" checked={alwaysOn} onChange={e => toggleAlwaysOn(e.target.checked)} />
+                  <span>Always on</span>
+                </label>
+                <HelpAnchor page="sessions" anchor="always-on-sessions" label="Always-on sessions" />
+              </div>
+              <span className="form-hint">Keeps this session running in the background whenever Tether is open.</span>
+              {alwaysOn && (
+                <div className="always-on-options">
+                  <div className="always-on-explainer">
+                    <strong>How it works</strong>
+                    <ul>
+                      <li>Starts by itself when you open Tether, and restarts if it crashes.</li>
+                      <li>{canMessage && reachable
+                        ? 'Waits for work. It does nothing until you type in it or another session messages it.'
+                        : 'Waits for work. It does nothing until you open it and type.'}</li>
+                      <li>Stops when you quit Tether. Next time, it starts a new conversation.</li>
+                    </ul>
+                    {canMessage && <span>Good for a helper that is always there, such as one that runs builds on this machine for your other sessions.</span>}
+                  </div>
+                  <div>
+                    <label className="form-label" htmlFor={`${formId}-always-on-name`}>Name</label>
+                    <input id={`${formId}-always-on-name`}
+                      className="form-input"
+                      value={alwaysOnNameInput ?? defaultAlwaysOnName}
+                      maxLength={MAX_ALWAYS_ON_NAME_LENGTH}
+                      onChange={e => setAlwaysOnNameInput(e.target.value)}
+                      placeholder={defaultAlwaysOnName}
+                    />
+                  </div>
+                  {canMessage ? (
+                    <div>
+                      <label className="form-radio-label">
+                        <input type="checkbox" checked={reachable} onChange={e => setReachable(e.target.checked)} />
+                        <span>Let other Claude Code sessions message this one</span>
+                      </label>
+                      <span className="form-hint">
+                        {messageName(alwaysOnName) && <>They reach it as <code>{messageName(alwaysOnName)}</code>. </>}
+                        Turns on Remote Control, so sessions on your other machines can reach it through your Claude account.
+                        {reachable && ' To use it, choose Copy handoff instructions from its menu in the sidebar and paste them into the session that should send it work.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="form-hint">Other sessions can only message Claude Code. You give this one work by opening it.</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Profile picker */}
           {profiles.length > 0 && (
             <div className="form-group">
@@ -1124,7 +1201,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
           {/* === LOCAL TAB === */}
           {activeTab === 'local' && (
             <>
-              {!isSSH && !isCoder && reposRoot && repoDirs.length > 0 && (
+              {!isSSH && !isCoder && !alwaysOn && reposRoot && repoDirs.length > 0 && (
                 <div className="form-group">
                   <div className="form-label" id={`${formId}-quick-pick`}>Quick Pick</div>
                   <fieldset className="repo-picker" aria-labelledby={`${formId}-quick-pick`} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -1238,7 +1315,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                 </div>
               )}
 
-              {!isSSH && !isCoder && dirIsRepo && (
+              {!isSSH && !isCoder && !alwaysOn && dirIsRepo && (
                 <div className="form-group">
                   <label className="form-radio-label" style={{ cursor: 'pointer' }}>
                     <input
@@ -1280,37 +1357,15 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                 </div>
               )}
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="new-session-label">Label (optional)</label>
-                <input id="new-session-label"
-                  className="form-input"
-                  value={label}
-                  onChange={e => setLabel(e.target.value)}
-                  placeholder={createWorktree ? "Source repository name" : "Auto-generated from directory name"}
-                />
-              </div>
-
-              {!createWorktree && (
+              {!alwaysOn && (
                 <div className="form-group">
-                  <label className="form-radio-label">
-                    <input type="checkbox" checked={alwaysOn} onChange={e => setAlwaysOn(e.target.checked)} />
-                    <span>Always on</span>
-                  </label>
-                  <span className="form-hint">
-                    Starts with Tether, restarts if it crashes, and runs in the background until you open it. Quitting Tether stops it.
-                  </span>
-                  {alwaysOn && supportsMessaging(cliTool) && (
-                    <div style={{ marginTop: 8 }}>
-                      <label className="form-radio-label">
-                        <input type="checkbox" checked={reachable} onChange={e => setReachable(e.target.checked)} />
-                        <span>Let other Claude Code sessions message this one</span>
-                      </label>
-                      <span className="form-hint">
-                        {messageName(alwaysOnName) && <>They reach it as <code>{messageName(alwaysOnName)}</code>. </>}
-                        Turns on Remote Control, so sessions on your other machines can reach it through your Claude account.
-                      </span>
-                    </div>
-                  )}
+                  <label className="form-label" htmlFor="new-session-label">Label (optional)</label>
+                  <input id="new-session-label"
+                    className="form-input"
+                    value={label}
+                    onChange={e => setLabel(e.target.value)}
+                    placeholder={createWorktree ? "Source repository name" : "Auto-generated from directory name"}
+                  />
                 </div>
               )}
 

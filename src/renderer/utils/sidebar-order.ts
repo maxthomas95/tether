@@ -7,10 +7,10 @@ import { namedGroupId, namedGroupKey, sidebarGroupKey } from '../../shared/sessi
  */
 
 /** Sessions listed under an environment. A session with no environment belongs to the local one. */
-export function sessionsForEnvironment(
+export function sessionsForEnvironment<T extends { environmentId?: string | null }>(
   env: Pick<EnvironmentInfo, 'id' | 'type'>,
-  sessions: SessionInfo[],
-): SessionInfo[] {
+  sessions: readonly T[],
+): T[] {
   return sessions.filter(session => env.type === 'local'
     ? !session.environmentId || session.environmentId === env.id
     : session.environmentId === env.id);

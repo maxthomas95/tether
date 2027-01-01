@@ -1,6 +1,5 @@
-import { messageName, type AlwaysOnInfo } from '../../shared/always-on';
+import { MAX_ALWAYS_ON_NAME_LENGTH, messageName, type AlwaysOnInfo } from '../../shared/always-on';
 import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
-import { abbreviatePath } from './paths';
 
 /** What a row shows when it has no session yet, or its last start never got that far. */
 export function placeholderSession(row: AlwaysOnInfo): SessionInfo {
@@ -17,17 +16,44 @@ export function placeholderSession(row: AlwaysOnInfo): SessionInfo {
   };
 }
 
-/** Second line of a row: where it runs, or why it is not running. */
-export function alwaysOnDetail(row: AlwaysOnInfo, environment: EnvironmentInfo | undefined): string {
+const comparablePath = (path: string) => path.trim().replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
+
+/**
+ * A free name for a new always-on session: the folder it looks after, or the
+ * machine when it starts from the folder that holds every repo.
+ */
+export function suggestAlwaysOnName({ environment, directory, reposRoot, taken = [] }: {
+  environment: Pick<EnvironmentInfo, 'name' | 'type' | 'config'> | undefined;
+  directory: string;
+  reposRoot: string | null;
+  taken?: readonly string[];
+}): string {
+  const isLocal = !environment || environment.type === 'local';
+  const defaultDir = environment?.config?.defaultDir;
+  const wholeMachine = isLocal ? reposRoot : typeof defaultDir === 'string' ? defaultDir : '~';
+  const folder = directory.split(/[\\/:~]/).findLast(part => part.trim());
+  const subject = !folder || (wholeMachine && comparablePath(directory) === comparablePath(wholeMachine))
+    ? (isLocal ? 'pc' : environment.name)
+    : folder;
+  // The same text as the address other sessions use, so there is one name to remember.
+  const base = messageName(`${subject.slice(0, MAX_ALWAYS_ON_NAME_LENGTH - 10)} worker`).toLowerCase();
+  const used = new Set(taken.map(name => messageName(name).toLowerCase()));
+  let name = base;
+  for (let n = 2; used.has(messageName(name).toLowerCase()); n++) name = `${base}-${n}`;
+  return name;
+}
+
+/** Second line of a row: what it is doing, or why it is not running. */
+export function alwaysOnDetail(row: AlwaysOnInfo, session?: Pick<SessionInfo, 'state' | 'waitingReason'>): string {
   switch (row.status) {
     case 'starting': return 'Starting';
     case 'retrying': return `Restarting soon: ${row.error ?? 'ended unexpectedly'}`;
     case 'failed': return `Not running: ${row.error ?? 'could not start'}`;
     case 'stopped': return 'Stopped';
-    default: {
-      const folder = abbreviatePath(row.workingDir);
-      return environment && environment.type !== 'local' ? `${environment.name} · ${folder}` : folder;
-    }
+    default:
+      if (session?.state === 'starting') return 'Starting';
+      if (session?.state === 'running') return 'Working';
+      return session?.state === 'waiting' && session.waitingReason === 'permission' ? 'Needs you' : 'Ready';
   }
 }
 

@@ -126,17 +126,53 @@ async function waitForDebounce() {
 }
 
 describe('always on', () => {
-  it('saves the chosen launch settings under the folder name when no label is given', async () => {
-    const { onCreate, onCreateAlwaysOn, onClose } = await render({ initialDirectory: 'C:\\repo\\tether' });
+  const nameBox = () => byId('-always-on-name');
+  const directory = () => $<HTMLInputElement>('#new-session-directory')!;
+
+  it('starts from the repos folder with a name filled in and no repo picker', async () => {
+    api.scanReposDir.mockResolvedValue([`${REPOS_ROOT}\\app`]);
+    const { onCreate, onCreateAlwaysOn, onClose } = await render();
+    expect(text()).toContain('Quick Pick');
     await click(checkbox('Always on'));
+    expect(text()).not.toContain('Quick Pick');
+    expect($('#new-session-label')).toBeNull();
+    expect(directory().value).toBe(REPOS_ROOT);
+    expect(nameBox().value).toBe('pc-worker');
+    expect(text()).toContain('It does nothing until you open it and type.');
     await click(checkbox('message this one'));
-    expect(text()).toContain('They reach it as tether.');
+    expect(text()).toContain('They reach it as pc-worker.');
+    expect(text()).toContain('or another session messages it.');
+    expect(text()).toContain('Copy handoff instructions');
     await click(primary());
     expect(onCreate).not.toHaveBeenCalled();
     expect(onCreateAlwaysOn).toHaveBeenCalledWith({
-      name: 'tether', reachable: true, launch: expect.objectContaining({ workingDir: 'C:\\repo\\tether', cliTool: 'claude' }),
+      name: 'pc-worker', reachable: true, launch: expect.objectContaining({ workingDir: REPOS_ROOT, cliTool: 'claude' }),
     });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says that only Claude Code can be messaged', async () => {
+    config.defaultCliTool = 'codex';
+    await render();
+    await click(checkbox('Always on'));
+    expect(checkbox('message this one')).toBeUndefined();
+    expect(text()).toContain('Other sessions can only message Claude Code.');
+  });
+
+  it('keeps a folder that was already picked, and undoes only its own change', async () => {
+    await render({ initialDirectory: 'C:\\other\\tether' });
+    await click(checkbox('Always on'));
+    expect(directory().value).toBe('C:\\other\\tether');
+    expect(nameBox().value).toBe('tether-worker');
+    await click(checkbox('Always on'));
+    expect(directory().value).toBe('C:\\other\\tether');
+
+    await view.dispose();
+    view = createView();
+    await render();
+    await click(checkbox('Always on'));
+    await click(checkbox('Always on'));
+    expect(directory().value).toBe('');
   });
 });
 

@@ -10,6 +10,7 @@ const paths = {
   restore: 'M8 8h13v13H8zM3 16V3h13',
   broadcast: 'M3 7h16m-4-4 4 4-4 4M3 17h16m-4-4 4 4-4 4',
   folder: 'M3 7V5h6l2 2h10v13H3z',
+  alwaysOn: 'M12 12c-2-3-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1 6-4s4-4 6-4a4 4 0 0 1 0 8c-2 0-4-1-6-4',
   chevron: 'm9 5 7 7-7 7',
 } as const;
 

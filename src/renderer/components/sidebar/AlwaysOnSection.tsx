@@ -6,9 +6,10 @@ import { isEndedState } from '../../utils/session-status';
 import { SessionItem, type SessionMenuItem } from './SessionItem';
 
 interface AlwaysOnSectionProps {
+  environment: EnvironmentInfo;
+  /** The always-on sessions that run in this environment. */
   rows: AlwaysOnInfo[];
   sessions: SessionInfo[];
-  environmentById: ReadonlyMap<string, EnvironmentInfo>;
   activeSessionId: string | null;
   visibleSessionIds: ReadonlySet<string>;
   paneLocations: ReadonlyMap<string, PaneLocation>;
@@ -26,13 +27,9 @@ interface AlwaysOnSectionProps {
   getPreviewLines: (sessionId: string) => string[];
 }
 
-function machineName(environment: EnvironmentInfo | undefined): string {
-  return environment && environment.type !== 'local' ? environment.name : 'my PC';
-}
-
-/** Sessions that run whenever Tether does. Hidden until there is one; New session creates them. */
+/** An environment's always-on sessions, above its folders. Hidden until there is one; New session creates them. */
 export function AlwaysOnSection(props: Readonly<AlwaysOnSectionProps>) {
-  const { rows, sessions, environmentById } = props;
+  const { environment, rows, sessions } = props;
   if (rows.length === 0) return null;
 
   const menuFor = (row: AlwaysOnInfo, ended: boolean): SessionMenuItem[] => {
@@ -40,17 +37,14 @@ export function AlwaysOnSection(props: Readonly<AlwaysOnSectionProps>) {
     if (ended) items.push({ label: row.status === 'retrying' ? 'Start now' : 'Start', onSelect: () => props.onStart(row.id) });
     if (row.status === 'retrying') items.push({ label: 'Stop restarting', onSelect: () => props.onStop(row) });
     if (row.reachable) {
-      const environment = row.environmentId ? environmentById.get(row.environmentId) : undefined;
-      items.push({ label: 'Copy handoff instructions', onSelect: () => props.onCopyHandoff(row, machineName(environment)) });
+      const machine = environment.type === 'local' ? 'my PC' : environment.name;
+      items.push({ label: 'Copy handoff instructions', onSelect: () => props.onCopyHandoff(row, machine) });
     }
     return items;
   };
 
   return (
-    <section className="always-on-section" aria-label="Always on">
-      <div className="sidebar-section-heading">
-        <span title="These start with Tether and run until you quit it">Always on</span>
-      </div>
+    <section className="always-on-section" aria-label={`Always on in ${environment.name}`}>
       {rows.map(row => {
         const live = row.sessionId ? sessions.find(session => session.id === row.sessionId) : undefined;
         const session = live ?? placeholderSession(row);
@@ -59,7 +53,7 @@ export function AlwaysOnSection(props: Readonly<AlwaysOnSectionProps>) {
           <SessionItem
             key={row.id}
             session={session}
-            detail={alwaysOnDetail(row, row.environmentId ? environmentById.get(row.environmentId) : undefined)}
+            detail={alwaysOnDetail(row, live)}
             extraMenuItems={menuFor(row, isEndedState(session.state))}
             isActive={live !== undefined && live.id === props.activeSessionId}
             isVisibleInLayout={live ? props.visibleSessionIds.has(live.id) : false}

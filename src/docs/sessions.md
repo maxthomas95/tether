@@ -74,9 +74,20 @@ Claude Code and GitHub Copilot transcript lookups require a full session UUID. I
 
 ## Always-on Sessions
 
-An always-on session runs whenever Tether is open. Check **Always on** in New session under **Existing directory**, and set the environment, CLI tool, launch profile and flags as usual. It works with every CLI and with Local, SSH and Coder environments.
+An always-on session is an ordinary CLI session that Tether keeps running in the background whenever it is open. It waits at its prompt and does nothing until you type in it or, for Claude Code, another session messages it. Use one for a helper you want ready all the time, such as a session on your PC that runs builds for sessions on other machines.
 
-Always-on sessions have their own section at the top of the sidebar. They start in the background when Tether starts, without taking a pane; click one to open it, and close its pane to send it back. **Quitting Tether stops them.** They run on your PC or through its connection, so they also pause while the PC sleeps.
+To set one up:
+
+1. In New session, under **Existing directory**, choose the environment and CLI tool, then check **Always on**. It works with every CLI and with Local, SSH and Coder environments.
+2. Check the folder and name Tether filled in. A local session starts in your repos directory, so it can work in every repo there. Pick a single repo instead if that is all it should look after; a folder you already picked is kept.
+3. For Claude Code, check **Let other Claude Code sessions message this one** if they should be able to hand it work.
+4. Choose **Create session**. It opens once, so you can answer any first-run prompt, such as trusting the folder. Then close its pane; the session keeps running.
+
+To give it work, click it in the sidebar and type, or [have another session message it](#let-other-sessions-message-it).
+
+It sits at the top of its environment in the sidebar with an **Always on** badge, and shows what it is doing: **Ready** (waiting for work), **Working**, or **Needs you** (stopped at a permission prompt). Hover over it to see its folder.
+
+**Quitting Tether stops it.** It runs on your PC or through its connection, so it also pauses while the PC sleeps.
 
 - Each time Tether starts, an always-on session begins a new conversation. It starts even when **Restore sessions on launch** is off.
 - If it ends unexpectedly, Tether restarts it after a short wait and resumes the same conversation where the CLI supports that. After five quick failures in a row it stops trying and tells you. A remote machine that cannot be reached is retried every few minutes; a refused sign-in or a missing Vault login is not.
@@ -91,7 +102,7 @@ Tether only keeps the session running. It does not send it work or read its repl
 
 For Claude Code, check **Let other Claude Code sessions message this one**. Tether starts it with `--name` and `--remote-control`, so a Claude Code session on the same PC, or on another machine with Remote Control on, can hand it work and get a reply. Messages between machines go through your Claude account. The dialog shows the name other sessions use; spaces become dashes. A new name takes effect the next time the session starts.
 
-Choose **Copy handoff instructions** from its menu and paste the text into the session that should hand work over.
+Choose **Copy handoff instructions** from its menu in the sidebar and paste the text into the session that should hand work over. Then ask that session for what you need, for example "have pc-worker run the Android build and tell me if it passes".
 
 - The folder must already be trusted by Claude Code. The session opens once when you create it so you can answer that prompt.
 - Claude Code decides what a message may do. With permission prompts on, the session stops and asks as it would for you. A session that skips permission prompts may hold a message until you approve it.
@@ -264,7 +275,7 @@ Use a named group when sessions belong together but their folders don't show it,
 - **Take a session out:** choose **Move to group… → No group**, or drag it back onto the group for its folder.
 - **Remove the group:** right-click its header and choose **Ungroup sessions**. The sessions stay open and go back under their folders. An empty group stays in the sidebar until you choose **Delete group**.
 
-Grouping only changes the sidebar. It never changes a session's working directory or restarts it. Groups are remembered across restarts, and a duplicated or restarted session stays in its group. Sessions launched from a workspace recipe start under their folders. [Always-on sessions](#always-on-sessions) keep their own section.
+Grouping only changes the sidebar. It never changes a session's working directory or restarts it. Groups are remembered across restarts, and a duplicated or restarted session stays in its group. Sessions launched from a workspace recipe start under their folders. [Always-on sessions](#always-on-sessions) stay at the top of their environment instead.
 
 ## Bulk Actions on a Group
 
