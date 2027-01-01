@@ -10,7 +10,9 @@ let source: string;
 let service: GifPanelService;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'tether-gif-test-'));
+  // The temp folder can be a short path (C:\Users\RUNNER~1). The service stores
+  // resolved paths, as the folder picker's are, so start from one.
+  root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'tether-gif-test-')));
   source = path.join(root, 'collection');
   await fs.mkdir(source);
   service = new GifPanelService({ enabled: true }, () => {});
@@ -19,7 +21,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('tether-gif-test-')) throw new Error('Invalid test directory');
+  if (path.dirname(root) !== await fs.realpath(os.tmpdir()) || !path.basename(root).startsWith('tether-gif-test-')) throw new Error('Invalid test directory');
   await fs.rm(root, { recursive: true, force: true });
 });
 
