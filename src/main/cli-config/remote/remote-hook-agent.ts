@@ -4,7 +4,7 @@ import { createLogger } from '../../logger';
 import { handleConnection, type HookEventHandler, type TokenValidator } from '../hook-frame-server';
 import { helperCommand, mergeClaudeSettings, scrubClaudeSettings, hasTetherClaudeHooks } from '../claude-settings-overlay';
 import { mergeCodexConfig, scrubCodexConfig, hasTetherCodexNotify } from '../codex-config-overlay';
-import { SENTINEL_TOKEN } from '../overlay-common';
+import { HOOK_ENV, SENTINEL_TOKEN } from '../overlay-common';
 import type { ControlConnection, ControlConnectionFactory, RemoteFileOps } from './control-connection';
 
 const log = createLogger('remote-hook-agent');
@@ -145,7 +145,7 @@ export class RemoteHookAgent {
       const envFilePath = this.envFilePathFor(sessionId);
       await this.writeSessionEnvFile(files, sessionId, envFilePath);
       this.sessions.set(sessionId, { cliTool, envFilePath });
-      return { TETHER_HOOK_ENV_FILE: envFilePath };
+      return { [HOOK_ENV.envFile]: envFilePath };
     } finally {
       this.pendingAttaches -= 1;
       this.runDeferredTeardown();
@@ -406,9 +406,9 @@ export class RemoteHookAgent {
   private async writeSessionEnvFile(files: RemoteFileOps, sessionId: string, envFilePath: string): Promise<void> {
     const token = this.deps.issueToken(sessionId);
     const content = [
-      `TETHER_HOOK_SOCKET=${this.socketEnvValue}`,
-      `TETHER_HOOK_TOKEN=${token}`,
-      `TETHER_SESSION_ID=${sessionId}`,
+      `${HOOK_ENV.socket}=${this.socketEnvValue}`,
+      `${HOOK_ENV.token}=${token}`,
+      `${HOOK_ENV.sessionId}=${sessionId}`,
       '',
     ].join('\n');
     // 0600 at create; chmod again in case the server applied its umask over

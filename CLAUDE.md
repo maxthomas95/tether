@@ -40,6 +40,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode
 | `ROADMAP.md` | Pre-1.0 polish plan and post-1.0 plans |
 | `docs/ARCHITECTURE.md` | System diagram, component design, data schema, IPC design, key decisions |
 | `docs/TRANSPORT_DESIGN.md` | Transport interface (TypeScript), Local/SSH/Coder adapter specs, data flow |
+| `docs/NEXT_CHANNEL.md` | Tether Next: the private build of the `next` branch, and its branch rules |
 | `docs/1.0_RELEASE_CHECKLIST.md` | Release-mechanics gates (audit, signing, fuses, smoke) for tagging 1.0 |
 | `src/docs/*.md` | In-app help docs (rendered in the docs window) |
 | `docs/archive/` | Historical originals — `PRODUCT_SPEC.md`, `MVP_SCOPE.md`, `UI_DESIGN.md`. Frozen reference, not maintained. |
@@ -222,6 +223,7 @@ src/
     coder/workspace-service.ts        # Coder CLI workspace list/create + template API lookup
     cli-maintenance/                  # Temporary native version/update terminals
     workspace-recipes/                # Recipe persistence, validation and fresh launches
+    always-on/                        # Sessions main starts with the app and restarts after a crash
     pip/                              # Optional bounded AI comments and consented prompt context
     vault/
       vault-client.ts                 # HashiCorp Vault REST client
@@ -289,6 +291,7 @@ src/
         RepoGroup.tsx                 # Groups sessions by working directory
         ResumeChatDialog.tsx          # Pick a Claude/Codex transcript to resume
         ChildAgentRows.tsx            # Collapsible subagent rows under a Claude session
+        AlwaysOnSection.tsx           # Always-on sessions, above the environments
         SessionItem.tsx               # Session row with context menu + inline rename
         SidebarResizeHandle.tsx
         VaultStatusPill.tsx           # Vault auth/expiry indicator

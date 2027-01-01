@@ -67,6 +67,8 @@ export default tseslint.config(
         MAIN_WINDOW_VITE_DEV_SERVER_URL: 'readonly',
         MAIN_WINDOW_VITE_NAME: 'readonly',
         __APP_VERSION__: 'readonly',
+        __TETHER_CHANNEL__: 'readonly',
+        __TETHER_COMMIT__: 'readonly',
       },
     },
     plugins: {

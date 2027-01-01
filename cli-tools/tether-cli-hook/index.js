@@ -33,12 +33,18 @@
 
 const net = require('node:net');
 const fs = require('node:fs');
+const path = require('node:path');
 
-let SOCKET = process.env.TETHER_HOOK_SOCKET;
-let TOKEN = process.env.TETHER_HOOK_TOKEN;
-let SESSION_ID = process.env.TETHER_SESSION_ID;
-const ENV_FILE = process.env.TETHER_HOOK_ENV_FILE;
-const DEBUG_LOG = process.env.TETHER_HOOK_LOG_PATH;
+// Tether Next runs beside an installed Tether, and both copies' hooks fire for
+// every CLI session. Each reads only its own variables, so a session reports
+// to the copy that started it. Tether Next keeps its helper in this folder.
+const PREFIX = path.basename(__dirname) === 'tether-next-hook' ? 'TETHER_NEXT_' : 'TETHER_';
+
+let SOCKET = process.env[`${PREFIX}HOOK_SOCKET`];
+let TOKEN = process.env[`${PREFIX}HOOK_TOKEN`];
+let SESSION_ID = process.env[`${PREFIX}SESSION_ID`];
+const ENV_FILE = process.env[`${PREFIX}HOOK_ENV_FILE`];
+const DEBUG_LOG = process.env[`${PREFIX}HOOK_LOG_PATH`];
 
 // Remote fallback: when the inline vars are absent but Tether provided an
 // env-file pointer, read the values from the file. Inline vars always win,
@@ -50,9 +56,9 @@ if ((!SOCKET || !TOKEN || !SESSION_ID) && ENV_FILE) {
       if (eq <= 0) continue;
       const key = line.slice(0, eq).trim();
       const value = line.slice(eq + 1).trim();
-      if (key === 'TETHER_HOOK_SOCKET' && !SOCKET) SOCKET = value;
-      else if (key === 'TETHER_HOOK_TOKEN' && !TOKEN) TOKEN = value;
-      else if (key === 'TETHER_SESSION_ID' && !SESSION_ID) SESSION_ID = value;
+      if (key === `${PREFIX}HOOK_SOCKET` && !SOCKET) SOCKET = value;
+      else if (key === `${PREFIX}HOOK_TOKEN` && !TOKEN) TOKEN = value;
+      else if (key === `${PREFIX}SESSION_ID` && !SESSION_ID) SESSION_ID = value;
     }
   } catch { /* unreadable env file → degrade via the no-env exit below */ }
 }

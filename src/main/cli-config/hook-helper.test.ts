@@ -65,6 +65,31 @@ function runHelper(args: {
 }
 
 describe('tether-cli-hook helper (end-to-end against the bridge)', () => {
+  it('reports only to the Tether that started the session when two are installed', async () => {
+    const events: HookEvent[] = [];
+    const bridge = await createHookBridge((e) => events.push(e));
+    handles.push(bridge);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-next-helper-'));
+    const nextHelper = path.join(root, 'tether-next-hook', 'index.js');
+    fs.mkdirSync(path.dirname(nextHelper));
+    fs.copyFileSync(helperPath, nextHelper);
+    const run = (helper: string, prefix: string) => new Promise<void>((resolve) => {
+      const env = { ...process.env, [`${prefix}HOOK_SOCKET`]: bridge.socketPath, [`${prefix}HOOK_TOKEN`]: bridge.token, [`${prefix}SESSION_ID`]: prefix };
+      const child = spawn(process.execPath, [helper, '--claude'], { env }); // NOSONAR(typescript:S4036)
+      child.stdin.end(JSON.stringify({ hook_event_name: 'Stop' }));
+      child.on('exit', () => setTimeout(resolve, 50));
+    });
+    try {
+      await run(nextHelper, 'TETHER_');
+      await run(helperPath, 'TETHER_NEXT_');
+      expect(events).toEqual([]);
+      await run(nextHelper, 'TETHER_NEXT_');
+      expect(events).toEqual([expect.objectContaining({ tetherSessionId: 'TETHER_NEXT_', type: 'turn_complete' })]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(['idle_prompt', 'auth_success', 'elicitation_dialog', 'elicitation_complete', 'elicitation_response'])(
     'forwards the Claude %s notification contract', async (notificationType) => {
       const events: HookEvent[] = [];
