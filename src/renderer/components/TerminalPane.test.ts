@@ -165,6 +165,16 @@ it('parks a waiting pane in place without reattaching xterm or offering broadcas
   expect(manager.detachPane).not.toHaveBeenCalled();
 });
 
+it('takes keyboard focus on mount only as the focused split pane', () => {
+  const focusOnAttach = () => vi.mocked(manager.attachToPane).mock.lastCall?.[3];
+  render('focused', { isFocused: true, canvas: false });
+  expect(focusOnAttach()).toBe(true);
+  render('other', { isFocused: false, canvas: false });
+  expect(focusOnAttach()).toBe(false);
+  render('on-canvas', { isFocused: true, canvas: true });
+  expect(focusOnAttach()).toBe(false);
+});
+
 describe('ended sessions', () => {
   function renderEnded(state: 'stopped' | 'dead') {
     render('session-a', {
