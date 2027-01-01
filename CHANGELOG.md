@@ -1,5 +1,39 @@
 # Changelog — Tether
 
+## [0.8.3-beta.4] — 2027-01-01
+
+This Windows beta is the candidate for 1.0. It fixes problems found since [0.8.2-beta.3](https://github.com/maxthomas95/tether/releases/tag/v0.8.2-beta.3) and updates dependencies. The one addition is a third update channel, **Next**.
+
+### Installing and updating
+
+- **Setup no longer breaks folder links in the Tether it launches.** If you left "Launch Tether" checked in 0.8.2, that Tether and its terminals could not follow junctions or symlinks (error 448), which broke pnpm, `npm link` and the Codex daemon until you restarted Tether (#396).
+- **Taskbar pins move to the new location** when you upgrade from 0.8.1 or earlier. Running this Setup also repairs a pin that 0.8.2 left broken (#398).
+
+### Sessions and terminals
+
+- **Typing no longer stalls with several Coder sessions open.** Tether started a new `coder ssh` process for every usage check, which could freeze all terminals on some PCs. It now keeps one reader per workspace (#404).
+- **Links open once in CLIs that handle the mouse themselves,** such as Codex. Ctrl+Shift+click still opens a link through Tether (#394).
+- The child agent summary stays on one line in a narrow sidebar (#402).
+- Session details, CLI tools, usage history and Settings have clearer grouping and more consistent controls (#395).
+
+### Next update channel
+
+**Settings → Update channel** has a third choice, **Next**, for experimental builds of work in progress. **Next will have bugs, and you use it at your own risk.** Stable and Beta never show Next builds. No Next build is published yet (#417).
+
+The [security policy](https://github.com/maxthomas95/tether/blob/main/SECURITY.md) now says what each channel gets. Stable receives security fixes without new features.
+
+### Dependencies
+
+Electron is updated to 45.8.2. Diagnostics export uses a newer zip library, and the optional Inter font is updated. Other runtime and build dependencies are current, with no known vulnerabilities reported by `npm audit` (#400, #401, #410, #411, #412, #415, #416).
+
+### Upgrading and testing
+
+Quit Tether, then run `Tether-0.8.3-Setup.exe` as your normal Windows user. Quitting stops running terminals. Your settings and workspace stay in `%APPDATA%\Tether`. Update notifications link to the download; installation is manual.
+
+Please check that a taskbar pin opens the updated app, that terminals can enter linked folders after you launch Tether from Setup, and that Ctrl+click in Codex opens one tab. Builds are unsigned, so compare your download with `SHA256SUMS`. The stable release remains [0.7.0](https://github.com/maxthomas95/tether/releases/tag/v0.7.0).
+
+---
+
 ## [0.8.2-beta.3] — 2026-12-13
 
 This Windows beta focuses on the new installer (#392). **You can now choose where Tether is installed**, including a folder on another local drive. Setup also lets you choose whether to create a desktop shortcut.
