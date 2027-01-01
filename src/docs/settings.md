@@ -46,7 +46,7 @@ Choose which release track you follow:
 
 - **Stable** — only shows final, numbered releases (e.g. `v0.7.0`). This is the default.
 - **Beta** — also shows pre-release builds (e.g. `v0.8.0-beta.1`) with finished features and fixes before they graduate to stable.
-- **Next (experimental)** — only shows builds of work in progress (e.g. `next-0.8.101`).
+- **Next (experimental)** — only shows builds of work in progress (e.g. `next-1.0.101`).
 
 The channel takes effect on the next update check.
 

@@ -86,7 +86,10 @@ export function TerminalPane({
       return;
     }
 
-    termManager.attachToPane(paneId, sessionId, container, !canvas);
+    // Several panes can mount at once: leaving a maximized pane, restoring a
+    // workspace. Only the focused one may take the keyboard, or the last to
+    // mount would win and typing would reach the wrong session.
+    termManager.attachToPane(paneId, sessionId, container, !canvas && isFocused);
 
     return () => {
       termManager.clearFindInPane(paneId);
