@@ -305,6 +305,14 @@ describe('terminal session lifecycle', () => {
     expect(original.focus).not.toHaveBeenCalled();
   });
 
+  it('writes output that arrived before the terminal existed, ahead of later output', () => {
+    api.writeData('a', '\x1b[c');
+    api.writeData('a', '\x1b[?9001h');
+    api.getOrCreate('a');
+    api.writeData('a', 'hello');
+    expect(terminal('a').write.mock.calls).toEqual([['\x1b[c\x1b[?9001h'], ['hello']]);
+  });
+
   it('searches the focused pane without writing process input and keeps the addon through detach', () => {
     const first = pane();
     api.attachToPane('left', 'a', first);
