@@ -142,6 +142,7 @@ npm run lint         # ESLint, including SonarQube rules (see docs/SONAR.md)
 npm run lint:changed # Lint only files changed since main — local Sonar new-code check
 npm test             # Vitest tests
 npm run test:packaging # Packaging helper tests
+npm run test:e2e     # Click through the packaged app (needs out/Tether-win32-x64 or TETHER_E2E_APP)
 ```
 
 Also run `npm run audit:security` and the documented dependency gates when relevant. For packaging changes, run `npm run package` and `npm run verify:package`; releases also require `npm run make` and packaged runtime smoke. CI separately audits root/runtime dependencies; see `.github/workflows/ci.yml` and `docs/DEPENDENCY_SECURITY.md`. Settings has ten sections, including CLI tools and Pip. See `src/docs/settings.md` for controls and save behavior.
