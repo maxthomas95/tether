@@ -6,7 +6,7 @@ Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **Fil
 - [Appearance](#appearance) — theme previews, UI font, and interface density
 - [Terminal](#terminal) — terminal font, cursor shape, and scrollback
 - [Sessions](#sessions) — launch profiles, default env vars and status hooks
-- [CLI tools](#cli-tools) — Claude, Codex, OpenCode, Copilot and Grok launch defaults, updates and native controls
+- [CLI tools](#cli-tools) — Claude, Codex, Grok, Antigravity, OpenCode and Copilot launch defaults, updates and native controls
 - [Notifications](#notifications) — desktop notification triggers and suppression
 - [Shortcuts](#shortcuts) — keyboard shortcut customization
 - [Integrations](#integrations) — Vault, Git providers, SSH known hosts
@@ -22,7 +22,7 @@ Use **Save** to apply settings changes. Theme selection previews immediately and
 Controls what happens to your sessions when you quit and relaunch Tether:
 
 - **Restore sessions on launch** — reopen your saved workspace when Tether starts. Split orientation, slots and focus are restored within your pane limit. Stopped sessions stay stopped until restarted.
-- **Resume previous conversations** — reopen a saved Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, or Grok Build conversation when its local history is available. SSH and Coder Claude/Codex sessions also resume when Tether saved their native conversation ID and the remote history still exists; a remote Claude session without that history starts fresh under the same ID. For remote Grok Build sessions, see [Grok Build](sessions.md#grok-build).
+- **Resume previous conversations** — reopen a saved Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, or GitHub Copilot CLI conversation when its local history is available. SSH and Coder Claude/Codex sessions also resume when Tether saved their native conversation ID and the remote history still exists; a remote Claude session without that history starts fresh under the same ID. For remote Grok Build sessions, see [Grok Build](sessions.md#grok-build); remote [Antigravity CLI](sessions.md#antigravity-cli) sessions always start fresh.
 - **Show a badge on resumed sessions** — shows ↻ for verified local history, ↻? when a remote resume was requested but history is unverified, and **Fresh** when the local history check fell back to a new conversation. Session details also shows the outcome.
 - **Enable conversation resume** — lets you manually pick an older conversation for any of those tools in a local working directory. See [Sessions](sessions.md#resume-conversation).
 
@@ -198,6 +198,10 @@ affected CLI uses output-cadence estimates unless its other Tether hooks are
 available. Terminal redraws cannot override a received completion or permission
 signal.
 
+Tether also adds its own hooks for [Grok Build](sessions.md#grok-build) and
+[Antigravity CLI](sessions.md#antigravity-cli) when they are installed, and removes
+them when it quits.
+
 SSH environments can extend this to their remote hosts, but only with a second, per-environment opt-in — see [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). With the global toggle on and the environment checkbox off, remote sessions stay on cadence-only detection and nothing is written to the host.
 
 ### Default environment variables
@@ -225,19 +229,19 @@ When you pick a profile, env vars merge in this order: global defaults → envir
 
 ## CLI tools
 
-Pick the **Default tool**, then choose a tab under **Launch defaults** (Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode or Grok Build) to edit that tool's defaults and flags. The tab of the default tool is marked **default**. The same native launch controls are available in the per-tool launch profile editor under **Sessions**. **Save** applies defaults to future sessions; running sessions keep their launch settings. Use **Manage CLI tools…** for version checks and updates.
+Pick the **Default tool**, then choose a tab under **Launch defaults** (Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode or GitHub Copilot CLI) to edit that tool's defaults and flags. The tab of the default tool is marked **default**. The same native launch controls are available in the per-tool launch profile editor under **Sessions**. **Save** applies defaults to future sessions; running sessions keep their launch settings. Use **Manage CLI tools…** for version checks and updates.
 
 ### Default CLI tool
 
-**Default tool** is the CLI preselected when you open the New Session dialog. Pick Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, Grok Build, or Custom. Custom also stores the binary name/path to prefill in the session form.
+**Default tool** is the CLI preselected when you open the New Session dialog. Pick Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, GitHub Copilot CLI, or Custom. Custom also stores the binary name/path to prefill in the session form.
 
 ### Default CLI flags (per tool)
 
-**Launch defaults** are command-line flags appended whenever a session of that CLI tool is launched. Separate presets are available for Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, and Grok Build. Tick **Common flags**, or type any other flag under **Other flags** and choose **Add flag**. A flag set through a guided field, such as Claude's model, is shown in that field only. Custom binaries accept flags in the New Session dialog; they do not have a preset tab here. Multi-token entries like `--permission-mode plan` are split on whitespace. Entries in `--flag=value` form are kept together. This is not a shell-style quoted-argument parser.
+**Launch defaults** are command-line flags appended whenever a session of that CLI tool is launched. Separate presets are available for Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, and GitHub Copilot CLI. Tick **Common flags**, or type any other flag under **Other flags** and choose **Add flag**. A flag set through a guided field, such as Claude's model, is shown in that field only. Custom binaries accept flags in the New Session dialog; they do not have a preset tab here. Multi-token entries like `--permission-mode plan` are split on whitespace. Entries in `--flag=value` form are kept together. This is not a shell-style quoted-argument parser.
 
-### Claude Code, OpenCode and Grok Build
+### Claude Code, Grok Build, Antigravity CLI and OpenCode
 
-Claude and Grok have a guided model field; OpenCode has model (`provider/model`) and agent fields. Enter identifiers supported by the installed CLI, or clear a field to use the CLI's own configuration. Controls update the corresponding native flags and preserve unrelated flags. Incomplete or combined manual presets must be resolved under **Other flags** before guided edits can apply. Tether does not edit these tools' native configuration or request account information. Claude status hooks are controlled under **Sessions → Advanced session options**; usage for every supported CLI remains under **Usage**.
+Claude and Grok have a guided model field; Antigravity has model and agent fields, and OpenCode has model (`provider/model`) and agent fields. Enter identifiers supported by the installed CLI, or clear a field to use the CLI's own configuration. Controls update the corresponding native flags and preserve unrelated flags. Incomplete or combined manual presets must be resolved under **Other flags** before guided edits can apply. Tether does not edit these tools' native configuration or request account information. Claude status hooks are controlled under **Sessions → Advanced session options**; usage for every supported CLI remains under **Usage**.
 
 ### Codex
 
@@ -270,13 +274,14 @@ Set **Codex quota warning** to the percentage remaining at which you want an in-
 ### CLI updates
 
 Open **File → CLI Tools…**, or **Settings → CLI tools → Manage CLI tools…**, to check
-versions and update **Codex CLI**, **Claude Code**, **OpenCode**, or **Grok Build**. Choose the local
+versions and update **Claude Code**, **Codex CLI**, **Grok Build**, **Antigravity CLI**, or **OpenCode**. Choose the local
 machine, an SSH environment, or a Coder workspace. A session's **Check / update CLI…**
 menu action preselects its launch environment, including PATH and CLI home variables.
 
 Review the **Update command** beside the action buttons. The output pane comes into
 view when you start a check or update. **Check version** shows the executable path and
-installed version. **Update** runs `codex update`, `claude update`, or `opencode upgrade`, then
+installed version. **Update** runs `claude update`, `codex update`, `grok update`,
+`agy update`, or `opencode upgrade`, then
 runs the version check again. Native output and interactive prompts appear unchanged.
 Output tabs retain the executable path, version before, updater output, and version
 after separately, including on Windows where starting a command can clear its screen.

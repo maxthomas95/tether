@@ -7,6 +7,7 @@
 //   node index.js --codex <json>  # Codex notify passes payload as argv[1]
 //   node index.js --codex-hook    # reads Codex lifecycle hook payload from stdin
 //   node index.js --grok          # reads Grok Build hook payload from stdin
+//   node index.js --antigravity   # reads Antigravity CLI hook payload from stdin
 //
 // Environment (set by Tether at CLI spawn time, inherited through the CLI
 // process to this helper):
@@ -87,7 +88,11 @@ if (!SOCKET || !TOKEN || !SESSION_ID) {
 }
 
 const mode = process.argv[2];
-if (mode !== '--claude' && mode !== '--codex' && mode !== '--codex-hook' && mode !== '--grok') {
+const SOURCES = {
+  '--claude': 'claude', '--codex': 'codex', '--codex-hook': 'codex', '--grok': 'grok', '--antigravity': 'antigravity',
+};
+const source = SOURCES[mode];
+if (!source) {
   dbg('exit-bad-mode');
   process.exit(0);
 }
@@ -98,9 +103,6 @@ if (mode === '--claude' && process.env.GROK_HOOK_EVENT) {
   dbg('exit-claude-hook-run-by-grok');
   process.exit(0);
 }
-
-const SOURCES = { '--claude': 'claude', '--codex': 'codex', '--codex-hook': 'codex', '--grok': 'grok' };
-const source = SOURCES[mode];
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -206,6 +208,25 @@ function grokHookMetadata(payload) {
   };
 }
 
+function classifyAntigravity(payload) {
+  // PreInvocation runs before each model call, so several times per turn.
+  if (payload.hookEventName === 'PreInvocation') return 'turn_start';
+  return payload.hookEventName === 'Stop' ? 'turn_complete' : null;
+}
+
+function antigravityHookMetadata(payload) {
+  // Identifiers and flags only; the payload also holds the user's last prompt.
+  const conversationId = cappedString(payload.conversationId, 256);
+  const rootId = cappedString(payload.rootConversationId, 256) || conversationId;
+  return {
+    session_id: rootId,
+    // A subagent is a conversation of its own under the pane's.
+    agent_id: conversationId === rootId ? undefined : conversationId,
+    hook_event_name: cappedString(payload.hookEventName, 128),
+    fully_idle: typeof payload.fullyIdle === 'boolean' ? payload.fullyIdle : undefined,
+  };
+}
+
 function cappedString(value, max) {
   if (typeof value !== 'string') return undefined;
   return value.length > max ? value.slice(0, max) : value;
@@ -253,6 +274,7 @@ const HANDLERS = {
   '--codex': { classify: classifyCodex, metadata: codexNotifyMetadata },
   '--codex-hook': { classify: classifyCodexHook, metadata: codexHookMetadata },
   '--grok': { classify: classifyGrok, metadata: grokHookMetadata },
+  '--antigravity': { classify: classifyAntigravity, metadata: antigravityHookMetadata },
 };
 
 async function main() {

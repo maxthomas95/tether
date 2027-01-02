@@ -187,6 +187,10 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
       const { listGrokTranscripts } = await import('../grok/transcripts');
       return listGrokTranscripts(workingDir);
     }
+    if (cliTool === 'antigravity') {
+      const { listAntigravityTranscripts } = await import('../antigravity/transcripts');
+      return listAntigravityTranscripts(workingDir);
+    }
     const { listTranscripts } = await import('../claude/transcripts');
     return listTranscripts(workingDir);
   });

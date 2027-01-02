@@ -1,7 +1,7 @@
 /**
  * Program Status Protocol (OSC 7501): a program in the terminal says what it is
- * doing in its own words, so Tether does not have to infer it. Claude Code and
- * Codex both send it, and it crosses SSH because it travels in the PTY stream.
+ * doing in its own words, so Tether does not have to infer it. Claude Code,
+ * Codex and Antigravity send it, and it crosses SSH because it travels in the PTY stream.
  *
  * https://www.superlogical.com/rex/docs/build/program-status
  *

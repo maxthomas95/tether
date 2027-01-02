@@ -58,11 +58,11 @@ const INTERRUPT_KEYS: ReadonlySet<string> = new Set([String.fromCodePoint(0x1b),
 // environment without hooks — is NOT hookCapable
 // and falls back to cadence inference, so it never gets stuck "running" for
 // the full TURN_SAFETY_TIMEOUT.
-const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex', 'grok']);
+const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex', 'grok', 'antigravity']);
 
 // CLIs that redraw a spinner for as long as a turn runs, so a long silence
 // means a lost completion hook.
-const SPINNER_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'grok']);
+const SPINNER_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'grok', 'antigravity']);
 
 // OSC sequences that AI CLIs (notably Claude Code) emit at end-of-turn.
 //   ESC ] 9 ; <text> BEL          — desktop notification
@@ -327,6 +327,8 @@ export class StatusDetector {
     this.buffers.delete(sessionId);
     this.sourceCallback?.(sessionId, 'reported');
     const { state, reason } = fromProgramStatus(status);
+    // Also covers endings no hook reports, such as an interrupted turn.
+    if (state === 'waiting' && status.state !== 'blocked') this.hookSignaledDone.set(sessionId, true);
     this.applyState(sessionId, state, reason, status.message);
   }
 
@@ -527,6 +529,15 @@ export class StatusDetector {
    */
   isHookDriven(sessionId: string): boolean {
     return this.isHookCapable(sessionId) && this.hookStatusObserved.has(sessionId);
+  }
+
+  /**
+   * A turn the hooks saw start has not ended yet. Unlike the displayed state,
+   * this does not change when the CLI reports the next turn before its hook
+   * arrives.
+   */
+  isHookTurnOpen(sessionId: string): boolean {
+    return this.isHookDriven(sessionId) && !this.hookSignaledDone.get(sessionId);
   }
 
   markSubagentStarted(sessionId: string, agentId: string): void {

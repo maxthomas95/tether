@@ -650,7 +650,7 @@ export function SetupWizard({ isOpen, onClose, onComplete, onEnvironmentCreated,
               <div className="wizard-welcome-title">Welcome to Tether</div>
               <div className="wizard-welcome-desc">
                 Configure the basics for local, SSH, or Coder-backed sessions with Claude Code,
-                Codex CLI, GitHub Copilot CLI, OpenCode, Grok Build, or a custom binary.
+                Codex CLI, Grok Build, Antigravity CLI, OpenCode, GitHub Copilot CLI, or a custom binary.
               </div>
               <div className="wizard-overview">
                 <div>Projects folder</div>
