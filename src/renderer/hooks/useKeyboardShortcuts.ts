@@ -12,6 +12,8 @@ export interface ShortcutActions {
   onNewSession: () => void;
   onOpenSearch: () => void;
   onFindInTerminal: () => void;
+  onPrevPrompt?: () => boolean;
+  onNextPrompt?: () => boolean;
   onSwitchSession: (index: number) => void;
   /** Pane moves return false when there is no pane to move to, which leaves the key to the CLI. */
   onNextSession: () => boolean;
@@ -46,6 +48,8 @@ const ACTION_DISPATCH: Record<KeybindingAction, (actions: ShortcutActions) => bo
   'session.stop': actions => actions.onStopSession(),
   'search.open': actions => actions.onOpenSearch(),
   'terminal.find': actions => actions.onFindInTerminal(),
+  'terminal.prevPrompt': actions => (actions.onPrevPrompt ? actions.onPrevPrompt() : false),
+  'terminal.nextPrompt': actions => (actions.onNextPrompt ? actions.onNextPrompt() : false),
   'sidebar.toggle': actions => actions.onToggleSidebar(),
   'settings.open': actions => actions.onOpenSettings(),
   'shortcuts.show': actions => actions.onShowShortcuts(),
@@ -102,7 +106,8 @@ export function useKeyboardShortcuts(
       if (!chord) return;
       const action = chordLookup.get(chord);
       if (!action) return;
-      if (action === 'terminal.find' && (isEditableTarget(e.target) || hasOpenModal())) return;
+      if ((action === 'terminal.find' || action === 'terminal.prevPrompt' || action === 'terminal.nextPrompt')
+        && (isEditableTarget(e.target) || hasOpenModal())) return;
       if (action === 'session.lastFocused' && hasOpenModal()) return;
       // Arrow-key chords must not hijack native arrow behavior in
       // non-xterm editable fields (inline rename, dialog inputs).

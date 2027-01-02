@@ -197,4 +197,26 @@ describe('database', () => {
     vi.advanceTimersByTime(1_000);
     expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).config.phase).toBe('flushed');
   });
+
+  it('splits usageSummaries out of data.json into usage-cache.json', async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-db-'));
+    tempDirs.push(userData);
+    const dbPath = path.join(userData, 'data.json');
+    const cachePath = path.join(userData, 'usage-cache.json');
+    fs.writeFileSync(dbPath, JSON.stringify({
+      config: { theme: 'mocha' },
+      usageSummaries: [{ sessionId: 'u-1', totalCost: 1.5 }],
+    }));
+
+    const db = await loadDatabaseWithUserData(userData);
+    const loaded = db.getDb();
+    expect(loaded.usageSummaries).toEqual([{ sessionId: 'u-1', totalCost: 1.5 }]);
+    expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).usageSummaries).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(cachePath, 'utf8')).usageSummaries).toEqual([{ sessionId: 'u-1', totalCost: 1.5 }]);
+
+    loaded.usageSummaries.push({ sessionId: 'u-2', totalCost: 2.0 } as never);
+    db.saveUsageCache();
+    expect(JSON.parse(fs.readFileSync(dbPath, 'utf8')).usageSummaries).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(cachePath, 'utf8')).usageSummaries).toHaveLength(2);
+  });
 });

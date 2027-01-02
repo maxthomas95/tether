@@ -1,0 +1,40 @@
+.terminal-pane-header--compact {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  gap: 6px;
+}
+
+.terminal-pane-header--compact .terminal-pane-title {
+  font-size: 12px;
+}
+
+.terminal-pane-header--compact .terminal-pane-path {
+  font-size: 11px;
+}
+
+.terminal-pane-header--compact .terminal-pane-status {
+  font-size: 11px;
+}
+
+.pane-status-strip--inline {
+  margin-left: auto;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  border-top: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pane-status-strip--inline .pane-status-strip-messages,
+.pane-status-strip--inline .pane-status-strip-estimate {
+  display: none;
+}
+
+.pane-status-strip--inline .pane-status-strip-model {
+  max-width: 140px;
+}

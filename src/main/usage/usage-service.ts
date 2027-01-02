@@ -19,7 +19,7 @@ import { grokUsagePath, readGrokSessionUsage, scanGrokUsageSessions } from '../g
 import { readCrushSessions } from '../opencode/usage-reader';
 import { readNativeOpenCodeUsage } from '../opencode/native-usage-reader';
 import { NativeOpenCodeUsageSource, openCodeUsageContext, type OpenCodeUsageContext } from '../opencode/native-usage-source';
-import { getDb, scheduleSaveDb, type PersistedSessionUsage } from '../db/database';
+import { getDb, scheduleSaveUsageCache, type PersistedSessionUsage } from '../db/database';
 import { aggregateByEnvironment } from './env-aggregator';
 import { aggregateByCliTool } from './cli-tool-aggregator';
 import { calculateMessageCost, getModelPricingBasis, getModelPricingSource } from './model-pricing';
@@ -517,7 +517,7 @@ export class UsageService {
     }
 
     // One write for the whole pass: a first run after upgrading can relabel every saved summary.
-    if (relabelled > 0) scheduleSaveDb();
+    if (relabelled > 0) scheduleSaveUsageCache();
 
     // 1b. Backfill Codex transcripts (JSONL with event_msg/token_count lines).
     let codexDiscovered: ReturnType<typeof scanAllCodexTranscripts> = [];
@@ -1549,7 +1549,7 @@ export class UsageService {
     } else {
       db.usageSummaries.push(entry);
     }
-    scheduleSaveDb();
+    scheduleSaveUsageCache();
   }
 
   private startWatching(session: TrackedSession): void {

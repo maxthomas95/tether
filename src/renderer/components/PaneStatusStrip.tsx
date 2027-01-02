@@ -10,9 +10,11 @@ interface Props {
   tetherSessionId?: string | null;
   session?: InspectableSession;
   environment?: EnvironmentInfo;
+  /** Compact inline rendering inside the single-pane top bar. */
+  inline?: boolean;
 }
 
-export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, session, environment }: Readonly<Props>) {
+export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, session, environment, inline = false }: Readonly<Props>) {
   const { usage, enabled, pricingHealth } = useSessionUsage(sessionId);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [config, setConfig] = useState<InspectorConfig>({
@@ -78,7 +80,7 @@ export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, sess
   const grokWithoutUsage = session?.cliTool === 'grok' && !view.usageAvailable;
   const showTotals = !grokWithoutUsage && (view.usageAvailable || (!collectionStatus && !view.collectionUnavailable));
   return (
-    <div className="pane-status-strip" title={collectionTitle}>
+    <div className={`pane-status-strip${inline ? ' pane-status-strip--inline' : ''}`} title={collectionTitle}>
       {!showTotals && (
         <span className="pane-status-strip-item">
           {collectionStatus === 'pending' && !view.collectionUnavailable ? 'Waiting for remote usage' : 'Usage unavailable'}

@@ -40,6 +40,18 @@ export function flushPendingSave(): void {
   // no-op in tests - data is in memory
 }
 
+export function saveUsageCache(): void {
+  // no-op in tests - data is in memory
+}
+
+export function scheduleSaveUsageCache(): void {
+  // no-op in tests - data is in memory
+}
+
+export function flushPendingUsageCache(): void {
+  // no-op in tests - data is in memory
+}
+
 export function closeDb(): void {
   data = createFreshDb();
 }

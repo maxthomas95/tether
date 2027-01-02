@@ -148,6 +148,9 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() => defaultSidebarWidth('comfortable'));
   const customSidebarWidthRef = useRef(false);
   const [uiDensity, setUiDensity] = useState('comfortable');
+  const [compactSinglePane, setCompactSinglePane] = useState(false);
+  const [terminalWebgl, setTerminalWebgl] = useState(false);
+  const webglNotifiedRef = useRef(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [usageExpanded, toggleUsageExpanded] = useSavedFlag('sidebarUsageExpanded');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -205,6 +208,19 @@ export function App() {
     () => hideTerminalCursor ? withHiddenXtermCursor(xtermTheme) : xtermTheme,
     [hideTerminalCursor, xtermTheme],
   );
+  const handleWebglFallback = useCallback((reason: 'context-loss' | 'unsupported') => {
+    if (webglNotifiedRef.current) return;
+    webglNotifiedRef.current = true;
+    notify({
+      type: 'info',
+      title: 'Switched terminal to DOM renderer',
+      message: reason === 'context-loss'
+        ? 'Graphics context reset — your terminal fell back cleanly to the DOM renderer with no scrollback lost.'
+        : 'WebGL2 is unavailable on this GPU — using the standard DOM terminal renderer instead.',
+      ttl: 7000,
+    });
+  }, [notify]);
+
   const termManager = useTerminalManager(
     effectiveXtermTheme,
     defaultTerminalFontFamily,
@@ -212,6 +228,8 @@ export function App() {
     terminalCursorBlink,
     terminalScrollback,
     sessions,
+    terminalWebgl,
+    handleWebglFallback,
   );
   const attachments = useAttachments({ sessions, environments, pasteInto: termManager.pasteInto });
   const { layoutState, layoutDispatch, splitLayoutState, splitDispatch,
@@ -415,7 +433,9 @@ export function App() {
       window.electronAPI.config.get?.('terminalCursorStyle')?.catch(() => null),
       window.electronAPI.config.get?.('terminalCursorBlink')?.catch(() => null),
       window.electronAPI.config.get?.('terminalScrollback')?.catch(() => null),
-    ]).then(([badge, picker, splitting, maxPaneValue, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback]) => {
+      window.electronAPI.config.get?.('terminalWebgl')?.catch(() => null),
+      window.electronAPI.config.get?.('compactSinglePane')?.catch(() => null),
+    ]).then(([badge, picker, splitting, maxPaneValue, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback, webglSetting, compactSetting]) => {
       if (cancelled) return;
       setShowResumeBadge(badge === 'true');
       setEnableResumePicker(picker !== 'false');
@@ -436,6 +456,10 @@ export function App() {
       if (Number.isFinite(parsedScrollback)) {
         setTerminalScrollback(Math.max(100, Math.min(100000, parsedScrollback)));
       }
+      const nextWebgl = webglSetting === 'true';
+      if (!nextWebgl) webglNotifiedRef.current = false;
+      setTerminalWebgl(nextWebgl);
+      setCompactSinglePane(compactSetting === 'true');
     });
     return () => { cancelled = true; };
   }, [settingsOpen]);
@@ -1607,6 +1631,15 @@ export function App() {
     childAgentViewer.toggle(sessionId, agent, viaKeyboard);
   }, [workflows.setRightDrawerTab, childAgentViewer.toggle]);
 
+  const handleToggleCompactSinglePane = useCallback(() => {
+    setCompactSinglePane(prev => {
+      const next = !prev;
+      void window.electronAPI.config.set('compactSinglePane', next ? 'true' : 'false')
+        .catch(error => notifyError('Could not save the compact bar setting', error));
+      return next;
+    });
+  }, [notifyError]);
+
   const paneWorkflows = useMemo<PaneWorkflowProps>(() => ({
     changesSessionId: workflows.changesSessionId,
     onToggleChanges: workflows.toggleChanges,
@@ -1617,6 +1650,7 @@ export function App() {
     onKillShell: workflows.killShell,
     xtermTheme: effectiveXtermTheme,
     terminalFontFamily: defaultTerminalFontFamily || 'Cascadia Code, Consolas, monospace',
+    compactSinglePane,
   }), [
     workflows.changesSessionId,
     workflows.toggleChanges,
@@ -1627,6 +1661,7 @@ export function App() {
     workflows.killShell,
     effectiveXtermTheme,
     defaultTerminalFontFamily,
+    compactSinglePane,
   ]);
 
   const workflowModalOpen = workflows.handoffSessionId !== null
@@ -1672,6 +1707,8 @@ export function App() {
     onNewSession: () => setSessionDialogOpen(true),
     onOpenSearch: () => setSearchOpen(true),
     onFindInTerminal: () => handleOpenTerminalSearch(),
+    onPrevPrompt: () => (focusedTerminalPaneId ? termManager.jumpPromptInPane(focusedTerminalPaneId, 'prev') : false),
+    onNextPrompt: () => (focusedTerminalPaneId ? termManager.jumpPromptInPane(focusedTerminalPaneId, 'next') : false),
     onToggleSidebar: () => setSidebarVisible(v => !v),
     onStopSession: () => { if (activeSessionId) void handleStopActive(activeSessionId); },
     onOpenSettings: () => setSettingsOpen(true),
@@ -1694,7 +1731,7 @@ export function App() {
     }),
     onNextWaiting: handleJumpToNextWaiting,
     onPreviousSession: handleSwitchToPreviousSession,
-  }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, handleSwitchToPreviousSession, canvasEnabled, canvasState, handleOpenTerminalSearch]);
+  }), [activeSessionId, focusedTerminalPaneId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, handleSwitchToPreviousSession, canvasEnabled, canvasState, handleOpenTerminalSearch]);
 
   useKeyboardShortcuts(shortcutActions, resolvedBindings, maintenanceTarget === null && !workspaceRecipes.isOpen && !workspaceRecipes.busy && !workflowModalOpen);
 
@@ -1905,7 +1942,9 @@ export function App() {
       label: 'Session',
       items: [
         { label: 'Go to Session, Project or Command...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true) },
-        { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !(canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId) },
+        { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !focusedTerminalPaneId },
+        { label: 'Previous Prompt', shortcut: formatChord(resolvedBindings['terminal.prevPrompt']) || undefined, onClick: () => { if (focusedTerminalPaneId) termManager.jumpPromptInPane(focusedTerminalPaneId, 'prev'); }, disabled: modalOpen || !focusedTerminalPaneId },
+        { label: 'Next Prompt', shortcut: formatChord(resolvedBindings['terminal.nextPrompt']) || undefined, onClick: () => { if (focusedTerminalPaneId) termManager.jumpPromptInPane(focusedTerminalPaneId, 'next'); }, disabled: modalOpen || !focusedTerminalPaneId },
         { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: attention.length === 0 },
         { label: 'Switch to Previous Session', shortcut: formatChord(resolvedBindings['session.lastFocused']) || undefined, onClick: handleSwitchToPreviousSession, disabled: !previousSessionId },
         { separator: true },
@@ -1929,6 +1968,7 @@ export function App() {
       label: 'View',
       items: [
         { label: 'Canvas Mode', checked: canvasEnabled, disabled: !workspaceReady, onClick: () => handleCanvasMode(!canvasEnabled) },
+        { label: 'Compact Single-Pane Bar', checked: compactSinglePane, onClick: handleToggleCompactSinglePane },
         { label: 'Toggle Sidebar', shortcut: formatChord(resolvedBindings['sidebar.toggle']) || undefined, onClick: () => setSidebarVisible(v => !v) },
         { label: 'GIF Panel', checked: gifPanel.settings?.enabled ?? false, disabled: !gifPanel.settings, onClick: () => { void gifPanel.toggle(); setSidebarVisible(true); } },
         { label: 'Pip Sidebar Pet', checked: pip.settings?.enabled ?? false, disabled: !pip.settings || pip.busy, onClick: () => { void pip.toggle(); setSidebarVisible(true); } },
@@ -1956,7 +1996,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, handleSwitchToPreviousSession, previousSessionId, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay, sessions.length, workflows.toggleChanges, workflows.toggleShell, workflows.openHandoff, workflows.openSendOnce]);
+  ], [activeSessionId, activeSession, focusedTerminalPaneId, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, handleSwitchToPreviousSession, previousSessionId, attention.length, canvasEnabled, compactSinglePane, handleToggleCompactSinglePane, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay, sessions.length, workflows.toggleChanges, workflows.toggleShell, workflows.openHandoff, workflows.openSendOnce, termManager]);
 
   const launcherItems = useMemo(() => {
     if (!searchOpen) return [];

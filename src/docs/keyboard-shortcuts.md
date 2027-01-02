@@ -13,6 +13,7 @@ A shortcut that Tether uses is not also sent to the CLI. For example, **Ctrl+B**
 | **Ctrl+N** | Create a new session |
 | **Ctrl+P** | Go to a [session, project or command](sessions.md#finding-a-session). **Shift+Enter** on a project lets you change its settings first. |
 | **Ctrl+Shift+F** | Find text in the focused terminal |
+| **Ctrl+Shift+↑** / **Ctrl+Shift+↓** | Jump to the previous / next `OSC 133` prompt marker in the focused terminal |
 | **Ctrl+Shift+W** | Stop the active session (asks first if it is still working) |
 
 ## Navigation

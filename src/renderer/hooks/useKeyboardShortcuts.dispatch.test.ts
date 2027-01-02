@@ -10,6 +10,8 @@ const EXPECTED: Record<KeybindingAction, [keyof ShortcutActions, ...unknown[]]> 
   'session.stop': ['onStopSession'],
   'search.open': ['onOpenSearch'],
   'terminal.find': ['onFindInTerminal'],
+  'terminal.prevPrompt': ['onPrevPrompt'],
+  'terminal.nextPrompt': ['onNextPrompt'],
   'sidebar.toggle': ['onToggleSidebar'],
   'settings.open': ['onOpenSettings'],
   'shortcuts.show': ['onShowShortcuts'],

@@ -50,6 +50,8 @@ vi.mock('../db/database', () => ({
   getDb: () => mocks.db,
   saveDb: mocks.saveDb,
   scheduleSaveDb: mocks.saveDb,
+  saveUsageCache: mocks.saveDb,
+  scheduleSaveUsageCache: mocks.saveDb,
 }));
 
 vi.mock('../claude/transcripts', () => ({

@@ -14,6 +14,7 @@ import type { PaneWorkflowProps } from '../hooks/useWorkflowModals';
 import { abbreviatePath } from '../utils/paths';
 import { isEndedState, statusLook } from '../utils/session-status';
 import { Icon } from './Icon';
+import '../styles/compact-pane.css';
 
 interface TerminalPaneProps {
   paneId: string;
@@ -248,6 +249,7 @@ export function TerminalPane({
     ? environment.type === 'local' ? environment.name : `${environment.type === 'ssh' ? 'SSH' : 'Coder'}: ${environment.name}`
     : session?.environmentId ? 'Unknown environment' : 'Local';
   const canDragPane = !canvas && enablePaneSplitting && sessionId !== null;
+  const isCompactSinglePane = Boolean(paneWorkflows?.compactSinglePane && !canvas && !enablePaneSplitting && !isPlaceholder);
   let broadcastTitle = 'Include this pane in broadcast input';
   if (isBroadcastTarget) {
     broadcastTitle = isBroadcastActive
@@ -266,7 +268,7 @@ export function TerminalPane({
       onMouseDown={handleFocus}
     >
       <div
-        className={`terminal-pane-header ${environment && !isPlaceholder ? `terminal-pane-header--marked environment-color--${environment.color ?? 'accent'}` : ''}`}
+        className={`terminal-pane-header ${isCompactSinglePane ? 'terminal-pane-header--compact' : ''} ${environment && !isPlaceholder ? `terminal-pane-header--marked environment-color--${environment.color ?? 'accent'}` : ''}`}
         style={canDragPane || canvas ? undefined : { cursor: 'default' }}
         draggable={canDragPane}
         onDragStart={(e) => {
@@ -284,12 +286,24 @@ export function TerminalPane({
           <span className="terminal-pane-title">{headerLabel}</span>
           {headerPath && <span className="terminal-pane-path">{headerPath}</span>}
         </span>
-        {!isPlaceholder && <span className="terminal-pane-environment" title={environmentLabel}>{environmentLabel}</span>}
+        {!isPlaceholder && (!isCompactSinglePane || (environment && environment.type !== 'local')) && (
+          <span className="terminal-pane-environment" title={environmentLabel}>{environmentLabel}</span>
+        )}
         {look && session && (
           <span className="terminal-pane-status" title={look.title}>
             <span className={look.attention ? `session-status--${look.attention}` : undefined}>{look.text}</span>
             <StatusAge since={session.statusSince} />
           </span>
+        )}
+        {isCompactSinglePane && (
+          <PaneStatusStrip
+            sessionId={session?.usageSessionId || session?.claudeSessionId || session?.toolSessionId}
+            remoteStatus={session?.remoteUsageStatus}
+            tetherSessionId={sessionId}
+            session={session}
+            environment={environment}
+            inline
+          />
         )}
         {sessionId && paneWorkflows && (
           <button
@@ -347,15 +361,17 @@ export function TerminalPane({
             {isBroadcastActive ? `Broadcast to ${broadcastTargetCount}` : 'Broadcast selected'}
           </span>
         )}
-        <button
-          className="terminal-pane-header-btn"
-          onClick={handleMaximize}
-          title={isMaximized ? 'Restore panes' : 'Maximize pane'}
-          aria-label={isMaximized ? 'Restore panes' : 'Maximize pane'}
-          aria-pressed={isMaximized}
-        >
-          <Icon name={isMaximized ? 'restore' : 'maximize'} />
-        </button>
+        {!isCompactSinglePane && (
+          <button
+            className="terminal-pane-header-btn"
+            onClick={handleMaximize}
+            title={isMaximized ? 'Restore panes' : 'Maximize pane'}
+            aria-label={isMaximized ? 'Restore panes' : 'Maximize pane'}
+            aria-pressed={isMaximized}
+          >
+            <Icon name={isMaximized ? 'restore' : 'maximize'} />
+          </button>
+        )}
         <button
           className="terminal-pane-header-btn"
           onClick={handleClose}
@@ -407,13 +423,15 @@ export function TerminalPane({
             {draggedCount > 0 && (
               <div className="file-drop-overlay">{dropLabel(draggedCount, environment)}</div>
             )}
-            <PaneStatusStrip
-              sessionId={session?.usageSessionId || session?.claudeSessionId || session?.toolSessionId}
-              remoteStatus={session?.remoteUsageStatus}
-              tetherSessionId={sessionId}
-              session={session}
-              environment={environment}
-            />
+            {!isCompactSinglePane && (
+              <PaneStatusStrip
+                sessionId={session?.usageSessionId || session?.claudeSessionId || session?.toolSessionId}
+                remoteStatus={session?.remoteUsageStatus}
+                tetherSessionId={sessionId}
+                session={session}
+                environment={environment}
+              />
+            )}
             {endedState && sessionId && (
               <div className="dead-pane-overlay" role="status">
                 <div className="dead-pane-overlay-card">
