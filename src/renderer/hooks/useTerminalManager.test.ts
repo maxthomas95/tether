@@ -533,6 +533,15 @@ describe('terminal clipboard', () => {
     return { result: handler(event), prevented: event.defaultPrevented };
   }
 
+  it('keeps a key that an app shortcut already used away from the CLI', () => {
+    api.getOrCreate('a');
+    const handler = keyHandler('a');
+    const event = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, cancelable: true });
+    expect(handler(event)).toBe(true);
+    event.preventDefault();
+    expect(handler(event)).toBe(false);
+  });
+
   it('sends one modified Enter without consuming other modified Enter keys', () => {
     api.getOrCreate('a');
     api.setBroadcastTargets(['a', 'b']);

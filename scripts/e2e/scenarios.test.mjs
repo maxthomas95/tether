@@ -101,6 +101,32 @@ scenario('stopping a working session asks first, and Ctrl+W still reaches the CL
   await app.expectStatus('alpha', 'Stopped');
 });
 
+scenario('a shortcut Tether uses does not also reach the CLI', async app => {
+  await app.setLayout('2');
+  await app.createSession('alpha');
+  await app.expectTypingGoesTo('alpha', []);
+  // Alone in the window, a pane shortcut has nowhere to go and belongs to the CLI.
+  await app.page.keyboard.press('Alt+ArrowLeft');
+  await app.expectReceived('alpha', 'key 27');
+
+  await app.createSession('bravo');
+  await app.expectTypingGoesTo('bravo', ['alpha']);
+  // The sidebar collapses to no width, and only its resize handle is removed.
+  const sidebar = app.page.getByRole('separator', { name: 'Resize sidebar' });
+  await app.page.keyboard.press('Control+B');
+  await sidebar.waitFor({ state: 'detached' });
+  await app.page.keyboard.press('Control+B');
+  await sidebar.waitFor();
+  await app.page.keyboard.press('Alt+ArrowLeft');
+  await app.expectTypingGoesTo('alpha', ['bravo']);
+  await app.page.keyboard.press('Control+ArrowDown');
+  await app.expectTypingGoesTo('bravo', ['alpha']);
+  for (const key of ['key 2', 'key 27']) {
+    assert.equal(await app.received('bravo', key), false, `bravo must not receive ${key}`);
+  }
+  assert.equal(await app.received('alpha', 'key 2'), false, 'alpha must not receive Ctrl+B');
+});
+
 scenario('Restart all keeps every pane and sidebar place with new processes', async app => {
   await app.setLayout('2');
   const before = {};

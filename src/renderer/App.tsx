@@ -1559,46 +1559,50 @@ export function App() {
       if (target) handleActivateFromSearch(target.id);
     },
     onNextSession: () => {
-      if (!layoutState.root) return;
+      if (!layoutState.root) return false;
       const leaves = getLeaves(layoutState.root);
-      if (leaves.length === 0) return;
+      if (leaves.length < 2) return false;
       const idx = leaves.findIndex(l => l.id === layoutState.focusedPaneId);
       const next = leaves[(idx + 1) % leaves.length];
       layoutDispatch({ type: 'SET_FOCUS', paneId: next.id });
       termManager.focusPane(next.id);
+      return true;
     },
     onPrevSession: () => {
-      if (!layoutState.root) return;
+      if (!layoutState.root) return false;
       const leaves = getLeaves(layoutState.root);
-      if (leaves.length === 0) return;
+      if (leaves.length < 2) return false;
       const idx = leaves.findIndex(l => l.id === layoutState.focusedPaneId);
       const prev = leaves[(idx - 1 + leaves.length) % leaves.length];
       layoutDispatch({ type: 'SET_FOCUS', paneId: prev.id });
       termManager.focusPane(prev.id);
+      return true;
     },
     onNextWaiting: handleJumpToNextWaiting,
     onFocusPaneDirection: (direction: 'left' | 'right' | 'up' | 'down') => {
-      if (!layoutState.root || !layoutState.focusedPaneId) return;
+      if (!layoutState.root || !layoutState.focusedPaneId) return false;
       const neighborId = canvasEnabled ? adjacentCanvasPanel(canvasState, direction)
         : getAdjacentPane(layoutState.root, layoutState.focusedPaneId, direction);
-      if (!neighborId) return;
+      if (!neighborId) return false;
       // Un-maximize so the focus move is visible (mirrors the sidebar pane-location badge click).
       if (layoutState.maximizedPaneId) {
         layoutDispatch({ type: 'TOGGLE_MAXIMIZE', paneId: layoutState.maximizedPaneId });
       }
       layoutDispatch({ type: 'SET_FOCUS', paneId: neighborId });
       termManager.focusPane(neighborId);
+      return true;
     },
     onSwapPaneDirection: (direction: 'left' | 'right' | 'up' | 'down') => {
-      if (!layoutState.root || !layoutState.focusedPaneId) return;
+      if (!layoutState.root || !layoutState.focusedPaneId) return false;
       const neighborId = canvasEnabled ? adjacentCanvasPanel(canvasState, direction)
         : getAdjacentPane(layoutState.root, layoutState.focusedPaneId, direction);
-      if (!neighborId) return;
+      if (!neighborId) return false;
       layoutDispatch({
         type: 'SWAP_PANES',
         sourcePaneId: layoutState.focusedPaneId,
         targetPaneId: neighborId,
       });
+      return true;
     },
   }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, canvasEnabled, canvasState, handleOpenTerminalSearch]);
 

@@ -348,6 +348,9 @@ export function useTerminalManager(
     });
 
     terminal.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+      // An app shortcut already used this key, so the CLI must not get it too.
+      if (e.defaultPrevented) return false;
+
       const ctrl = e.ctrlKey || e.metaKey;
 
       // Use the input protocol requested by each CLI. Native Windows Codex
