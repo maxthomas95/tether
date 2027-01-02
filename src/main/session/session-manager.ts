@@ -1168,7 +1168,11 @@ export class SessionManager {
         if (!isCurrent() && !this.disposed) void this.endBackground(session).catch(() => { /* logged there */ });
       }
     }
-    if (keepRunning && remote && !savedBackgroundId) session.keepRunningIssue = keepIssue;
+    if (keepRunning && remote) {
+      if (!savedBackgroundId) session.keepRunningIssue = keepIssue;
+      // Known before the machine confirms it, so that removing the row this one replaces does not end it.
+      session.backgroundId = savedBackgroundId;
+    }
 
     const remoteUsage = remote && (cliTool === 'claude' || cliTool === 'codex');
     if (remoteUsage) {
@@ -1189,7 +1193,7 @@ export class SessionManager {
         cliArgs: resolvedCliArgs.length > 0 ? resolvedCliArgs : undefined,
         cliTool,
         binaryName,
-        ...(session.backgroundId ? { command: { file: binaryName, args: ['attach', session.backgroundId] } } : {}),
+        ...(session.backgroundId && !remote ? { command: { file: binaryName, args: ['attach', session.backgroundId] } } : {}),
         ...(keepRunning && remote && !session.keepRunningIssue ? {
           keepRunning: { id: savedBackgroundId, resumeId, start: !keepIssue, args: backgroundArgs(label, resolvedCliArgs) },
         } : {}),
@@ -1446,6 +1450,7 @@ export class SessionManager {
   private noteKeepRunningReport(session: Session, report: KeepRunningReport): void {
     if ('issue' in report) {
       session.keepRunningIssue = report.issue;
+      session.backgroundId = undefined;
     } else {
       session.backgroundId = report.id;
       session.toolSessionId = report.sessionId;
@@ -1516,7 +1521,8 @@ export class SessionManager {
         throw err;
       }
       // Its terminal usually ends with it. A remote one leaves a shell to close.
-      if (!session.transport || !this.stoppingIds.has(id)) return;
+      if (!session.transport) this.stoppingIds.delete(id);
+      if (!this.stoppingIds.has(id)) return;
     }
 
     // Kick off the graceful stop (non-blocking — SSH stop sends Ctrl+C / exit

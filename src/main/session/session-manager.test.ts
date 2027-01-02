@@ -2091,6 +2091,22 @@ describe('SessionManager', () => {
       expect(claude.calls).toEqual([]);
     });
 
+    it('does not end a remote session that a restart is reopening, even before the machine reports', async () => {
+      envState.type = 'ssh';
+      const first = await create({ environmentId: 'env' });
+      last().onData.mock.calls[0][0](report);
+      const again = await manager.createSession(buildSessionRestartOptions(first.toInfo()), callbacks());
+      expect(startOptions().command).toBeUndefined();
+      expect(startOptions().keepRunning?.id).toBe(ID);
+      await manager.removeSession(first.id);
+      await settle();
+      expect(transportHarness.state.instances).toHaveLength(2);
+
+      // It was gone after all, so it runs normally and there is nothing to end.
+      last().onData.mock.calls[0][0]('\x1b]777;TETHER_KEEP=none;failed\x07');
+      expect(again.toInfo()).toMatchObject({ backgroundId: undefined, keepRunningIssue: 'failed' });
+    });
+
     it('reports a remote session that had to start normally', async () => {
       envState.type = 'ssh';
       const session = await create({ environmentId: 'env' });
