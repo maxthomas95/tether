@@ -32,7 +32,7 @@ function runHelper(args: {
   socket: string;
   token: string;
   sessionId: string;
-  mode: '--claude' | '--codex' | '--codex-hook' | '--grok';
+  mode: '--claude' | '--codex' | '--codex-hook' | '--grok' | '--antigravity';
   payload: unknown;
   events: HookEvent[];
   env?: Record<string, string>;
@@ -106,6 +106,32 @@ describe('tether-cli-hook helper (end-to-end against the bridge)', () => {
     expect(result).toMatchObject({ exitCode: 0, output: '' });
     expect(result.events.map(e => e.type)).toEqual(type ? [type] : []);
     if (type) expect(result.events[0]).toMatchObject({ source: 'grok', payload: { session_id: 'grok-uuid' } });
+    expect(JSON.stringify(result.events)).not.toContain('SECRET');
+  });
+
+  it.each([
+    [{ hookEventName: 'PreInvocation', invocationNum: 1 }, 'turn_start', undefined],
+    [{ hookEventName: 'PreInvocation', conversationId: 'child-uuid' }, 'turn_start', 'child-uuid'],
+    [{ hookEventName: 'Stop', fullyIdle: false, error: 'SECRET' }, 'turn_complete', undefined],
+    [{ hookEventName: 'PreToolUse', toolCall: { args: 'SECRET' } }, null, undefined],
+  ])('maps the Antigravity event %j to %s without forwarding its content', async (payload, type, agentId) => {
+    const events: HookEvent[] = [];
+    const bridge = await createHookBridge((e) => events.push(e));
+    handles.push(bridge);
+    const result = await runHelper({
+      socket: bridge.socketPath, token: bridge.token, sessionId: 'agy-1', mode: '--antigravity', events,
+      payload: { conversationId: 'agy-uuid', rootConversationId: 'agy-uuid', lastUserInput: 'SECRET', ...payload },
+    });
+    // Antigravity reads hook stdout as a decision, so it must stay empty.
+    expect(result).toMatchObject({ exitCode: 0, output: '' });
+    expect(result.events.map(e => e.type)).toEqual(type ? [type] : []);
+    if (type) {
+      expect(result.events[0].source).toBe('antigravity');
+      expect(result.events[0].payload).toEqual({
+        session_id: 'agy-uuid', hook_event_name: payload.hookEventName,
+        ...(agentId ? { agent_id: agentId } : {}), ...('fullyIdle' in payload ? { fully_idle: payload.fullyIdle } : {}),
+      });
+    }
     expect(JSON.stringify(result.events)).not.toContain('SECRET');
   });
 

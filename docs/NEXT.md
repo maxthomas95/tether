@@ -6,13 +6,14 @@
 - **Always-on sessions:** keep a session running whenever Tether is open. It starts in the background, restarts after a crash and has an **Always on** badge under its environment in the sidebar. Claude Code sessions can also take messages from your other Claude Code sessions. Check **Always on** in New session to try it.
 - **Session groups:** put sessions in groups you name, whatever folder they run in, for example several SSH sessions that all start in `~`. Right-click a session and choose **Move to group…** to try it.
 - **Screenshots and files:** press **Ctrl+V** to paste a screenshot into a session, or drop files on it. For SSH and Coder sessions Tether copies the file to that machine first and pastes the path it has there.
-- **Exact status:** Claude Code and Codex now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
+- **Exact status:** Claude Code, Codex and Antigravity now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
 - **Finished or needs you:** the sidebar tells them apart, shows how long each session has been in its state, and keeps quiet sessions quiet. Click the pill beside **Settings** for a **While you were away** list. Sessions in your home folder no longer sit under a `~` heading.
 - **Go anywhere with Ctrl+P:** type a session, a command, or a folder you used before. Pressing Enter on a folder starts a session with the settings you used there last time.
 - **Folders on SSH machines:** New session lists the folders on the machine and the ones you used there before, so you don't have to type the path.
 - **A color per machine:** a small mark in the sidebar and a line on top of each terminal. Change it by editing the environment.
 - **Smaller usage block:** one line per provider at the bottom of the sidebar. Click it for the details.
 - **Grok Build:** run xAI's `grok` CLI as a built-in tool, with resume, history, status and updates. It needs Grok Build 2.x and your own Grok sign-in. Usage and limits aren't shown in Tether yet. Pick **Grok Build** as the CLI tool in New session to try it.
+- **Antigravity CLI (Gemini):** run Google's `agy`, which replaced Gemini CLI for personal accounts, with resume, history, status and updates. It needs your own Google sign-in. Usage and limits aren't shown in Tether yet, and SSH and Coder sessions start a new conversation each time. Pick **Antigravity CLI** as the CLI tool in New session to try it.
 
 Next is built on the 1.0 release candidate. It has the fixes that were on `main` when it was built, plus the features above, which are planned for 1.1 at the earliest.
 

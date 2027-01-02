@@ -30,7 +30,7 @@ When you pick a folder you have started before, **same settings as last time** a
 Other fields:
 
 - **Environment** — Local, SSH, or Coder (see [Environments](environments.md))
-- **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), [OpenCode](#multi-cli-support), [Grok Build](#multi-cli-support), or a [Custom](#multi-cli-support) binary
+- **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [Grok Build](#multi-cli-support), [Antigravity CLI](#multi-cli-support), [OpenCode](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), or a [Custom](#multi-cli-support) binary
 - **Label** — optional display name (defaults to the directory name)
 - **Always on** — keep this session running whenever Tether is open (see [Always-on sessions](#always-on-sessions))
 - **Launch profile** — preset env vars and CLI flags (see [Settings](settings.md#launch-profiles))
@@ -62,7 +62,7 @@ read failure ends that watcher without interrupting the running CLI.
 
 With [CLI hooks](settings.md#cli-hooks) on, Tether follows a Claude Code pane when you run `/clear` or switch conversations with `/resume` inside it: status, usage, subagent rows and the conversation that restart or workspace restore reopens all move to the new conversation. Without hooks (including Coder sessions), the pane stays tied to the conversation it was launched with.
 
-For local Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, and Grok Build sessions, use **Resume conversation** in the launcher to choose history for the working directory. Tether uses `claude --resume <id>`, `codex resume <id>`, `copilot --resume <id>`, `opencode --session <id>`, or `grok --resume <id>`. The conversation picker is local-only.
+For local Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, and GitHub Copilot CLI sessions, use **Resume conversation** in the launcher to choose history for the working directory. Tether uses `claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`, `agy --conversation <id>`, `opencode --session <id>`, or `copilot --resume <id>`. The conversation picker is local-only.
 
 A local session's right-click menu also has **Resume previous conversation...**. It opens the chosen conversation as a new session in the same directory and environment, keeping the original session's launch profile and its session-specific environment and CLI flag overrides, as **Duplicate** does.
 
@@ -112,7 +112,7 @@ Choose **Copy handoff instructions** from its menu in the sidebar and paste the 
 
 - The folder must already be trusted by Claude Code. The session opens once when you create it so you can answer that prompt.
 - Claude Code decides what a message may do. With permission prompts on, the session stops and asks as it would for you. A session that skips permission prompts may hold a message until you approve it.
-- Codex CLI, GitHub Copilot CLI, OpenCode and Grok Build can be always on, but have no equivalent messaging.
+- Codex CLI, Grok Build, Antigravity CLI, OpenCode and GitHub Copilot CLI can be always on, but have no equivalent messaging.
 
 ## Multi-CLI Support
 
@@ -122,9 +122,10 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 |------|-------|
 | **Claude Code** | Full integration: resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection. |
 | **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures the conversation ID once the first prompt is sent, hooks-based status detection. |
-| **GitHub Copilot CLI** | Resume support, transcript browsing. |
-| **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
 | **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions. No usage or quota tracking yet. See [Grok Build](#grok-build). |
+| **Antigravity CLI** | Google's replacement for Gemini CLI. Resume (`--conversation <id>`), transcript browsing and exact status for local sessions. No usage or quota tracking yet. See [Antigravity CLI](#antigravity-cli). |
+| **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
+| **GitHub Copilot CLI** | Resume support, transcript browsing. |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
 
 You can install a CLI while Tether is open. On Windows, Tether checks for folders newly added to your PATH each time it starts a local or Coder session, so the next session finds it without a restart.
@@ -138,6 +139,18 @@ Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Inst
 - **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
 - **Clearing:** when hooks are on, Tether follows `/clear` to the new conversation, so a restart resumes that one.
 - **Remote sessions:** SSH and Coder sessions resume their saved conversation ID. If it no longer exists there, Grok opens its own session picker.
+
+### Antigravity CLI
+
+Tether supports Google's Antigravity CLI (`agy`), checked with version 1.6.7. It replaced Gemini CLI, which stopped working with personal Google accounts in June 2026. Install it from [antigravity.google](https://antigravity.google/docs/getting-started?tab=cli), then restart Tether so it finds the command. The first session asks you to sign in.
+
+If you still use the old Gemini CLI, run it as a [Custom](#multi-cli-support) tool with the binary `gemini`.
+
+- **Status:** Antigravity tells Tether itself when it works, needs your approval or finishes, on this PC and over SSH and Coder. No hooks are needed for that.
+- **CLI hooks:** these tell Tether which conversation a local session is in. Tether adds a `tether` entry to `~/.gemini/config/hooks.json` while it runs, and leaves your own hooks alone. Run Antigravity once before starting Tether, or restart Tether afterwards.
+- **Resuming:** Antigravity picks a conversation's ID when you send the first prompt, so a session you never typed in starts fresh. When hooks are on, Tether follows `/clear` and `/resume` to the new conversation. With hooks off, Tether takes the next new conversation in the folder, which can be the wrong one if you run several Antigravity sessions there.
+- **Remote sessions:** Tether can't learn the conversation ID on SSH and Coder hosts, so a restart begins a new conversation. Use `/resume` inside Antigravity to get back to an old one.
+- **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
 
 ## Session States
 
@@ -158,7 +171,7 @@ Names of sessions that are working or want you are bold, so the quiet ones reced
 
 **Session details → Status source** shows where a session's state comes from. Tether uses the best source it has:
 
-1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later) and Codex CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set.
+1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later), Codex CLI and Antigravity CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set.
 2. **CLI hook.** Used when the CLI does not report its own status.
 3. **Estimated from terminal activity.** Used when there are no hooks either. A row marked **Possibly waiting** is such an estimate.
 
@@ -270,7 +283,7 @@ Missing measurements appear as **Unknown**. Press **Esc** or click outside to cl
 
 ### Checking and updating a session's CLI
 
-Choose **Check / update CLI…** from a Codex, Claude Code, OpenCode, or Grok Build session's menu.
+Choose **Check / update CLI…** from a Claude Code, Codex, Grok Build, Antigravity CLI, or OpenCode session's menu.
 The maintenance terminal uses that session's machine or Coder workspace and its
 launch environment. Check the executable path and version before updating, and
 choose the update method matching your installation. Existing conversations keep

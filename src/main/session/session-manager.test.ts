@@ -139,6 +139,15 @@ vi.mock('../grok/transcripts', () => ({
   grokTranscriptExists: vi.fn(() => false),
 }));
 
+vi.mock('../antigravity/transcripts', () => ({
+  antigravityTranscriptExists: vi.fn(() => false),
+}));
+
+vi.mock('../antigravity/session-watcher', () => ({
+  detectNewAntigravitySession: vi.fn(() => ({ cancel: vi.fn(), finalCheck: vi.fn(), promise: new Promise<string | null>(() => undefined) })),
+  releaseAntigravitySessionClaim: vi.fn(),
+}));
+
 vi.mock('../opencode/transcripts', () => ({
   opencodeTranscriptExists: vi.fn(async () => false),
 }));
@@ -164,6 +173,8 @@ import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } 
 import { detectNewCopilotSession } from '../copilot/session-watcher';
 import { detectNewOpencodeSession } from '../opencode/session-watcher';
 import { grokTranscriptExists } from '../grok/transcripts';
+import { antigravityTranscriptExists } from '../antigravity/transcripts';
+import { detectNewAntigravitySession, releaseAntigravitySessionClaim } from '../antigravity/session-watcher';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
@@ -225,6 +236,92 @@ describe('SessionManager', () => {
 
   afterEach(() => {
     manager.dispose();
+  });
+
+  describe('Antigravity CLI', () => {
+    const SAVED = '11111111-2222-4333-8444-555555555555';
+    const FIRST = '22222222-2222-4333-8444-555555555555';
+    const OTHER = '33333333-2222-4333-8444-555555555555';
+    const report = (id: string, state: string) => statusDetector.feedData(id, `\x1b]7501;state=${state}:app=antigravity\x1b\\`);
+    const startOptions = () => transportHarness.state.startImpl.mock.lastCall?.[0] as TransportStartOptions;
+    const status = (id: string) => [statusDetector.getState(id), statusDetector.getWaitingReason(id)];
+
+    async function launch(cb = callbacks()) {
+      const session = await manager.createSession({ workingDir: '/work', cliTool: 'antigravity' }, cb);
+      statusDetector.setHookCapable(session.id, true);
+      const send = (type: 'turn_start' | 'turn_complete', extra: Record<string, unknown> = {}) => manager.handleHookEvent({
+        tetherSessionId: session.id, source: 'antigravity', type, payload: { session_id: FIRST, ...extra },
+      });
+      return { session, send, cb };
+    }
+
+    it('resumes a saved conversation, or starts fresh without claiming an id', async () => {
+      vi.mocked(antigravityTranscriptExists).mockReturnValueOnce(true);
+      const resumed = await manager.createSession({ workingDir: '/work', cliTool: 'antigravity', resumeToolSessionId: SAVED }, callbacks());
+      expect(startOptions()).toMatchObject({ binaryName: 'agy', resumeToolSessionId: SAVED });
+      expect(resumed).toMatchObject({ toolSessionId: SAVED, resumed: true });
+
+      const gone = await manager.createSession({ workingDir: '/work', cliTool: 'antigravity', resumeToolSessionId: SAVED }, callbacks());
+      expect(startOptions().resumeToolSessionId).toBeUndefined();
+      expect(gone).toMatchObject({ toolSessionId: null, resumeOutcome: 'fresh' });
+    });
+
+    it('watches the history folder for the id when hooks are off', async () => {
+      const detected = deferred<string | null>();
+      const handle = { cancel: vi.fn(), finalCheck: vi.fn(), promise: detected.promise };
+      vi.mocked(detectNewAntigravitySession).mockReturnValueOnce(handle);
+      const cb = callbacks();
+      const session = await manager.createSession({ workingDir: '/work', cliTool: 'antigravity' }, cb);
+      detected.resolve(FIRST);
+      await vi.waitFor(() => expect(session.toolSessionId).toBe(FIRST));
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(session.id, expect.objectContaining({ toolSessionId: FIRST }));
+      manager.removeSession(session.id);
+      expect(releaseAntigravitySessionClaim).toHaveBeenCalledWith(FIRST);
+    });
+
+    it('learns its id from the first turn and follows /clear to the next one', async () => {
+      const { session, send, cb } = await launch();
+      send('turn_start');
+      expect(session.toolSessionId).toBe(FIRST);
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(session.id, expect.objectContaining({ toolSessionId: FIRST }));
+      // A nested `agy -p` during the turn is not this pane's conversation.
+      send('turn_start', { session_id: OTHER });
+      send('turn_complete', { session_id: OTHER, fully_idle: true });
+      expect(session.toolSessionId).toBe(FIRST);
+      expect(status(session.id)).toEqual(['running', undefined]);
+      send('turn_complete', { fully_idle: true });
+      send('turn_start', { session_id: OTHER });
+      expect(session.toolSessionId).toBe(OTHER);
+    });
+
+    it('keeps running until subagents and background commands are done', async () => {
+      const { session, send } = await launch();
+      send('turn_start');
+      send('turn_start', { agent_id: OTHER });
+      send('turn_complete', { fully_idle: false });
+      send('turn_complete', { agent_id: OTHER, fully_idle: true });
+      expect(status(session.id)).toEqual(['running', undefined]);
+      send('turn_start');
+      send('turn_complete', { fully_idle: true });
+      expect(status(session.id)).toEqual(['waiting', 'done']);
+      expect(session.toolSessionId).toBe(FIRST);
+    });
+
+    it('follows /clear when the next turn is reported before its hook arrives', async () => {
+      const { session, send } = await launch();
+      report(session.id, 'working');
+      send('turn_start');
+      report(session.id, 'blocked:kind=permission');
+      // A nested run while the user decides is still not this pane's.
+      send('turn_start', { session_id: OTHER });
+      expect(session.toolSessionId).toBe(FIRST);
+      // Declined: no hook fires, only the report.
+      report(session.id, 'idle');
+      report(session.id, 'working');
+      send('turn_start', { session_id: OTHER });
+      expect(session.toolSessionId).toBe(OTHER);
+      expect(status(session.id)).toEqual(['running', undefined]);
+    });
   });
 
   describe('Grok Build', () => {

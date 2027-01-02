@@ -45,7 +45,7 @@ The session manager creates a transport, registers data/exit callbacks, resolves
 
 Env vars merge as global defaults → environment → launch profile → session overrides. CLI flags concatenate as per-tool global defaults → per-tool profile flags → session flags, with selected inherited entries removable. Tokenization happens at the transport boundary.
 
-Local Claude Code, Codex CLI, Copilot CLI, and OpenCode can resume a known conversation when its history exists. Custom binaries have no tool-specific resume integration. SSH and Coder do not use the local transcript picker.
+Local Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, and Copilot CLI can resume a known conversation when its history exists. Custom binaries have no tool-specific resume integration. SSH and Coder do not use the local transcript picker.
 
 Remote Claude/Codex restart and workspace restore use the saved native conversation ID, the same CLI user/home, and history on the same host/workspace. Claude receives an ID at launch; Codex discovery uses the passive remote usage connection. Missing Claude history starts a fresh conversation under the saved ID; Codex reports its own missing-history error. This restores context, not a process detached from the old terminal.
 
@@ -68,7 +68,7 @@ Startup marks stale active registry entries stopped. It does not scan an app PID
 
 `src/main/status/status-detector.ts` observes a copy of the output and input timing. It recognizes OSC 9 notification sequences and BEL bytes as passive signals; neither is stripped from the terminal stream. It does not interpret prompt text or rebuild CLI screens.
 
-The best source is the CLI itself. `src/main/status/program-status.ts` reads Program Status Protocol reports (OSC 7501), which Claude Code and Codex send in the PTY stream on every transport. While a session has such a report it alone decides the state; hooks keep their own records (subagents, conversation ids) for the moment the CLI withdraws it. Claude Code first asks whether the terminal supports the protocol, and the main process writes the fixed answer to that PTY. Report text is untrusted: it is size-limited, stripped of invisible characters and only shown as plain text.
+The best source is the CLI itself. `src/main/status/program-status.ts` reads Program Status Protocol reports (OSC 7501), which Claude Code, Codex and Antigravity send in the PTY stream on every transport. While a session has such a report it alone decides the state; hooks keep their own records (subagents, conversation ids) for the moment the CLI withdraws it. Claude Code and Antigravity first ask whether the terminal supports the protocol, and the main process writes the fixed answer to that PTY. Report text is untrusted: it is size-limited, stripped of invisible characters and only shown as plain text.
 
 `status-clock.ts` records since when a session has shown its current status, for the times in the sidebar. The renderer separates "needs you" (permission, question, sign-in, error) from "finished and not looked at yet" (`utils/attention-queue.ts`, `hooks/useSeenSessions.ts`).
 

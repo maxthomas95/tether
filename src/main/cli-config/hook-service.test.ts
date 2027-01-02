@@ -7,6 +7,8 @@ const harness = vi.hoisted(() => ({
   lifecycleInstall: vi.fn(async () => true),
   grokInstall: vi.fn(async () => true),
   grokUninstall: vi.fn(),
+  antigravityInstall: vi.fn(async () => true),
+  antigravityUninstall: vi.fn(),
   bridgeDispose: vi.fn(async () => undefined),
   claudeUninstall: vi.fn(),
   codexUninstall: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock('./claude-settings-overlay', () => ({ installClaudeHooks: harness.claude
 vi.mock('./codex-config-overlay', () => ({ installCodexHooks: harness.codexInstall, uninstallCodexHooks: harness.codexUninstall }));
 vi.mock('./codex-lifecycle-overlay', () => ({ installCodexLifecycleHooks: harness.lifecycleInstall, uninstallCodexLifecycleHooks: harness.lifecycleUninstall }));
 vi.mock('./grok-hooks-overlay', () => ({ installGrokHooks: harness.grokInstall, uninstallGrokHooks: harness.grokUninstall }));
+vi.mock('./antigravity-hooks-overlay', () => ({ installAntigravityHooks: harness.antigravityInstall, uninstallAntigravityHooks: harness.antigravityUninstall }));
 vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('./node-runtime', () => ({ resolveHookNodePath: harness.nodePath }));
 
@@ -40,6 +43,8 @@ beforeEach(() => {
   harness.lifecycleInstall.mockReset().mockResolvedValue(true);
   harness.grokInstall.mockReset().mockResolvedValue(true);
   harness.grokUninstall.mockReset();
+  harness.antigravityInstall.mockReset().mockResolvedValue(true);
+  harness.antigravityUninstall.mockReset();
   harness.claudeUninstall.mockReset();
   harness.codexUninstall.mockReset();
   harness.lifecycleUninstall.mockReset();
@@ -73,7 +78,7 @@ describe('per-CLI hook wiring', () => {
     await stopHookService();
     harness.config.codexLifecycleHooksEnabled = 'true';
     await startHookService();
-    for (const installer of [harness.claudeInstall, harness.codexInstall, harness.lifecycleInstall, harness.grokInstall]) {
+    for (const installer of [harness.claudeInstall, harness.codexInstall, harness.lifecycleInstall, harness.grokInstall, harness.antigravityInstall]) {
       expect(installer).toHaveBeenCalledWith(expect.objectContaining({ nodePath: 'verified-node' }));
     }
     expect(envForSession('claude-1', 'claude')).toHaveProperty('TETHER_SESSION_ID');
@@ -88,16 +93,19 @@ describe('per-CLI hook wiring', () => {
     expect(harness.claudeUninstall).toHaveBeenCalledOnce();
   });
 
-  it('wires Grok only when its hook file was written, and removes it on shutdown', async () => {
-    harness.grokInstall.mockResolvedValueOnce(false);
+  it.each([
+    ['grok', harness.grokInstall, harness.grokUninstall],
+    ['antigravity', harness.antigravityInstall, harness.antigravityUninstall],
+  ] as const)('wires %s only when its hooks were written, and removes them on shutdown', async (cli, install, uninstall) => {
+    install.mockResolvedValueOnce(false);
     await startHookService();
-    expect(envForSession('grok-1', 'grok')).toEqual({});
+    expect(envForSession('s-1', cli)).toEqual({});
     await stopHookService();
     await startHookService();
-    expect(envForSession('grok-1', 'grok')).toHaveProperty('TETHER_SESSION_ID', 'grok-1');
-    harness.grokUninstall.mockClear();
+    expect(envForSession('s-1', cli)).toHaveProperty('TETHER_SESSION_ID', 's-1');
+    uninstall.mockClear();
     await stopHookService();
-    expect(harness.grokUninstall).toHaveBeenCalledOnce();
+    expect(uninstall).toHaveBeenCalledOnce();
   });
 
   it('does not wire Codex when its notify slot belongs to another integration', async () => {

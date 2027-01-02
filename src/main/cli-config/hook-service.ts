@@ -6,6 +6,7 @@ import { installClaudeHooks, uninstallClaudeHooks } from './claude-settings-over
 import { installCodexHooks, uninstallCodexHooks } from './codex-config-overlay';
 import { installCodexLifecycleHooks, uninstallCodexLifecycleHooks } from './codex-lifecycle-overlay';
 import { installGrokHooks, uninstallGrokHooks } from './grok-hooks-overlay';
+import { installAntigravityHooks, uninstallAntigravityHooks } from './antigravity-hooks-overlay';
 import { resolveHookNodePath } from './node-runtime';
 import { refreshWindowsPath } from '../cli/windows-path';
 import { sessionManager } from '../session/session-manager';
@@ -93,6 +94,11 @@ export async function startHookService(): Promise<void> {
   } catch (err) {
     log.warn('Boot-time Grok orphan scrub failed', { error: err instanceof Error ? err.message : String(err) });
   }
+  try {
+    await uninstallAntigravityHooks();
+  } catch (err) {
+    log.warn('Boot-time Antigravity orphan scrub failed', { error: err instanceof Error ? err.message : String(err) });
+  }
 
   if (!isEnabled()) {
     log.info('CLI hooks disabled by user setting — skipping bridge + install');
@@ -166,6 +172,14 @@ export async function startHookService(): Promise<void> {
   } catch (err) {
     log.warn('Grok hook install failed', { error: err instanceof Error ? err.message : String(err) });
   }
+  try {
+    if (await installAntigravityHooks({ helperPath: helper, nodePath })) {
+      installedClis.add('antigravity');
+      anyInstalled = true;
+    }
+  } catch (err) {
+    log.warn('Antigravity hook install failed', { error: err instanceof Error ? err.message : String(err) });
+  }
   installed = anyInstalled;
 }
 
@@ -198,6 +212,11 @@ export async function stopHookService(): Promise<void> {
       await uninstallGrokHooks();
     } catch (err) {
       log.warn('Grok hook uninstall failed during shutdown', { error: err instanceof Error ? err.message : String(err) });
+    }
+    try {
+      await uninstallAntigravityHooks();
+    } catch (err) {
+      log.warn('Antigravity hook uninstall failed during shutdown', { error: err instanceof Error ? err.message : String(err) });
     }
     installed = false;
   }

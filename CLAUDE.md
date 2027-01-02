@@ -22,7 +22,7 @@ Tether is a desktop session multiplexer for Claude Code, Codex CLI, and OpenCode
 - **State:** Atomic JSON persistence (`{userData}/data.json`); secrets and saved launch overrides use safeStorage. SQLite app-state migration is deferred; the native OpenCode and legacy Crush usage readers use built-in `node:sqlite` in read-only mode.
 - **IPC:** Electron IPC (commands + event channels for PTY data streaming)
 - **Themes:** Catppuccin (Mocha, Macchiato, Frappé, Latte) + Brass + Tether (Default Dark) + Tether Light + Nord + Gruvbox (Dark, Light) + Harbor
-- **CLI tools registry:** Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, Grok Build, Custom — selected per session via `src/shared/cli-tools.ts`
+- **CLI tools registry:** Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, GitHub Copilot CLI, Custom — selected per session via `src/shared/cli-tools.ts`
 
 ## Architecture
 
@@ -81,6 +81,7 @@ Tools are registered in `src/shared/cli-tools.ts`:
 - **GitHub Copilot CLI** — local session resume (`copilot --resume <id>`) and transcript browsing; no cost reader
 - **OpenCode** — local session resume (`opencode --session <id>`) and transcript browsing; read-only native SQLite step-finish usage accounting plus legacy Crush snapshots
 - **Grok Build** — session resume (`grok --resume <id>`, `--session-id`), transcript browsing and local hook status; no usage or quota reader yet
+- **Antigravity CLI** (`agy`, Google's successor to Gemini CLI) — session resume (`agy --conversation <id>`), transcript browsing and self-reported status (OSC 7501); it picks its own ids, which only local hooks or history reveal, so SSH/Coder sessions can't be resumed; no usage or quota reader yet
 - **Custom** — any binary the user specifies
 
 CLI flag presets are stored as strings in arrays. Multi-token flags (e.g. `--permission-mode plan`) are tokenized at the transport boundary, so single-string entries with whitespace are split into separate process args.
@@ -183,6 +184,7 @@ src/
       claude-settings-overlay.ts      # Additive ~/.claude/settings.json hook entry
       codex-config-overlay.ts         # Additive ~/.codex/config.toml notify entry
       grok-hooks-overlay.ts           # Tether-owned ~/.grok/hooks/tether.json
+      antigravity-hooks-overlay.ts    # Tether's `tether` entry in ~/.gemini/config/hooks.json
       overlay-common.ts               # Shared overlay read/write helpers
       hook-bridge.ts                  # Token-authed local socket for hook events
       hook-service.ts                 # Hook overlay lifecycle manager
@@ -230,6 +232,9 @@ src/
       usage-reader.ts                 # Legacy Crush session snapshots (read-only SQLite)
       native-usage-reader.ts          # Native OpenCode step-finish accounting (read-only SQLite)
       native-usage-source.ts          # Passive native DB path resolution with launch environment
+    antigravity/
+      transcripts.ts                  # Antigravity CLI conversation index reader (read-only SQLite)
+      session-watcher.ts              # Conversation id capture when hooks are off
     grok/
       transcripts.ts                  # Grok Build conversation reader (2.x agent-host and 1.x layouts)
     coder/workspace-service.ts        # Coder CLI workspace list/create + template API lookup
@@ -336,7 +341,7 @@ src/
       themes.ts                       # 11 theme definitions
     assets/logo.png
   shared/
-    cli-tools.ts                      # CLI tool registry (Claude/Codex/Copilot/OpenCode/Grok/Custom)
+    cli-tools.ts                      # CLI tool registry (Claude/Codex/Grok/Antigravity/OpenCode/Copilot/Custom), in picker order
     child-agents.ts                   # Generic child-agent model (subagent rows) shared by main/renderer
     constants.ts                      # IPC channel name constants
     environment-colors.ts             # Color choices for environments

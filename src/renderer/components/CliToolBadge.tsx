@@ -4,9 +4,10 @@ import type { SessionInfo } from '../../shared/types';
 const BADGE_LABELS: Record<CliToolId, string> = {
   claude: 'Claude',
   codex: 'Codex',
-  copilot: 'Copilot',
-  opencode: 'OpenCode',
   grok: 'Grok',
+  antigravity: 'Antigravity',
+  opencode: 'OpenCode',
+  copilot: 'Copilot',
   custom: 'Custom',
 };
 
