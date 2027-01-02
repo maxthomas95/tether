@@ -20,6 +20,7 @@ import { VaultStatusPill } from './components/sidebar/VaultStatusPill';
 import { VaultLoginPromptDialog } from './components/VaultLoginPromptDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { CliMaintenanceDialog } from './components/CliMaintenanceDialog';
+import { EnvironmentHealthDialog } from './components/EnvironmentHealthDialog';
 import { WorkspaceRecipesDialog } from './components/WorkspaceRecipesDialog';
 import { MenuBar } from './components/MenuBar';
 import { KeyboardShortcutsDialog } from './components/KeyboardShortcutsDialog';
@@ -136,6 +137,7 @@ export function App() {
   const [envDialogOpen, setEnvDialogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [maintenanceTarget, setMaintenanceTarget] = useState<{ environmentId?: string; sessionId?: string } | null>(null);
+  const [healthEnv, setHealthEnv] = useState<EnvironmentInfo | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<'pip' | undefined>();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [collapsedRepoGroupKeys, setCollapsedRepoGroupKeys] = useState<Set<string>>(new Set());
@@ -1948,6 +1950,7 @@ export function App() {
                   onCloseMenu={() => setEnvMenuOpenId(null)}
                   onEdit={() => { setEditingEnv(env); setEnvDialogOpen(true); }}
                   onCliTools={() => setMaintenanceTarget({ environmentId: env.id })}
+                  onTestHealth={() => setHealthEnv(env)}
                   onDelete={() => handleDeleteEnvironment(env)}
                   onMove={direction => handleMoveEnvironment(env.id, direction)}
                   onDropEnvironment={handleDropEnvironment}
@@ -2212,6 +2215,10 @@ export function App() {
         initialEnvironmentId={maintenanceTarget.environmentId}
         initialSessionId={maintenanceTarget.sessionId}
         onClose={() => setMaintenanceTarget(null)}
+      />}
+      {healthEnv && <EnvironmentHealthDialog
+        environment={healthEnv}
+        onClose={() => setHealthEnv(null)}
       />}
       <Launcher isOpen={searchOpen} items={launcherItems} onClose={closeLauncher} />
       <UsageHistoryDialog

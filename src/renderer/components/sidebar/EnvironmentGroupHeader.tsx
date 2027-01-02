@@ -32,6 +32,7 @@ interface EnvironmentGroupHeaderProps {
   onCloseMenu: () => void;
   onEdit: () => void;
   onCliTools: () => void;
+  onTestHealth?: () => void;
   onDelete: () => void;
   onMove: (direction: 'up' | 'down') => void;
   onDropEnvironment: (sourceId: string, targetId: string, position: DropPosition) => void;
@@ -57,6 +58,7 @@ export function EnvironmentGroupHeader({
   onCloseMenu,
   onEdit,
   onCliTools,
+  onTestHealth,
   onDelete,
   onMove,
   onDropEnvironment,
@@ -170,6 +172,12 @@ export function EnvironmentGroupHeader({
             onClick={run(onCliTools)} onKeyDown={onKeyActivate(run(onCliTools))}>
             CLI tools…
           </div>
+          {onTestHealth && (
+            <div className="context-menu-item" role="menuitem" tabIndex={0}
+              onClick={run(onTestHealth)} onKeyDown={onKeyActivate(run(onTestHealth))}>
+              Test environment…
+            </div>
+          )}
           {(canMoveUp || canMoveDown) && (
             <>
               <div className="context-menu-separator" role="separator" />

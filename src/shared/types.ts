@@ -781,6 +781,7 @@ export interface TetherAPI {
     update(id: string, opts: Partial<CreateEnvironmentOptions>): Promise<void>;
     delete(id: string): Promise<void>;
     reorder(orderedIds: string[]): Promise<void>;
+    checkHealth(id: string, workspace?: string): Promise<import('./env-health').EnvironmentHealthReport>;
   };
   profile: {
     list(): Promise<LaunchProfileInfo[]>;

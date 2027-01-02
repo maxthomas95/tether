@@ -128,6 +128,36 @@ function parseStepLine(line: string, seen: Set<string>): {
 }
 
 /**
+ * Parse complete newline-delimited `PLANNER_RESPONSE` JSONL records (used by
+ * both local incremental reads and sanitized remote probe chunks).
+ */
+export function parseAntigravityUsageText(
+  text: string,
+  priorResponseKey: string | null = null,
+): Omit<AntigravityParseResult, 'newByteOffset'> {
+  const seen = new Set<string>(priorResponseKey ? [priorResponseKey] : []);
+  const messages: ParsedMessage[] = [];
+  let lastResponseKey = priorResponseKey;
+  let lastContextUsedTokens: number | null = null;
+  let currentModel: string | null = null;
+  let observedAt: string | null = null;
+
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parsed = parseStepLine(line, seen);
+    if (!parsed) continue;
+    messages.push(parsed.message);
+    if (parsed.responseKey) lastResponseKey = parsed.responseKey;
+    lastContextUsedTokens = parsed.contextUsed;
+    currentModel = parsed.message.model;
+    observedAt = parsed.message.timestamp;
+  }
+
+  return { messages, lastResponseKey, lastContextUsedTokens, currentModel, observedAt };
+}
+
+/**
  * Incrementally read `PLANNER_RESPONSE` usage records from an Antigravity
  * transcript JSONL starting at `startOffset`. Stops before any trailing partial
  * line so active writes never corrupt the cursor.
@@ -162,27 +192,7 @@ export function parseAntigravityJsonl(
 
     const complete = buffer.subarray(0, lastNewline).toString('utf8');
     const newByteOffset = startOffset + lastNewline + 1;
-    const seen = new Set<string>(priorResponseKey ? [priorResponseKey] : []);
-
-    const messages: ParsedMessage[] = [];
-    let lastResponseKey = priorResponseKey;
-    let lastContextUsedTokens: number | null = null;
-    let currentModel: string | null = null;
-    let observedAt: string | null = null;
-
-    for (const rawLine of complete.split('\n')) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      const parsed = parseStepLine(line, seen);
-      if (!parsed) continue;
-      messages.push(parsed.message);
-      if (parsed.responseKey) lastResponseKey = parsed.responseKey;
-      lastContextUsedTokens = parsed.contextUsed;
-      currentModel = parsed.message.model;
-      observedAt = parsed.message.timestamp;
-    }
-
-    return { messages, newByteOffset, lastResponseKey, lastContextUsedTokens, currentModel, observedAt };
+    return { ...parseAntigravityUsageText(complete, priorResponseKey), newByteOffset };
   } catch {
     return empty;
   } finally {

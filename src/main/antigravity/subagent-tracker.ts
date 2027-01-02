@@ -1,22 +1,26 @@
 import type { ChildAgentList, ChildAgentTranscript } from '../../shared/child-agents';
 import { EMPTY_CHILD_AGENT_LIST } from '../../shared/child-agents';
 import type { CliToolId } from '../../shared/types';
+import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import {
   ChangeBroadcaster,
   CoalescedRunner,
   Debounce,
   SingleTimer,
 } from '../transcripts/child-tracker-support';
+import type { RemoteAntigravitySubagentSource } from './remote-subagents';
 import { listAntigravitySubagents, readAntigravityChildTranscript } from './subagents';
 
 const FAST_POLL_MS = 2_500;
 const DISCOVERY_POLL_MS = 10_000;
+const REMOTE_RETRY_MS = 15_000;
 const DEBOUNCE_MS = 750;
 
 export interface AntigravityTrackedSession {
   cliTool: CliToolId;
   nativeSessionId: string | null;
   local: boolean;
+  remote?: RemoteProbeTarget;
   alive: boolean;
 }
 
@@ -24,6 +28,7 @@ export interface AntigravitySubagentTrackerDeps {
   resolve(sessionId: string): AntigravityTrackedSession | null;
   isEnabled(): boolean;
   home?: () => string;
+  openRemote?: (target: RemoteProbeTarget, sessionId: string) => RemoteAntigravitySubagentSource;
 }
 
 interface Entry {
@@ -32,6 +37,8 @@ interface Entry {
   poll: SingleTimer;
   debounce: Debounce;
   runner: CoalescedRunner;
+  remoteKey?: string;
+  remoteSource?: RemoteAntigravitySubagentSource;
 }
 
 /**
@@ -87,12 +94,20 @@ export class AntigravitySubagentTracker {
   }
 
   async getTranscript(sessionId: string, agentId: string): Promise<ChildAgentTranscript | null> {
-    if (!this.deps?.resolve(sessionId)) return null;
+    const ref = this.deps?.resolve(sessionId);
+    if (!ref) return null;
     const entry = this.entryFor(sessionId);
     await entry.runner.request();
     const agent = entry.list.agents.find(item => item.id === agentId);
     if (!agent) return null;
-    return readAntigravityChildTranscript(agent, this.deps.home?.());
+    if (!ref.local && entry.remoteSource) {
+      return entry.remoteSource.transcript(agent).catch(() => null);
+    }
+    return readAntigravityChildTranscript(agent, this.deps?.home?.());
+  }
+
+  releaseTranscript(sessionId: string, agentId: string): void {
+    this.entries.get(sessionId)?.remoteSource?.releaseTranscript(agentId);
   }
 
   untrack(sessionId: string): void {
@@ -100,6 +115,8 @@ export class AntigravitySubagentTracker {
     if (!entry) return;
     entry.poll.clear();
     entry.debounce.cancel();
+    entry.remoteSource?.close();
+    entry.remoteSource = undefined;
     this.entries.delete(sessionId);
     this.broadcaster.forget(sessionId);
   }
@@ -110,7 +127,24 @@ export class AntigravitySubagentTracker {
   }
 
   private isEligible(ref: AntigravityTrackedSession): boolean {
-    return !!this.deps?.isEnabled() && ref.cliTool === 'antigravity' && ref.local && !!ref.nativeSessionId;
+    if (!this.deps?.isEnabled() || ref.cliTool !== 'antigravity' || !ref.nativeSessionId) return false;
+    if (ref.local) return true;
+    return !!ref.remote && !!this.deps.openRemote;
+  }
+
+  private remoteSourceFor(entry: Entry, ref: AntigravityTrackedSession): RemoteAntigravitySubagentSource | null {
+    if (ref.local || !ref.remote || !ref.nativeSessionId || !this.deps?.openRemote) {
+      entry.remoteSource?.close();
+      entry.remoteSource = undefined;
+      entry.remoteKey = undefined;
+      return null;
+    }
+    const key = JSON.stringify([ref.remote.environmentId, ref.remote.workspace, ref.nativeSessionId]);
+    if (entry.remoteSource && entry.remoteKey === key) return entry.remoteSource;
+    entry.remoteSource?.close();
+    entry.remoteKey = key;
+    entry.remoteSource = this.deps.openRemote(ref.remote, ref.nativeSessionId);
+    return entry.remoteSource;
   }
 
   private entryFor(sessionId: string): Entry {
@@ -144,18 +178,40 @@ export class AntigravitySubagentTracker {
     }
 
     if (!this.isEligible(ref)) {
+      entry.remoteSource?.close();
+      entry.remoteSource = undefined;
       entry.list = EMPTY_CHILD_AGENT_LIST;
       this.broadcaster.publish(sessionId, EMPTY_CHILD_AGENT_LIST);
       return;
     }
 
-    const list = listAntigravitySubagents(ref.nativeSessionId!, deps.home?.());
-    entry.list = list;
-    this.broadcaster.publish(sessionId, list);
+    let list: ChildAgentList;
+    let failed = false;
+    if (ref.local) {
+      list = listAntigravitySubagents(ref.nativeSessionId!, deps.home?.());
+    } else {
+      const remoteSource = this.remoteSourceFor(entry, ref);
+      if (!remoteSource) return;
+      remoteSource.setAlive(ref.alive);
+      try {
+        list = await remoteSource.refresh();
+      } catch {
+        failed = true;
+        list = entry.list;
+      }
+    }
+
+    if (this.entries.get(sessionId) !== entry) return;
+    if (!failed) {
+      entry.list = list;
+      this.broadcaster.publish(sessionId, list);
+    }
 
     if (!ref.alive || this.entries.get(sessionId) !== entry) return;
     const anyRunning = list.agents.some(agent => agent.state === 'running');
-    const delay = anyRunning || entry.expanded ? FAST_POLL_MS : DISCOVERY_POLL_MS;
+    let delay = DISCOVERY_POLL_MS;
+    if (failed) delay = REMOTE_RETRY_MS;
+    else if (anyRunning || entry.expanded) delay = FAST_POLL_MS;
     entry.poll.arm(delay, () => { void entry.runner.request(); });
   }
 }

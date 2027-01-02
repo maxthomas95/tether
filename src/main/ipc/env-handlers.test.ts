@@ -20,6 +20,8 @@ vi.mock('../db/environment-repo', () => envMocks);
 
 const sessionManagerMock = vi.hoisted(() => ({ listSessions: vi.fn().mockReturnValue([]) }));
 vi.mock('../session/session-manager', () => ({ sessionManager: sessionManagerMock }));
+const checkHealthMock = vi.hoisted(() => vi.fn());
+vi.mock('../env-health/health-service', () => ({ checkEnvironmentHealth: checkHealthMock }));
 
 import { IPC } from '../../shared/constants';
 import { registerEnvHandlers } from './env-handlers';
@@ -41,6 +43,7 @@ describe('env-handlers', () => {
     Object.values(envMocks).forEach((m) => m.mockReset());
     sessionManagerMock.listSessions.mockReset();
     sessionManagerMock.listSessions.mockReturnValue([]);
+    checkHealthMock.mockReset();
     registerEnvHandlers(harness.ctx);
   });
 
@@ -104,5 +107,14 @@ describe('env-handlers', () => {
   it('ENV_DELETE forwards id', async () => {
     await harness.invoke(IPC.ENV_DELETE, 'e1');
     expect(envMocks.deleteEnvironment).toHaveBeenCalledWith('e1');
+  });
+
+  it('ENV_HEALTH_CHECK validates args and forwards to checkEnvironmentHealth', async () => {
+    checkHealthMock.mockResolvedValue({ environmentId: 'e1', reachable: true });
+    await expect(harness.invoke(IPC.ENV_HEALTH_CHECK, '')).rejects.toThrow('Environment id is required');
+    await expect(harness.invoke(IPC.ENV_HEALTH_CHECK, 'e1', 123)).rejects.toThrow('Workspace name must be a string');
+    const result = await harness.invoke(IPC.ENV_HEALTH_CHECK, 'e1', 'dev');
+    expect(checkHealthMock).toHaveBeenCalledWith('e1', 'dev');
+    expect(result).toEqual({ environmentId: 'e1', reachable: true });
   });
 });

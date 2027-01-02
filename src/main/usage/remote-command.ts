@@ -10,10 +10,15 @@ import { REMOTE_USAGE_PROBE } from './remote-probe';
 import { RemoteAuthError, authGeneration, isRemoteAuthFailed, markRemoteAuthFailed, serialiseElevatedConnect } from './remote-auth-state';
 import {
   validateChildReply,
+  validateUsageSubagentChunks,
+  type RemoteAntigravitySubagentReply,
+  type RemoteAntigravitySubagentRequest,
   type RemoteChildReply,
   type RemoteChildRequest,
   type RemoteCodexExecReply,
   type RemoteCodexExecRequest,
+  type RemoteHealthReply,
+  type RemoteHealthRequest,
   type RemoteSubagentReply,
   type RemoteSubagentRequest,
   type RemoteUsageReply,
@@ -42,6 +47,8 @@ export interface RemoteUsageConnection {
   poll(request: RemoteUsageRequest): Promise<RemoteUsageReply>;
   poll(request: RemoteSubagentRequest): Promise<RemoteSubagentReply>;
   poll(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
+  poll(request: RemoteAntigravitySubagentRequest): Promise<RemoteAntigravitySubagentReply>;
+  poll(request: RemoteHealthRequest): Promise<RemoteHealthReply>;
   poll(request: RemoteChildRequest): Promise<RemoteChildReply>;
   /** Set once the resident reader has exited; a dead connection never recovers. */
   isDead?(): boolean;
@@ -54,15 +61,6 @@ export interface RemoteUsageConnection {
  * then authenticates once for the connection rather than once per poll, which
  * is the difference between a handful of `sudo` calls an hour and thousands.
  */
-/**
- * Whole-line comments and indentation carry nothing at run time, and the
- * program travels as one command-line argument (Windows allows ~32k), so they
- * are dropped before it is encoded.
- */
-function minify(source: string): string {
-  return source.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('//')).join('\n');
-}
-
 export function buildProbeCommand(request?: RemoteUsageRequest, sudo = false, password = false, ready?: string): string {
   if (ready !== undefined && !/^[0-9a-f]{16,64}$/.test(ready)) throw new Error('Invalid ready token');
   const encoded = request && Buffer.from(JSON.stringify(request)).toString('base64');
@@ -71,7 +69,7 @@ export function buildProbeCommand(request?: RemoteUsageRequest, sudo = false, pa
   // program is evaluated; request data is decoded with JSON.parse by the probe.
   // Gzipped because a Coder reader starts through a local `coder ssh` command
   // line, which Windows caps at 32,767 characters.
-  const program = gzipSync(minify(REMOTE_USAGE_PROBE), { level: 9 }).toString('base64');
+  const program = gzipSync(REMOTE_USAGE_PROBE, { level: 9 }).toString('base64');
   const bootstrap = `eval(require('zlib').gunzipSync(Buffer.from('${program}', 'base64')).toString('utf8'))`;
   // A resident reader says it is up by echoing this token, which is how the
   // caller knows sudo accepted the password before it sends anything else.
@@ -97,6 +95,9 @@ export function parseProbeLine(line: string): RemoteUsageReply {
   }
   if (reply.offset !== undefined && (!Number.isSafeInteger(reply.offset) || reply.offset < 0 || typeof reply.text !== 'string' || typeof reply.reset !== 'boolean')) {
     throw new Error('Invalid remote usage cursor');
+  }
+  if (reply.subagents !== undefined) {
+    reply.subagents = validateUsageSubagentChunks(reply.subagents);
   }
   return reply;
 }

@@ -106,6 +106,8 @@ const api: TetherAPI = {
     update: (id: string, opts: Partial<CreateEnvironmentOptions>): Promise<void> => ipcRenderer.invoke(IPC.ENV_UPDATE, id, opts),
     delete: (id: string): Promise<void> => ipcRenderer.invoke(IPC.ENV_DELETE, id),
     reorder: (orderedIds: string[]): Promise<void> => ipcRenderer.invoke(IPC.ENV_REORDER, orderedIds),
+    checkHealth: (id: string, workspace?: string): Promise<import('../shared/env-health').EnvironmentHealthReport> =>
+      ipcRenderer.invoke(IPC.ENV_HEALTH_CHECK, id, workspace),
   },
 
   profile: {

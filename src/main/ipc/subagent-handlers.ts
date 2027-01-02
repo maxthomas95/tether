@@ -12,6 +12,7 @@ import { codexExecTracker } from '../codex/exec-tracker';
 import { openRemoteCodexExecSource } from '../codex/remote-exec';
 import { getCodexHome } from '../codex/transcripts';
 import { antigravitySubagentTracker } from '../antigravity/subagent-tracker';
+import { openRemoteAntigravitySubagentSource } from '../antigravity/remote-subagents';
 import type { HandlerContext } from './helpers';
 
 /** Sidebar subagent rows default on; only the literal 'false' turns them off. */
@@ -77,6 +78,7 @@ export function registerSubagentHandlers(ctx: HandlerContext): void {
 
   antigravitySubagentTracker.configure({
     isEnabled: () => getDb().config[SHOW_SUBAGENTS_CONFIG_KEY] !== 'false',
+    openRemote: (target, sessionId) => openRemoteAntigravitySubagentSource({ target, sessionId }),
     resolve: sessionId => {
       const session = sessionManager.getSession(sessionId);
       if (!session) return null;
@@ -85,6 +87,7 @@ export function registerSubagentHandlers(ctx: HandlerContext): void {
         cliTool: session.cliTool,
         nativeSessionId: session.toolSessionId,
         local: !session.environmentId || env?.type === 'local',
+        remote: env?.type === 'ssh' || env?.type === 'coder' ? session.remoteProbe : undefined,
         alive: session.state !== 'stopped' && session.state !== 'dead',
       };
     },
@@ -145,6 +148,7 @@ export function registerSubagentHandlers(ctx: HandlerContext): void {
     if (typeof sessionId !== 'string' || typeof agentId !== 'string') return;
     subagentTracker.releaseTranscript(sessionId, agentId);
     codexExecTracker.releaseTranscript(sessionId, agentId);
+    antigravitySubagentTracker.releaseTranscript(sessionId, agentId);
   });
 
   // A reloaded or crashed renderer starts with every list collapsed and no viewer open.

@@ -249,4 +249,23 @@ describe('RemoteProbeChannels', () => {
     expect(a.close).toHaveBeenCalledOnce();
     expect(b.close).toHaveBeenCalledOnce();
   });
+
+  it('shares one resident reader across openLeasedConnection and subagent leases, and clears backoff on forget', async () => {
+    const shared = fakeConnection();
+    const connect = vi.fn().mockResolvedValue(shared.connection);
+    const pool = channels(connect);
+
+    const usageConn = await pool.openLeasedConnection('ssh-env', '');
+    const subLease = pool.acquire(ssh);
+    await subLease.call(request);
+    await usageConn.poll({ cli: 'claude', marker: 'm', workingDir: '/work' });
+    expect(connect).toHaveBeenCalledOnce();
+
+    usageConn.close();
+    expect(shared.close).not.toHaveBeenCalled();
+
+    pool.forget('ssh-env');
+    expect(shared.close).toHaveBeenCalledOnce();
+    expect(pool.openCount).toBe(0);
+  });
 });

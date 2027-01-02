@@ -1133,10 +1133,10 @@ export class SessionManager {
       session.backgroundId = savedBackgroundId;
     }
 
-    const remoteUsage = remote && (cliTool === 'claude' || cliTool === 'codex');
+    const remoteUsage = remote && adapter.supportsRemoteUsage === true;
     if (remoteUsage) {
-      // A non-secret process marker lets the side channel identify Codex's
-      // open rollout file. It is never read from or injected into PTY output.
+      // A non-secret process marker lets the side channel identify the CLI's
+      // open transcript without reading or injecting PTY output.
       resolvedEnv.TETHER_USAGE_SESSION_ID = id;
       session.usageSessionId = `remote-pending:${id}`;
       session.remoteUsageStatus = 'pending';
@@ -1192,8 +1192,10 @@ export class SessionManager {
         home: resolvedEnv.HOME,
         claudeHome: resolvedEnv.CLAUDE_CONFIG_DIR,
         codexHome: resolvedEnv.CODEX_HOME,
+        antigravityHome: resolvedEnv.ANTIGRAVITY_HOME,
       };
       session.remoteProbe = target;
+      const startedAtMs = Date.now();
       // Each (re)start gets its own generation so a reply still in flight for
       // the conversation the pane left cannot put that id back.
       let usageGeneration = 0;
@@ -1201,14 +1203,16 @@ export class SessionManager {
         const generation = ++usageGeneration;
         const isCurrentReader = () => generation === usageGeneration && this.sessions.has(id);
         remoteUsageService.start({
-          sessionId: id, cli: cliTool as 'claude' | 'codex', ...target,
+          sessionId: id, cli: cliTool as 'claude' | 'codex' | 'antigravity', ...target,
           nativeSessionId,
+          ...(cliTool === 'antigravity' ? { startedAtMs } : {}),
           onSource: (key, nativeId) => {
             if (!isCurrentReader()) return;
             session.usageSessionId = key;
             session.toolSessionId = nativeId;
             if (cliTool === 'claude') session.claudeSessionId = nativeId;
             callbacks.onUpdate?.(id, session.toInfo());
+            this.notifyLifecycle(o => o.onStateChanged?.(session));
           },
           onStatus: status => {
             if (!isCurrentReader() || session.remoteUsageStatus === status) return;
@@ -1258,7 +1262,7 @@ export class SessionManager {
     this.creatingSessions.delete(session);
     this.notifyLifecycle(o => o.onCreated?.(session));
 
-    if (adapter.localOnlyUsage && transport instanceof LocalTransport && resumeId) {
+    if (adapter.trackUsageOnLocalResume && transport instanceof LocalTransport && resumeId) {
       if (cliTool === 'opencode') {
         usageService.trackSession(resumeId, opts.workingDir, cliTool, opts.environmentId ?? undefined, { env: resolvedEnv });
       } else {

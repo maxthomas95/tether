@@ -62,10 +62,12 @@ const antigravityMock = vi.hoisted(() => ({
   getTranscript: vi.fn(),
   setExpanded: vi.fn(),
   resetExpanded: vi.fn(),
+  releaseTranscript: vi.fn(),
   notify: vi.fn(),
   untrack: vi.fn(),
 }));
 vi.mock('../antigravity/subagent-tracker', () => ({ antigravitySubagentTracker: antigravityMock }));
+vi.mock('../antigravity/remote-subagents', () => ({ openRemoteAntigravitySubagentSource: vi.fn() }));
 
 import { IPC } from '../../shared/constants';
 import type { ChildAgentInfo, ChildAgentList } from '../../shared/child-agents';

@@ -22,7 +22,7 @@ Use **Save** to apply settings changes. Theme selection previews immediately and
 Controls what happens to your sessions when you quit and relaunch Tether:
 
 - **Restore sessions on launch** — reopen your saved workspace when Tether starts. Split orientation, slots and focus are restored within your pane limit. Stopped sessions stay stopped until restarted.
-- **Resume previous conversations** — reopen a saved Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, or GitHub Copilot CLI conversation when its local history is available. SSH and Coder Claude/Codex sessions also resume when Tether saved their native conversation ID and the remote history still exists; a remote Claude session without that history starts fresh under the same ID. For remote Grok Build sessions, see [Grok Build](sessions.md#grok-build); remote [Antigravity CLI](sessions.md#antigravity-cli) sessions always start fresh.
+- **Resume previous conversations** — reopen a saved Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, or GitHub Copilot CLI conversation when its local history is available. SSH and Coder Claude, Codex, and Antigravity sessions also resume when Tether saved their native conversation ID and the remote history still exists; a remote Claude session without that history starts fresh under the same ID. For remote Grok Build sessions, see [Grok Build](sessions.md#grok-build).
 - **Show a badge on resumed sessions** — shows ↻ for verified local history, ↻? when a remote resume was requested but history is unverified, and **Fresh** when the local history check fell back to a new conversation. Session details also shows the outcome.
 - **Enable conversation resume** — lets you manually pick an older conversation for any of those tools in a local working directory. See [Sessions](sessions.md#resume-conversation).
 
@@ -135,7 +135,7 @@ Pick the font used in the sidebar, dialogs, and menus:
 
 ### Show subagents in sidebar
 
-On by default. Lists the subagents a Claude Code session (local, SSH or Coder) or local Antigravity CLI session has started under that session, and the `codex exec` runs a session has launched (on a local session, when Codex lifecycle hooks are tracked and trusted), with their status, model and token use; click one to read its transcript in a panel docked beside the terminals. Turn it off to hide the rows, close that panel and stop Tether reading subagent files and Codex rollout files on this machine and on remote hosts (runs already found on a remote session are kept, so they are back when you turn it on again). Applies when you save. See [Subagents](sessions.md#subagents) and [Codex exec runs](sessions.md#codex-exec-runs).
+On by default. Lists the subagents a Claude Code or Antigravity CLI session (local, SSH or Coder) has started under that session, and the `codex exec` runs a session has launched (on a local session, when Codex lifecycle hooks are tracked and trusted), with their status, model and token use; click one to read its transcript in a panel docked beside the terminals. Turn it off to hide the rows, close that panel and stop Tether reading subagent files and Codex rollout files on this machine and on remote hosts (runs already found on a remote session are kept, so they are back when you turn it on again). Applies when you save. See [Subagents](sessions.md#subagents) and [Codex exec runs](sessions.md#codex-exec-runs).
 
 ## Terminal
 

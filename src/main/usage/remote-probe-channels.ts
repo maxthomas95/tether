@@ -1,13 +1,19 @@
 import { RemoteProbeRequestError, connectRemoteUsage, type RemoteUsageConnection } from './remote-command';
 import { RemoteAuthError, isRemoteAuthFailed } from './remote-auth-state';
 import type {
+  RemoteAntigravitySubagentReply,
+  RemoteAntigravitySubagentRequest,
   RemoteChildReply,
   RemoteChildRequest,
   RemoteCodexExecReply,
   RemoteCodexExecRequest,
+  RemoteHealthReply,
+  RemoteHealthRequest,
   RemoteProbeTarget,
   RemoteSubagentReply,
   RemoteSubagentRequest,
+  RemoteUsageReply,
+  RemoteUsageRequest,
 } from './remote-protocol';
 import { createLogger } from '../logger';
 
@@ -52,9 +58,15 @@ interface Host {
   abort: AbortController;
 }
 
+export type RemoteProbeRequest = RemoteUsageRequest | RemoteChildRequest;
+export type RemoteProbeReply = RemoteUsageReply | RemoteChildReply;
+
 export interface RemoteProbeLease {
+  call(request: RemoteUsageRequest): Promise<RemoteUsageReply>;
   call(request: RemoteSubagentRequest): Promise<RemoteSubagentReply>;
   call(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
+  call(request: RemoteAntigravitySubagentRequest): Promise<RemoteAntigravitySubagentReply>;
+  call(request: RemoteHealthRequest): Promise<RemoteHealthReply>;
   release(): void;
 }
 
@@ -88,13 +100,58 @@ export class RemoteProbeChannels {
     const held = host;
     let released = false;
     return {
-      call: ((request: RemoteChildRequest) => this.call(held, request)) as RemoteProbeLease['call'],
+      call: ((request: RemoteProbeRequest) => this.call(held, request)) as RemoteProbeLease['call'],
       release: () => {
         if (released) return;
         released = true;
         this.release(held);
       },
     };
+  }
+
+  /**
+   * Open a pooled `RemoteUsageConnection` backed by the same resident reader
+   * used by subagents and health checks, so every SSH host or Coder workspace
+   * keeps a single resident Node process across all side channels.
+   */
+  async openLeasedConnection(environmentId: string, workspace: string, signal?: AbortSignal): Promise<RemoteUsageConnection> {
+    if (signal?.aborted) throw new Error('Remote usage reader cancelled');
+    const lease = this.acquire({ environmentId, workspace, workingDir: '' });
+    const key = JSON.stringify([environmentId, workspace]);
+    const host = this.hosts.get(key)!;
+    try {
+      await this.open(host);
+    } catch (error) {
+      lease.release();
+      throw error;
+    }
+    if (signal?.aborted) {
+      lease.release();
+      throw new Error('Remote usage reader cancelled');
+    }
+    let closed = false;
+    return {
+      poll: ((request: RemoteProbeRequest) => {
+        if (closed) return Promise.reject(new RemoteProbeRequestError('Remote usage reader unavailable', 'dead'));
+        return (lease.call as (req: RemoteProbeRequest) => Promise<RemoteProbeReply>)(request);
+      }) as RemoteUsageConnection['poll'],
+      isDead: () => closed || !host.connection,
+      close: () => {
+        if (closed) return;
+        closed = true;
+        lease.release();
+      },
+    };
+  }
+
+  /** Drop every reader and clear backoff for an environment whose settings changed. */
+  forget(environmentId: string): void {
+    for (const host of [...this.hosts.values()]) {
+      if (host.target.environmentId === environmentId) this.drop(host);
+    }
+    for (const key of [...this.health.keys()]) {
+      if ((JSON.parse(key) as string[])[0] === environmentId) this.health.delete(key);
+    }
   }
 
   /** Readers currently open; for tests and diagnostics. */
@@ -106,12 +163,12 @@ export class RemoteProbeChannels {
     for (const host of [...this.hosts.values()]) this.drop(host);
   }
 
-  private async call(host: Host, request: RemoteChildRequest): Promise<RemoteChildReply> {
+  private async call(host: Host, request: RemoteProbeRequest): Promise<RemoteProbeReply> {
     if (this.hosts.get(host.key) !== host) throw new Error('Remote usage reader unavailable');
     if (isRemoteAuthFailed(host.target.environmentId)) throw new RemoteAuthError();
     const connection = await this.open(host);
     try {
-      const reply = await connection.poll(request);
+      const reply = await (connection.poll as (req: RemoteProbeRequest) => Promise<RemoteProbeReply>)(request);
       host.timeouts = 0;
       if (this.now() - host.connectedAt >= HEALTHY_MS) host.health.retryCount = 0;
       return reply;

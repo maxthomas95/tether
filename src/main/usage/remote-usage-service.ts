@@ -1,4 +1,5 @@
-import { RemoteProbeRequestError, connectRemoteUsage, type RemoteUsageConnection } from './remote-command';
+import { RemoteProbeRequestError, type RemoteUsageConnection } from './remote-command';
+import { remoteProbeChannels } from './remote-probe-channels';
 import { remoteUsageKey, type RemoteUsageCli, type RemoteUsageRequest, type RemoteUsageSource } from './remote-protocol';
 import { usageService } from './usage-service';
 import { RemoteAuthError, isRemoteAuthFailed, onRemoteAuthCleared } from './remote-auth-state';
@@ -18,6 +19,8 @@ export interface RemoteUsageSession {
   nativeSessionId?: string;
   claudeHome?: string;
   codexHome?: string;
+  antigravityHome?: string;
+  startedAtMs?: number;
   onSource: (key: string, nativeSessionId: string) => void;
   onStatus: (status: 'pending' | 'collecting' | 'unavailable') => void;
 }
@@ -47,7 +50,11 @@ export class RemoteUsageService {
   private readonly stopListening: () => void;
 
   constructor(
-    private readonly connect = connectRemoteUsage,
+    private readonly connect: (environmentId: string, workspace: string, signal?: AbortSignal) => Promise<RemoteUsageConnection> = (
+      environmentId,
+      workspace,
+      signal,
+    ) => remoteProbeChannels.openLeasedConnection(environmentId, workspace, signal),
     private readonly usage = usageService,
   ) {
     // Credentials that were refused have changed (or a session got in): read again.
@@ -84,10 +91,32 @@ export class RemoteUsageService {
     }
   }
 
+  private claimedAntigravityIds(group: Group, excludeSessionId: string): string[] {
+    const ids: string[] = [];
+    for (const [id, other] of group.entries) {
+      if (id === excludeSessionId || other.options.cli !== 'antigravity') continue;
+      const nativeId = other.source?.nativeSessionId ?? other.options.nativeSessionId;
+      if (nativeId) ids.push(nativeId);
+    }
+    return ids;
+  }
+
   private async read(group: Group, entry: Entry): Promise<boolean> {
     const o = entry.options;
-    const request: RemoteUsageRequest = { cli: o.cli, marker: o.sessionId, nativeSessionId: o.nativeSessionId,
-      workingDir: o.workingDir, home: o.home, claudeHome: o.claudeHome, codexHome: o.codexHome, source: entry.source };
+    const excludeIds = o.cli === 'antigravity' && !entry.source ? this.claimedAntigravityIds(group, o.sessionId) : undefined;
+    const request: RemoteUsageRequest = {
+      cli: o.cli,
+      marker: o.sessionId,
+      nativeSessionId: o.nativeSessionId,
+      workingDir: o.workingDir,
+      home: o.home,
+      claudeHome: o.claudeHome,
+      codexHome: o.codexHome,
+      ...(o.antigravityHome ? { antigravityHome: o.antigravityHome } : {}),
+      ...(o.startedAtMs !== undefined ? { startedAtMs: o.startedAtMs } : {}),
+      ...(excludeIds?.length ? { excludeIds } : {}),
+      source: entry.source,
+    };
     if (!entry.source) {
       const reply = await group.connection!.poll(request);
       if (group.closed || reply.status === 'pending' || !reply.source) return false;
@@ -96,13 +125,21 @@ export class RemoteUsageService {
       o.onSource(entry.key, reply.source.nativeSessionId);
     }
     const cursor = this.usage.trackRemote(entry.key!, o.workingDir, o.cli, o.environmentId, entry.source);
-    const reply = await group.connection!.poll({ ...request, source: entry.source, cursor });
+    const subagentCursors = (o.cli === 'claude' || o.cli === 'antigravity')
+      ? this.usage.getRemoteSubagentCursors?.(entry.key!)
+      : undefined;
+    const reply = await group.connection!.poll({
+      ...request,
+      source: entry.source,
+      cursor,
+      ...(subagentCursors ? { subagentCursors } : {}),
+    });
     if (group.closed) return false;
     if (reply.status !== 'ready' || reply.offset === undefined) throw new Error('Remote usage read incomplete');
     this.usage.applyRemote(entry.key!, reply);
     entry.source = reply.source;
     o.onStatus('collecting');
-    return reply.more === true;
+    return reply.more === true || (reply.subagents?.some(s => s.more) ?? false);
   }
 
   private async poll(group: Group): Promise<void> {

@@ -14,12 +14,14 @@ const TAIL_BYTES = 256 * 1024;
 const MAX_REPLY = 240;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
 
-type HistoryCli = Extract<CliToolId, 'claude' | 'codex'>;
+type HistoryCli = Extract<CliToolId, 'claude' | 'codex' | 'antigravity'>;
 
 /** Arguments: CLI, conversation id. Prints the end of its history file, or nothing. */
 export const TAIL_SCRIPT = [
-  'case "$1" in claude) r="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects";; *) r="${CODEX_HOME:-$HOME/.codex}/sessions";; esac',
-  'f=$(find "$r" -type f -name "*$2.jsonl" 2>/dev/null | head -n 1)',
+  'case "$1" in '
+    + 'claude) f=$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -type f -name "*$2.jsonl" 2>/dev/null | head -n 1);; '
+    + 'antigravity) d="${ANTIGRAVITY_HOME:-$HOME/.gemini/antigravity-cli}/brain/$2/.system_generated/logs"; f="$d/transcript_full.jsonl"; [ -f "$f" ] || f="$d/transcript.jsonl"; [ -f "$f" ] || f="";; '
+    + '*) f=$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -type f -name "*$2.jsonl" 2>/dev/null | head -n 1);; esac',
   `printf "%s\\n" ${OUTPUT_MARKER}`,
   `[ -z "$f" ] || tail -c ${TAIL_BYTES} "$f"`,
 ].join('; ');
@@ -92,7 +94,6 @@ export async function lastReply(session: Pick<Session, 'environmentId' | 'workin
   if ((cli !== 'claude' && cli !== 'codex' && cli !== 'antigravity') || !id || !SESSION_ID_RE.test(id)) return null;
   const env = session.environmentId ? getEnvironment(session.environmentId) : null;
   if (env && env.type !== 'local') {
-    if (cli === 'antigravity') return null;
     const workspace = env.type === 'coder' ? session.workingDir.split('::')[0] : '';
     return findLastReply(await remoteShells.use(env.id, workspace, shell => readRemoteHistory(shell, cli, id)));
   }

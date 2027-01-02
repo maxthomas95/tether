@@ -94,6 +94,7 @@ Right-click an environment group in the sidebar, or use its **⋯** button, to:
 
 - **Edit** — modify connection settings
 - **CLI tools…** — check or update the CLI tools on that machine (see [CLI updates](settings.md#cli-updates))
+- **Test environment…** — run an on-demand, read-only health check showing reachability, round-trip latency, OS/user, Node.js and `node:sqlite` availability, Git version, and which CLIs are installed with their versions and status-reporting capability. Never runs automatically in the background, respects prior SSH authentication failures without sending another login, and never auto-starts stopped Coder workspaces.
 - **Move up** / **Move down** — change where the environment appears in the sidebar. You can also drag its header above or below another environment.
 - **Delete** — remove the environment. Existing running sessions in that environment are not stopped, but you can't create new ones.
 

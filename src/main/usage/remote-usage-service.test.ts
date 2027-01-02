@@ -12,12 +12,15 @@ vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), debug: vi.fn
 vi.mock('./remote-command', async importOriginal => ({ ...await importOriginal<typeof import('./remote-command')>(), connectRemoteUsage: vi.fn() }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: vi.fn(), scanAllTranscripts: () => [], readTranscriptCwd: () => null }));
 vi.mock('../codex/transcripts', () => ({ scanAllCodexTranscripts: () => [] }));
-vi.mock('../antigravity/usage-reader', () => ({
-  antigravityTranscriptFilePath: () => null,
-  parseAntigravityJsonl: vi.fn(),
-  readAntigravitySubagentUsage: () => ({ messages: [], cursors: {}, advanced: false, rewritten: false }),
-  scanAllAntigravityTranscripts: () => [],
-}));
+vi.mock('../antigravity/usage-reader', async importOriginal => {
+  const actual = await importOriginal<typeof import('../antigravity/usage-reader')>();
+  return {
+    ...actual,
+    antigravityTranscriptFilePath: () => null,
+    readAntigravitySubagentUsage: () => ({ messages: [], cursors: {}, advanced: false, rewritten: false }),
+    scanAllAntigravityTranscripts: () => [],
+  };
+});
 vi.mock('../opencode/usage-reader', () => ({ readCrushSessions: () => [] }));
 
 const source: RemoteUsageSource = { scope: 'user-home', path: '/remote/rollout.jsonl', nativeSessionId: 'native', identity: 'inode' };
@@ -276,5 +279,70 @@ describe('remote usage collection lifecycle', () => {
     remote.stop('new');
     await vi.advanceTimersByTimeAsync(0);
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('merges remote Claude subagent chunks even when the parent transcript offset is unchanged', () => {
+    const key = 'remote:claude-sub';
+    const subMessage = JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-09-07T10:05:00Z',
+      message: { id: 'msg-sub', model: 'claude-haiku-4-5', usage: { input_tokens: 50, output_tokens: 12 } },
+    }) + '\n';
+    usage.trackRemote(key, '/work', 'claude', 'env', source);
+    usage.applyRemote(key, { ...reply, offset: 200, text: message });
+    expect(usage.getSessionUsage(key)).toMatchObject({ inputTokens: 20, outputTokens: 3, currentModel: 'claude-sonnet-4' });
+
+    // Parent offset stays at 200, subagent adds new tokens; parent currentModel stays unchanged
+    usage.applyRemote(key, {
+      status: 'ready',
+      source,
+      offset: 200,
+      text: '',
+      reset: false,
+      subagents: [{ id: 'agent-1.jsonl', identity: 'sub-id-1', offset: 140, reset: false, text: subMessage, more: false }],
+    });
+    expect(usage.getSessionUsage(key)).toMatchObject({ inputTokens: 70, outputTokens: 15, currentModel: 'claude-sonnet-4', messageCount: 2 });
+    expect(usage.getRemoteSubagentCursors(key)).toEqual({ 'agent-1.jsonl': { offset: 140, identity: 'sub-id-1' } });
+  });
+
+  it('tracks remote Antigravity usage and child chunks via applyRemote', () => {
+    const key = 'remote:agy-1';
+    const agyStep = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      response_id: 'r1',
+      model: 'gemini-4-neon-xhigh',
+      input_tokens: 100,
+      cache_read_tokens: 400,
+      output_tokens: 25,
+      created_at: '2026-12-01T10:00:00Z',
+    }) + '\n';
+    const childStep = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      response_id: 'c1',
+      model: 'gemini-4-carbon-low',
+      input_tokens: 40,
+      cache_read_tokens: 60,
+      output_tokens: 10,
+      created_at: '2026-12-01T10:01:00Z',
+    }) + '\n';
+
+    usage.trackRemote(key, '/work', 'antigravity', 'env', source);
+    usage.applyRemote(key, {
+      status: 'ready',
+      source,
+      offset: 180,
+      text: agyStep,
+      reset: false,
+      subagents: [{ id: '22222222-2222-4222-8222-222222222222', identity: 'child-1', offset: 120, reset: false, text: childStep, more: false }],
+    });
+    expect(usage.getSessionUsage(key)).toMatchObject({
+      cliTool: 'antigravity',
+      inputTokens: 140,
+      cacheReadTokens: 460,
+      outputTokens: 35,
+      currentModel: 'gemini-4-neon-xhigh',
+      contextUsedTokens: 500,
+      messageCount: 2,
+    });
   });
 });

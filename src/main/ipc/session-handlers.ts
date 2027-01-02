@@ -48,7 +48,7 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
         usageService.untrackSession(s.claudeSessionId);
       }
       if (s?.cliTool && s.cliTool !== 'claude' && s.toolSessionId && !s.usageSessionId &&
-        (!getCliAdapter(s.cliTool).localOnlyUsage || isLocalEnvironment(s.environmentId))) {
+        (!getCliAdapter(s.cliTool).localOnlyUsage && !getCliAdapter(s.cliTool).trackUsageOnLocalResume || isLocalEnvironment(s.environmentId))) {
         usageService.untrackSession(s.toolSessionId);
       }
     },
@@ -68,9 +68,9 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
       usageService.trackSession(session.claudeSessionId, session.workingDir, 'claude', session.environmentId ?? undefined);
     }
 
-    // Local-only usage readers (OpenCode, Antigravity). Fresh local sessions
-    // get tracked from session-manager once their native id is discovered.
-    if (getCliAdapter(session.cliTool).localOnlyUsage && session.toolSessionId && isLocalEnvironment(session.environmentId)) {
+    // Local resumed sessions whose native id is already known (OpenCode, Antigravity).
+    // Fresh local sessions get tracked from session-manager once their native id is discovered.
+    if (getCliAdapter(session.cliTool).trackUsageOnLocalResume && session.toolSessionId && !session.usageSessionId && isLocalEnvironment(session.environmentId)) {
       usageService.trackSession(session.toolSessionId, session.workingDir, session.cliTool, session.environmentId ?? undefined);
     }
 

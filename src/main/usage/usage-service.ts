@@ -7,6 +7,7 @@ import { scanAllCodexTranscripts } from '../codex/transcripts';
 import {
   antigravityTranscriptFilePath,
   parseAntigravityJsonl,
+  parseAntigravityUsageText,
   readAntigravitySubagentUsage,
   scanAllAntigravityTranscripts,
   type AntigravitySubagentCursors,
@@ -33,7 +34,7 @@ import type {
   CliToolId,
 } from '../../shared/types';
 
-import type { RemoteUsageCli, RemoteUsageReply, RemoteUsageSource } from './remote-protocol';
+import type { RemoteUsageCli, RemoteUsageReply, RemoteUsageSource, RemoteUsageSubagentChunk, RemoteUsageSubagentCursor } from './remote-protocol';
 
 const log = createLogger('usage');
 
@@ -79,6 +80,12 @@ interface TrackedSession {
   claudeSubagents?: SubagentUsageCursors;
   antigravityLastResponseKey?: string | null;
   antigravitySubagents?: AntigravitySubagentCursors;
+  remoteSubagents?: Record<string, {
+    offset: number;
+    identity: string;
+    lastMessage?: ClaudeMessageCheckpoint | null;
+    lastResponseKey?: string | null;
+  }>;
 }
 
 interface NativeUsageCandidate {
@@ -400,6 +407,7 @@ export class UsageService {
           claudeSubagents: summary.claudeSubagents,
           antigravityLastResponseKey: summary.antigravityLastResponseKey ?? null,
           antigravitySubagents: summary.antigravitySubagents,
+          remoteSubagents: summary.remoteSubagents,
         });
         const tracked = this.tracked.get(summary.sessionId);
         if (tracked && needsUsageReparse(summary, filePath)) {
@@ -798,6 +806,8 @@ export class UsageService {
         codexTokenUsage: saved?.codexTokenUsage ?? null,
         codexRequestUsage: saved?.codexRequestUsage ?? null,
         claudeLastMessage: saved?.claudeLastMessage ?? null,
+        antigravityLastResponseKey: saved?.antigravityLastResponseKey ?? null,
+        remoteSubagents: saved?.remoteSubagents,
         remoteNeedsReparse: !!saved && (!!saved.repeatedCounts || saved.usageSchemaVersion !== usageSchemaVersion(cliTool)) };
       this.tracked.set(sessionId, session);
     }
@@ -808,33 +818,52 @@ export class UsageService {
     return { offset: session.usage.parsedByteOffset, identity: session.remote?.identity ?? '' };
   }
 
+  /** Subagent byte cursors for remote Claude and Antigravity sessions. */
+  getRemoteSubagentCursors(sessionId: string): Record<string, RemoteUsageSubagentCursor> {
+    const session = this.tracked.get(sessionId);
+    if (!session?.remote || session.remoteNeedsReparse || !session.remoteSubagents) return {};
+    const out: Record<string, RemoteUsageSubagentCursor> = {};
+    for (const [id, cursor] of Object.entries(session.remoteSubagents)) {
+      out[id] = { offset: cursor.offset, identity: cursor.identity };
+    }
+    return out;
+  }
+
   applyRemote(sessionId: string, reply: RemoteUsageReply): void {
     const session = this.tracked.get(sessionId);
     if (!session?.remote || !reply.source || reply.offset === undefined || reply.text === undefined) return;
     // Requested before the rebuild was: it holds only the newest records. The next poll starts over.
     if (session.remoteNeedsReparse && !session.remoteRereading && !reply.reset) return;
-    if (!session.remoteNeedsReparse && !reply.reset && reply.offset <= session.usage.parsedByteOffset) return;
+    const hasSubagents = (reply.subagents?.length ?? 0) > 0;
+    const parentAdvanced = reply.reset || session.remoteNeedsReparse || reply.offset > session.usage.parsedByteOffset;
+    if (!parentAdvanced && !hasSubagents) return;
     if (reply.reset || session.remoteNeedsReparse) this.resetTrackedSessionForReparse(session);
-    const codexResult = session.cliTool === 'codex'
-      ? parseCodexUsageText(reply.text, {
+    if (parentAdvanced) this.applyRemoteParentChunk(session, reply.text, reply.offset);
+    let subagentsRewritten = false;
+    if (reply.subagents?.length) {
+      subagentsRewritten = this.applyRemoteSubagentChunks(session, reply.subagents);
+    }
+    session.remoteNeedsReparse = subagentsRewritten;
+    session.remoteRereading = false;
+    session.remote = reply.source;
+    this.persistSession(session);
+    this.notifyUpdate();
+  }
+
+  private applyRemoteParentChunk(session: TrackedSession, text: string, offset: number): void {
+    if (session.cliTool === 'codex') {
+      const codexResult = parseCodexUsageText(text, {
         startOffset: 0, priorModel: session.lastSeenModel ?? null,
         priorReasoningEffort: session.usage.currentReasoningEffort,
         priorContextWindowTokens: session.usage.contextWindowTokens,
         priorContextUsedTokens: session.usage.contextUsedTokens,
         priorTokenUsage: session.codexTokenUsage,
-        nativeSessionId: session.remote.nativeSessionId,
+        nativeSessionId: session.remote?.nativeSessionId,
         priorRequestUsage: session.codexRequestUsage,
-      })
-      : null;
-    const claudeResult = codexResult ? null : parseClaudeUsageText(reply.text, 0, session.claudeLastMessage ?? null);
-    const parsed = codexResult ?? claudeResult!;
-    if (claudeResult) session.claudeLastMessage = claudeResult.lastMessage;
-    // Sanitized text has a different byte length. The cursor always refers to
-    // the remote original and advances across non-usage records as well.
-    session.usage = mergeMessages(session.usage, parsed.messages, reply.offset);
-    session.usage.dayTiming = 'event';
-    session.usage.workingDir = session.workingDir;
-    if (codexResult) {
+      });
+      session.usage = mergeMessages(session.usage, codexResult.messages, offset);
+      session.usage.dayTiming = 'event';
+      session.usage.workingDir = session.workingDir;
       session.lastSeenModel = codexResult.currentModel;
       session.codexTokenUsage = codexResult.tokenUsage;
       session.codexRequestUsage = codexResult.requestUsage;
@@ -843,14 +872,67 @@ export class UsageService {
       session.usage.contextWindowTokens = codexResult.contextWindowTokens;
       session.usage.contextUsedTokens = codexResult.contextUsedTokens;
       session.usage.observedAt = codexResult.observedAt ?? session.usage.observedAt ?? null;
-    } else {
-      session.usage.observedAt = parsed.messages.at(-1)?.timestamp ?? session.usage.observedAt ?? null;
+      return;
     }
-    session.remoteNeedsReparse = false;
-    session.remoteRereading = false;
-    session.remote = reply.source;
-    this.persistSession(session);
-    this.notifyUpdate();
+    if (session.cliTool === 'antigravity') {
+      const priorContextUsed = session.usage.contextUsedTokens ?? null;
+      const agyResult = parseAntigravityUsageText(text, session.antigravityLastResponseKey ?? null);
+      session.antigravityLastResponseKey = agyResult.lastResponseKey;
+      session.usage = mergeMessages(session.usage, agyResult.messages, offset);
+      session.usage.dayTiming = 'event';
+      session.usage.workingDir = session.workingDir;
+      session.usage.contextUsedTokens = agyResult.lastContextUsedTokens ?? priorContextUsed;
+      if (agyResult.currentModel) session.usage.currentModel = agyResult.currentModel;
+      session.usage.observedAt = agyResult.observedAt ?? session.usage.observedAt ?? null;
+      return;
+    }
+    const claudeResult = parseClaudeUsageText(text, 0, session.claudeLastMessage ?? null);
+    session.claudeLastMessage = claudeResult.lastMessage;
+    session.usage = mergeMessages(session.usage, claudeResult.messages, offset);
+    session.usage.dayTiming = 'event';
+    session.usage.workingDir = session.workingDir;
+    session.usage.observedAt = claudeResult.messages.at(-1)?.timestamp ?? session.usage.observedAt ?? null;
+  }
+
+  private parseRemoteSubagentChunk(
+    cliTool: 'claude' | 'antigravity',
+    chunk: RemoteUsageSubagentChunk,
+    prev: NonNullable<TrackedSession['remoteSubagents']>[string] | undefined,
+  ): { cursor: NonNullable<TrackedSession['remoteSubagents']>[string]; messages: ParsedMessage[] } {
+    if (cliTool === 'claude') {
+      const parsed = parseClaudeUsageText(chunk.text, 0, chunk.reset ? null : prev?.lastMessage ?? null);
+      return {
+        cursor: { offset: chunk.offset, identity: chunk.identity, lastMessage: parsed.lastMessage },
+        messages: parsed.messages,
+      };
+    }
+    const parsed = parseAntigravityUsageText(chunk.text, chunk.reset ? null : prev?.lastResponseKey ?? null);
+    return {
+      cursor: { offset: chunk.offset, identity: chunk.identity, lastResponseKey: parsed.lastResponseKey },
+      messages: parsed.messages,
+    };
+  }
+
+  private applyRemoteSubagentChunks(session: TrackedSession, chunks: RemoteUsageSubagentChunk[]): boolean {
+    if (session.cliTool !== 'claude' && session.cliTool !== 'antigravity') return false;
+    const cursors = { ...session.remoteSubagents };
+    const messages: ParsedMessage[] = [];
+    for (const chunk of chunks) {
+      const prev = cursors[chunk.id];
+      if (chunk.reset && prev && prev.offset > 0) return true;
+      const result = this.parseRemoteSubagentChunk(session.cliTool, chunk, prev);
+      cursors[chunk.id] = result.cursor;
+      messages.push(...result.messages);
+    }
+    session.remoteSubagents = cursors;
+    if (messages.length > 0) {
+      const { currentModel, dayTiming, workingDir, observedAt, parsedByteOffset, contextUsedTokens } = session.usage;
+      session.usage = {
+        ...mergeMessages(session.usage, messages, parsedByteOffset),
+        currentModel, dayTiming, workingDir, observedAt, contextUsedTokens,
+      };
+    }
+    return false;
   }
 
   untrackSession(sessionId: string): void {
@@ -1336,6 +1418,7 @@ export class UsageService {
       claudeSubagents: session.claudeSubagents,
       antigravityLastResponseKey: session.antigravityLastResponseKey ?? null,
       antigravitySubagents: session.antigravitySubagents,
+      remoteSubagents: session.remoteSubagents,
       repeatedCounts: session.usage.repeatedCounts,
       messageCount: session.usage.messageCount,
       firstMessageAt: session.usage.firstMessageAt,
@@ -1405,6 +1488,7 @@ export class UsageService {
     session.claudeSubagents = undefined;
     session.antigravityLastResponseKey = null;
     session.antigravitySubagents = undefined;
+    session.remoteSubagents = undefined;
   }
 
   /**
@@ -1439,7 +1523,11 @@ export class UsageService {
       }
       return Boolean(session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session));
     }
-    if (session.cliTool === 'antigravity' && !session.remote) {
+    if (session.cliTool === 'antigravity') {
+      if (session.remote) {
+        session.remoteNeedsReparse = true;
+        return false;
+      }
       if (session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session)) return true;
       session.usage = repriceBreakdowns(session.usage, stale);
       this.persistSession(session, true);

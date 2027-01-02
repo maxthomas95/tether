@@ -75,10 +75,11 @@ describe('supportsChildAgents', () => {
     expect(supportsChildAgents(session({ claudeSessionId: undefined, toolSessionId: 't1' }), envs)).toBe(true);
   });
 
-  it('accepts local Antigravity sessions with a known id and rejects remote ones', () => {
+  it('accepts local, SSH and Coder Antigravity sessions with a known id', () => {
     expect(supportsChildAgents(session({ cliTool: 'antigravity', claudeSessionId: undefined, toolSessionId: 'a1' }), envs)).toBe(true);
     expect(supportsChildAgents(session({ cliTool: 'antigravity', environmentId: 'local-1', claudeSessionId: undefined, toolSessionId: 'a1' }), envs)).toBe(true);
-    expect(supportsChildAgents(session({ cliTool: 'antigravity', environmentId: 'ssh-1', claudeSessionId: undefined, toolSessionId: 'a1' }), envs)).toBe(false);
+    expect(supportsChildAgents(session({ cliTool: 'antigravity', environmentId: 'ssh-1', claudeSessionId: undefined, toolSessionId: 'a1' }), envs)).toBe(true);
+    expect(supportsChildAgents(session({ cliTool: 'antigravity', environmentId: 'coder-1', claudeSessionId: undefined, toolSessionId: 'a1' }), envs)).toBe(true);
     expect(supportsChildAgents(session({ cliTool: 'antigravity', claudeSessionId: undefined }), envs)).toBe(false);
   });
 

@@ -303,16 +303,14 @@ function extractTranscriptEntries(text: string): {
   return { prompt, entries, lastAssistantTextIndex };
 }
 
-/** Read a bounded digest of an Antigravity child conversation for the docked viewer. */
-export function readAntigravityChildTranscript(
+/** Build a bounded child-agent transcript digest from raw Antigravity JSONL text. */
+export function parseAntigravityChildTranscriptText(
   agent: ChildAgentInfo,
-  home = getAntigravityHome(),
-): ChildAgentTranscript | null {
-  const file = readBoundedText(antigravityTranscriptFilePath(agent.id, home), true);
-  if (!file) return null;
-
-  const { prompt, entries, lastAssistantTextIndex } = extractTranscriptEntries(file.text);
-  let truncated = file.truncated;
+  text: string,
+  initialTruncated: boolean,
+): ChildAgentTranscript {
+  const { prompt, entries, lastAssistantTextIndex } = extractTranscriptEntries(text);
+  let truncated = initialTruncated;
 
   let result: string | null = null;
   let resultTruncated: boolean | undefined;
@@ -337,4 +335,14 @@ export function readAntigravityChildTranscript(
     resultTruncated,
     truncated,
   };
+}
+
+/** Read a bounded digest of an Antigravity child conversation for the docked viewer. */
+export function readAntigravityChildTranscript(
+  agent: ChildAgentInfo,
+  home = getAntigravityHome(),
+): ChildAgentTranscript | null {
+  const file = readBoundedText(antigravityTranscriptFilePath(agent.id, home), true);
+  if (!file) return null;
+  return parseAntigravityChildTranscriptText(agent, file.text, file.truncated);
 }

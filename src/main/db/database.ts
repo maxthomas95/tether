@@ -158,6 +158,13 @@ export interface PersistedSessionUsage {
   antigravityLastResponseKey?: string | null;
   /** How far each local Antigravity child conversation has been counted. */
   antigravitySubagents?: import('../antigravity/usage-reader').AntigravitySubagentCursors;
+  /** How far each remote Claude or Antigravity subagent transcript has been counted. */
+  remoteSubagents?: Record<string, {
+    offset: number;
+    identity: string;
+    lastMessage?: import('../usage/jsonl-parser').ClaudeMessageCheckpoint | null;
+    lastResponseKey?: string | null;
+  }>;
   dayTiming?: 'event' | 'snapshot' | 'legacy';
   contextUsedTokens?: number | null;
   observedAt?: string | null;

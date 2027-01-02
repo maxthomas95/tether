@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { remoteProbePlugin } from './scripts/remote-probe-plugin.mjs';
 
 export default defineConfig({
+  plugins: [remoteProbePlugin()],
   define: { __APP_VERSION__: JSON.stringify('0.0.0') },
   test: {
     globals: true,

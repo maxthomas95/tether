@@ -30,6 +30,10 @@ export interface CliAdapter {
   readonly supportsRemoteResume: boolean;
   /** True when usage tracking exists locally only (never on SSH/Coder). */
   readonly localOnlyUsage?: boolean;
+  /** True when SSH/Coder remote usage & conversation discovery is supported. */
+  readonly supportsRemoteUsage?: boolean;
+  /** True when a local resumed session with a known id can attach usage immediately. */
+  readonly trackUsageOnLocalResume?: boolean;
   /** True when a local session watcher should run one final check on CLI exit. */
   readonly finalCheckOnExit?: boolean;
   /** True when a detected local id should immediately register with `usageService`. */
@@ -45,6 +49,7 @@ const ADAPTERS: Record<CliToolId, CliAdapter> = {
     id: 'claude',
     assignsIdBeforeLaunch: true,
     supportsRemoteResume: true,
+    supportsRemoteUsage: true,
     transcriptExists: (workingDir, sessionId) => claudeTranscriptExists(workingDir, sessionId),
     listTranscripts: workingDir => listClaudeTranscripts(workingDir),
   },
@@ -52,6 +57,7 @@ const ADAPTERS: Record<CliToolId, CliAdapter> = {
     id: 'codex',
     assignsIdBeforeLaunch: false,
     supportsRemoteResume: true,
+    supportsRemoteUsage: true,
     finalCheckOnExit: true,
     trackUsageOnDetect: true,
     transcriptExists: (workingDir, sessionId) => codexTranscriptExists(workingDir, sessionId),
@@ -70,7 +76,8 @@ const ADAPTERS: Record<CliToolId, CliAdapter> = {
     id: 'antigravity',
     assignsIdBeforeLaunch: false,
     supportsRemoteResume: true,
-    localOnlyUsage: true,
+    supportsRemoteUsage: true,
+    trackUsageOnLocalResume: true,
     finalCheckOnExit: true,
     trackUsageOnDetect: true,
     transcriptExists: (_workingDir, sessionId) => antigravityTranscriptExists(sessionId),
@@ -86,6 +93,7 @@ const ADAPTERS: Record<CliToolId, CliAdapter> = {
     assignsIdBeforeLaunch: false,
     supportsRemoteResume: true,
     localOnlyUsage: true,
+    trackUsageOnLocalResume: true,
     trackUsageOnDetect: true,
     transcriptExists: (workingDir, sessionId, env) => opencodeTranscriptExists(workingDir, sessionId, env),
     listTranscripts: workingDir => listOpencodeTranscripts(workingDir),

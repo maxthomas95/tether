@@ -11,12 +11,15 @@ vi.mock('../db/database', () => ({ getDb: () => mocks.db, saveDb: mocks.save, sc
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: vi.fn(), scanAllTranscripts: () => [], readTranscriptCwd: () => null }));
 vi.mock('../codex/transcripts', () => ({ scanAllCodexTranscripts: () => [] }));
-vi.mock('../antigravity/usage-reader', () => ({
-  antigravityTranscriptFilePath: () => null,
-  parseAntigravityJsonl: vi.fn(),
-  readAntigravitySubagentUsage: () => ({ messages: [], cursors: {}, advanced: false, rewritten: false }),
-  scanAllAntigravityTranscripts: () => [],
-}));
+vi.mock('../antigravity/usage-reader', async importOriginal => {
+  const actual = await importOriginal<typeof import('../antigravity/usage-reader')>();
+  return {
+    ...actual,
+    antigravityTranscriptFilePath: () => null,
+    readAntigravitySubagentUsage: () => ({ messages: [], cursors: {}, advanced: false, rewritten: false }),
+    scanAllAntigravityTranscripts: () => [],
+  };
+});
 vi.mock('../opencode/usage-reader', () => ({ readCrushSessions: mocks.crush }));
 vi.mock('../cli/metadata-command', () => ({ runCliMetadata: mocks.command }));
 vi.mock('../opencode/native-usage-reader', () => ({ readNativeOpenCodeUsage: mocks.read }));

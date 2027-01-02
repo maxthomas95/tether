@@ -1,6 +1,6 @@
 # Usage & Quota
 
-Tether reads local CLI metadata and sanitized Claude Code/Codex usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code and Codex costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
+Tether reads local CLI metadata and sanitized Claude Code, Codex, and Antigravity CLI usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code, Codex, and Antigravity costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
 
 For API-equivalent estimates, a listed table price is **exact**. Tether labels a newer version priced from its newest listed family member, a prefix fallback, or a default fallback as **approximate**. Claude's zero-token synthetic records count as exact (their price is zero). The pane cost label says `API equivalent (approx. pricing)` when a session includes an approximate or unpriced model; the inspector lists those model IDs, and the usage ledger marks them beside the model name. CLI-reported costs do not receive a pricing label because Tether did not price them. When a listed price arrives for a model that had only an approximate one, Tether works out the saved cost again. If the price list has not been updated for a week or a refresh fails, the usage history shows the reason with a **Refresh prices** button to retry immediately, and the pane status strip / session details note when API prices are stale or failed to refresh. Usage recorded before Tether 0.8 has no pricing label until the session records new usage.
 
@@ -8,17 +8,17 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 
 | CLI | Source | Coverage |
 |-----|--------|----------|
-| Claude Code | Local or remote transcript JSONL | Input, output, cache creation and cache reads per event. Local sessions include their subagents. |
+| Claude Code | Local or remote transcript JSONL | Input, output, cache creation and cache reads per event, including subagents locally and on SSH/Coder hosts. |
 | Codex CLI | Local or remote session JSONL under the Codex home | Token events, model, reasoning effort and reported context metadata when available. |
 | OpenCode | Native local SQLite database | Completed `step-finish` records with provider/model, input, output, cache and reasoning tokens, and CLI-reported cost. |
 | Legacy Crush | Local `crush.db` | Session snapshots with CLI-reported cost; exact event-day timing may be unavailable. |
 | Copilot CLI | Not available | Its supported history source does not report token usage. |
 | Grok Build | Not available yet | Use `/usage` inside Grok. |
-| Antigravity CLI | Local transcript JSONL (`brain/<id>/…/transcript_full.jsonl`) | Input, output, and cache-read tokens per model step, including local subagents. Listed models use API estimates; unlisted models show token counts with `$0.00` (**unpriced**). |
+| Antigravity CLI | Local or remote transcript JSONL (`brain/<id>/…/transcript_full.jsonl`) | Input, output, and cache-read tokens per model step, including subagents. Listed models use API estimates; unlisted models show token counts with `$0.00` (**unpriced**). |
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 
-Backfill runs at startup and filesystem watchers update local Claude Code, Codex, and Antigravity usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, and Antigravity reads `~/.gemini/antigravity-cli`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one resident reader, so an elevated host authenticates when it starts rather than for every poll, and Coder usage does not start a command per poll. Child agents use a separate resident reader.
+Backfill runs at startup and filesystem watchers update local Claude Code, Codex, and Antigravity usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, and Antigravity reads `~/.gemini/antigravity-cli`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one shared resident reader for usage, subagents, and on-demand health checks, so an elevated host authenticates once per connection rather than per poll or per feature, and Coder keeps a single command per workspace.
 
 Claude Code writes one API message as several transcript lines, and each line repeats the usage of the whole message. Tether counts each message once. Versions released before 2027 counted every line, so their Claude tokens and costs were too high, often two to three times. Tether recounts those sessions when their transcript is available. Claude Code deletes old transcripts, so some sessions cannot be recounted: they keep their old numbers and are marked **too high** in the usage history and `repeated_counts` in the CSV export.
 
@@ -44,7 +44,7 @@ OpenCode usage collection is local-only; SSH/Coder usage and OpenCode quota trac
 
 ### SSH and Coder sessions
 
-Claude Code and Codex sessions launched through Tether also collect usage on remote
+Claude Code, Codex, and Antigravity sessions launched through Tether also collect usage on remote
 hosts. Totals appear in the same pane strip, environment breakdown, history,
 budget warnings, and CSV/JSON exports as local sessions.
 
@@ -86,8 +86,11 @@ Requirements and limits:
   the displayed totals may be stale; hover for details. History retains the last
   successfully collected totals after disconnection or exit.
 - This collects conversations launched in Tether, not all historical sessions
-  on the remote host. Claude subagents on a remote host do not count toward the
-  session's usage; on this PC they do. Opening a child-agent viewer is a separate transcript read; saved-ID conversation recovery is described in [Sessions](sessions.md#resume-conversation). Remote OpenCode usage is not yet supported.
+  on the remote host. Remote Claude subagents (including workflow runs) and remote
+  Antigravity child agents (when remote Node.js 22.5+ provides `node:sqlite`) now
+  count toward their parent session's usage too. Opening a child-agent viewer is a
+  separate transcript read over the same resident reader; saved-ID conversation
+  recovery is described in [Sessions](sessions.md#resume-conversation). Remote OpenCode usage is not yet supported.
 
 ## Per-Session Cost Strip
 
@@ -148,7 +151,7 @@ Set **Codex quota warning** in [Settings → CLI tools → Codex CLI](settings.m
 Local transcript files and usage databases are read locally. For SSH and Coder sessions, prompts and
 responses stay on the remote host: the usage reader sends only model names, reasoning
 effort, token counts, context capacity, timestamps, and source/cursor metadata over the authenticated connection.
-The [sidebar subagent list](sessions.md#subagents) adds two reads, made by a second reader process on the host that is separate from the usage reader (on an SSH host that uses **sudo**, a second sudo login per Tether run).
+The [sidebar subagent list](sessions.md#subagents) shares that same resident reader process on the host (one login per SSH host or Coder workspace across usage, subagents, and on-demand health checks).
 The list itself carries only metadata: each subagent's small meta file (type and
 description), and from its transcript the record types, timestamps, model and effort,
 token counts, message IDs, the IDs of nested-subagent calls, and the first 400

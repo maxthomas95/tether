@@ -22,6 +22,7 @@ export const IPC = {
   ENV_UPDATE: 'environment:update',
   ENV_DELETE: 'environment:delete',
   ENV_REORDER: 'environment:reorder',
+  ENV_HEALTH_CHECK: 'environment:health-check',
   CODER_LIST_WORKSPACES: 'coder:list-workspaces',
   CODER_LIST_TEMPLATES: 'coder:list-templates',
   CODER_GET_TEMPLATE_PARAMS: 'coder:get-template-params',

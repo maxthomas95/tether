@@ -6,9 +6,9 @@ import { formatTokens, shortenModel } from './session-inspector';
 export const CHILD_AGENT_ROW_LIMIT = 20;
 
 /**
- * Sessions whose child-agent files Tether can read: Claude sessions on local,
- * SSH, and Coder hosts (plus their `codex exec` runs), and local Antigravity
- * CLI sessions via `conversation_parents`.
+ * Sessions whose child-agent files Tether can read: Claude sessions (plus
+ * their `codex exec` runs) and Antigravity CLI sessions on local, SSH, and
+ * Coder hosts.
  */
 export function supportsChildAgents(
   session: SessionInfo,
@@ -19,7 +19,6 @@ export function supportsChildAgents(
   if (!session.claudeSessionId && !session.toolSessionId) return false;
   if (!session.environmentId) return true;
   const type = environmentById.get(session.environmentId)?.type;
-  if (cliTool === 'antigravity') return type === 'local';
   return type === 'local' || type === 'ssh' || type === 'coder';
 }
 
