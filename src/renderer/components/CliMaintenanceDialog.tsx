@@ -10,7 +10,7 @@ import { extractErrorMessage } from '../utils/errors';
 import { Icon } from './Icon';
 import '../styles/cli-maintenance.css';
 
-const TOOLS: MaintainableCliTool[] = ['codex', 'claude', 'opencode', 'grok'];
+const TOOLS: MaintainableCliTool[] = ['claude', 'codex', 'grok', 'antigravity', 'opencode'];
 const PHASES = { locate: 'Locating executable', before: 'Checking installed version', update: 'Running updater', after: 'Verifying installed version' };
 type Phase = CliMaintenanceRun['phase'];
 const OUTPUT_LABELS: Record<Phase, string> = { locate: 'Executable path', before: 'Version before', update: 'Updater', after: 'Version after' };

@@ -553,7 +553,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     general: 'restore resume startup launch update quit close folder logs',
     terminal: 'terminal cursor font size scrollback blink',
     sessions: 'profiles environment variables hooks advanced',
-    'cli-tools': 'claude codex opencode copilot grok cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
+    'cli-tools': 'claude codex grok antigravity agy gemini google opencode copilot cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
     notifications: 'notifications alerts sound waiting idle webhook',
     shortcuts: 'shortcuts keyboard keybindings remap',
     integrations: 'integrations git github ado gitea vault ssh known hosts',
@@ -725,7 +725,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                 Resume previous conversations
               </label>
               <p className="form-hint">
-                Reopen the saved Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, or Grok Build conversation when its history is available.
+                Reopen the saved Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, or GitHub Copilot CLI conversation when its history is available.
                 SSH and Coder Claude/Codex sessions also resume when their conversation ID was captured.
               </p>
 
@@ -754,7 +754,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               Enable conversation resume
             </label>
             <p className="form-hint">
-              Lets you pick an older Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, or Grok Build conversation for a local working directory.
+              Lets you pick an older Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, or GitHub Copilot CLI conversation for a local working directory.
             </p>
           </div>
 
@@ -1338,7 +1338,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
             <div className="form-group cli-tool-updates">
               <div>
                 <div className="form-label settings-subheading">Versions and updates</div>
-                <p className="form-hint">Check versions and update Codex, Claude Code, OpenCode, or Grok Build on your local machine, an SSH host, or a Coder workspace.</p>
+                <p className="form-hint">Check versions and update Claude Code, Codex, Grok Build, Antigravity CLI, or OpenCode on your local machine, an SSH host, or a Coder workspace.</p>
               </div>
               <button type="button" className="form-btn" onClick={onOpenCliMaintenance}>Manage CLI tools…</button>
             </div>

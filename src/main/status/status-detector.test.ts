@@ -727,6 +727,70 @@ describe('StatusDetector', () => {
     });
   });
 
+  describe('Antigravity needs-you title', () => {
+    const NEEDS_USER = `${ESC}]2;⚑ 1 needs you · Antigravity CLI${BEL}`;
+    const ANSWERED = `${ESC}]2;Antigravity CLI${BEL}`;
+    const status = () => [detector.getState('s1'), detector.getWaitingReason('s1')];
+
+    beforeEach(() => {
+      detector.register('s1', 'antigravity');
+      detector.markTurnStarted('s1');
+    });
+
+    it('waits on the user while the title says so, whatever else is drawn', () => {
+      detector.feedData('s1', `before${NEEDS_USER}after`);
+      expect(status()).toEqual(['waiting', 'permission']);
+      feed('s1', 'the menu redraws as you move through it');
+      vi.advanceTimersByTime(60_000);
+      expect(status()).toEqual(['waiting', 'permission']);
+      expect(stateChanges.filter(c => c.reason === 'permission')).toHaveLength(1);
+    });
+
+    it('recognizes a title split at any point', () => {
+      for (let cut = 1; cut < NEEDS_USER.length; cut++) {
+        detector.feedData('s1', `x${NEEDS_USER.slice(0, cut)}`);
+        detector.feedData('s1', NEEDS_USER.slice(cut));
+        expect(status()).toEqual(['waiting', 'permission']);
+        detector.feedData('s1', ANSWERED);
+        detector.markTurnStarted('s1');
+        expect(status()).toEqual(['running', undefined]);
+      }
+    });
+
+    it('goes back to running when approved and the output carries on', () => {
+      detector.feedData('s1', NEEDS_USER);
+      detector.feedData('s1', ANSWERED);
+      for (let i = 0; i < 50; i++) feed('s1', 'spinner');
+      expect(status()).toEqual(['running', undefined]);
+    });
+
+    it('settles to waiting when declined, which no hook reports', () => {
+      detector.feedData('s1', NEEDS_USER);
+      detector.feedData('s1', `Interrupted${ANSWERED}`);
+      vi.advanceTimersByTime(4_000);
+      expect(status()).toEqual(['waiting', 'idle']);
+      vi.advanceTimersByTime(60_000);
+      expect(status()).toEqual(['waiting', 'idle']);
+    });
+
+    it.each([ESC, '\x03'])('settles to waiting after an interrupt key, which no hook reports', key => {
+      detector.feedInput('s1', key);
+      feed('s1', 'Interrupted');
+      vi.advanceTimersByTime(3_000);
+      settle();
+      expect(status()).toEqual(['waiting', 'idle']);
+    });
+
+    it('ignores the same title from another CLI, and without hooks', () => {
+      for (const [id, cli, hookCapable] of [['c', 'claude', true], ['a', 'antigravity', false]] as const) {
+        detector.register(id, cli, { hookCapable });
+        detector.feedData(id, NEEDS_USER);
+        settle();
+        expect(detector.getWaitingReason(id)).toBeUndefined();
+      }
+    });
+  });
+
   describe('per-session hookCapable gating', () => {
     it('register defaults hook-enabled CLIs to hookCapable (confirmed work suppresses cadence)', () => {
       // No explicit opts → claude/codex default to hookCapable, so the

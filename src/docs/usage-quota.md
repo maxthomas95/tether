@@ -14,6 +14,7 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 | Legacy Crush | Local `crush.db` | Session snapshots with CLI-reported cost; exact event-day timing may be unavailable. |
 | Copilot CLI | Not available | Its supported history source does not report token usage. |
 | Grok Build | Not available yet | Use `/usage` inside Grok. |
+| Antigravity CLI | Not available yet | Use `/usage` inside Antigravity, or `agy usage`. |
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 

@@ -57,11 +57,11 @@ const INTERRUPT_KEYS: ReadonlySet<string> = new Set([String.fromCodePoint(0x1b),
 // environment without hooks — is NOT hookCapable
 // and falls back to cadence inference, so it never gets stuck "running" for
 // the full TURN_SAFETY_TIMEOUT.
-const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex', 'grok']);
+const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex', 'grok', 'antigravity']);
 
 // CLIs that redraw a spinner for as long as a turn runs, so a long silence
 // means a lost completion hook.
-const SPINNER_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'grok']);
+const SPINNER_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'grok', 'antigravity']);
 
 // OSC sequences that AI CLIs (notably Claude Code) emit at end-of-turn.
 //   ESC ] 9 ; <text> BEL          — desktop notification
@@ -72,6 +72,15 @@ const BEL = String.fromCharCode(0x07);
 const OSC_NOTIFICATION_RE = new RegExp(
   `${ESC}\\]9;[^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`,
 );
+
+// Antigravity has no hook for "needs your approval", but its window title says
+// so: `⚑ 1 needs you · Antigravity CLI`, then plain `Antigravity CLI` once
+// answered. The count covers this pane and its subagents, not other panes
+// (checked with 1.6.7). Only the title is read, never the screen.
+const TITLE_START = `${ESC}]2;`;
+const TITLE_RE = new RegExp(`${ESC}\\]2;([^${BEL}${ESC}]*)(?:${BEL}|${ESC}\\\\)`, 'g');
+const TITLE_TAIL_MAX = 256;
+const ATTENTION_MARK = '⚑';
 
 export class StatusDetector {
   private readonly states = new Map<string, SessionState>();
@@ -113,6 +122,10 @@ export class StatusDetector {
    */
   private readonly hookFallback = new Set<string>();
   private readonly activeSubagents = new Map<string, Set<string>>();
+  /** Unfinished end of the last chunk, for a title split across two (Antigravity only). */
+  private readonly titleTails = new Map<string, string>();
+  /** Sessions whose title currently says they need the user (Antigravity only). */
+  private readonly attentionTitles = new Set<string>();
   private readonly completionPending = new Set<string>();
   private readonly permissionWaits = new Map<string, Set<string>>();
   /**
@@ -211,6 +224,8 @@ export class StatusDetector {
     this.activeSubagents.delete(sessionId);
     this.completionPending.delete(sessionId);
     this.permissionWaits.delete(sessionId);
+    this.titleTails.delete(sessionId);
+    this.attentionTitles.delete(sessionId);
     this.clearTimer(this.waitingTimers, sessionId);
     this.clearTimer(this.idleTimers, sessionId);
     this.cancelTransition(sessionId);
@@ -234,6 +249,7 @@ export class StatusDetector {
     // Hooks describe work; PTY bytes also include cursor movement, typing echo,
     // permission-dialog redraws and final output flushed after the Stop hook.
     // Preserve the hook's state while still passing every byte to xterm.js.
+    this.readAttentionTitle(sessionId, data);
     if (this.isHookCapable(sessionId) && this.hookStatusObserved.has(sessionId)) {
       if (state === 'running' && this.safetyTimers.has(sessionId)) {
         this.resetSafetyTimer(sessionId);
@@ -274,6 +290,40 @@ export class StatusDetector {
     // CLIs that don't emit OSC notifications (Copilot, OpenCode, custom).
     // For hook-enabled CLIs mid-turn, both transitions are suppressed — the hook
     // is the canonical signal, and silence during an API call is normal.
+    this.armSilenceTimers(sessionId);
+  }
+
+  /** Follow Antigravity's "needs you" title for a session its hooks are driving. */
+  private readAttentionTitle(sessionId: string, data: string): void {
+    if (this.cliTools.get(sessionId) !== 'antigravity' || !this.isHookCapable(sessionId)) return;
+    const text = (this.titleTails.get(sessionId) ?? '') + data;
+    const last = [...text.matchAll(TITLE_RE)].at(-1);
+    const rest = last ? text.slice(last.index + last[0].length) : text;
+    const open = rest.lastIndexOf(TITLE_START);
+    // Keep an unfinished title, or the last few characters in case one starts there.
+    this.titleTails.set(sessionId, open >= 0 ? rest.slice(open, open + TITLE_TAIL_MAX) : rest.slice(1 - TITLE_START.length));
+    if (!last) return;
+
+    const needsUser = last[1].startsWith(ATTENTION_MARK);
+    if (needsUser === this.attentionTitles.has(sessionId)) return;
+    if (needsUser) {
+      this.attentionTitles.add(sessionId);
+      this.markPermissionWaiting(sessionId);
+      return;
+    }
+    this.attentionTitles.delete(sessionId);
+    // Answered. Approving carries on the turn, but declining ends it and no
+    // hook says which, so let the output decide until the next hook.
+    if (this.waitingReasons.get(sessionId) === 'permission') {
+      this.permissionWaits.delete(sessionId);
+      this.estimateUntilNextHook(sessionId);
+    }
+  }
+
+  /** Estimate status from output until the next hook event restores hook mode. */
+  private estimateUntilNextHook(sessionId: string): void {
+    this.dropToCadence(sessionId);
+    this.hookFallback.add(sessionId);
     this.armSilenceTimers(sessionId);
   }
 
@@ -321,17 +371,16 @@ export class StatusDetector {
    * interrupt), so an Esc or Ctrl+C keypress during a hook-driven turn hands
    * the session back to cadence inference. If Claude keeps working, its output
    * keeps the session running and the next hook restores hook mode; if the turn
-   * really stopped, three seconds of silence marks it waiting.
+   * really stopped, three seconds of silence marks it waiting. Antigravity
+   * runs no hook on an interrupt either.
    */
   feedInput(sessionId: string, data: string): void {
     const state = this.states.get(sessionId);
     if (!this.isHookCapable(sessionId)) return;
     const cli = this.cliTools.get(sessionId);
-    if (cli === 'claude') {
+    if (cli === 'claude' || cli === 'antigravity') {
       if (state === 'running' && this.hookStatusObserved.has(sessionId) && INTERRUPT_KEYS.has(data)) {
-        this.dropToCadence(sessionId);
-        this.hookFallback.add(sessionId);
-        this.armSilenceTimers(sessionId);
+        this.estimateUntilNextHook(sessionId);
       }
       return;
     }
@@ -354,6 +403,8 @@ export class StatusDetector {
     this.activeSubagents.delete(sessionId);
     this.completionPending.delete(sessionId);
     this.permissionWaits.delete(sessionId);
+    this.titleTails.delete(sessionId);
+    this.attentionTitles.delete(sessionId);
     const state: SessionState = exitCode === 0 ? 'stopped' : 'dead';
     this.setState(sessionId, state); // No debounce for exit
   }
@@ -430,6 +481,16 @@ export class StatusDetector {
     this.hookSignaledDone.set(sessionId, true);
     this.setState(sessionId, 'waiting', 'idle');
     this.touchWatchdog(sessionId);
+  }
+
+  /**
+   * Hook signal: the model stopped talking, but its subagents or background
+   * commands are still going and will wake it. Still running, unless one of
+   * them is waiting on the user.
+   */
+  markTurnBackgrounded(sessionId: string): void {
+    if (this.attentionTitles.has(sessionId)) this.markPermissionWaiting(sessionId);
+    else this.markTurnStarted(sessionId);
   }
 
   /** Subagents the hooks currently report as running for this session. */

@@ -983,19 +983,22 @@ textarea:focus-visible,
 .cli-tool-badge--copilot { --cli-badge-hue: #cba6f7; }
 .cli-tool-badge--opencode { --cli-badge-hue: #a6e3a1; }
 .cli-tool-badge--grok { --cli-badge-hue: #f5c2e7; }
+.cli-tool-badge--antigravity { --cli-badge-hue: #89b4fa; }
 
 :root[data-color-scheme='light'] .cli-tool-badge--claude { --cli-badge-hue: #8a2e0f; }
 :root[data-color-scheme='light'] .cli-tool-badge--codex { --cli-badge-hue: #0a556d; }
 :root[data-color-scheme='light'] .cli-tool-badge--copilot { --cli-badge-hue: #6b21a8; }
 :root[data-color-scheme='light'] .cli-tool-badge--opencode { --cli-badge-hue: #135a2e; }
 :root[data-color-scheme='light'] .cli-tool-badge--grok { --cli-badge-hue: #8f1d5b; }
+:root[data-color-scheme='light'] .cli-tool-badge--antigravity { --cli-badge-hue: #1d4ed8; }
 :root[data-color-scheme='light'] .cli-tool-badge--custom { --cli-badge-hue: var(--text-secondary); }
 
 .cli-tool-badge--claude,
 .cli-tool-badge--codex,
 .cli-tool-badge--copilot,
 .cli-tool-badge--opencode,
-.cli-tool-badge--grok {
+.cli-tool-badge--grok,
+.cli-tool-badge--antigravity {
   background: color-mix(in srgb, var(--cli-badge-hue) 10%, transparent);
   border-color: color-mix(in srgb, var(--cli-badge-hue) 45%, transparent);
   color: var(--cli-badge-hue);

@@ -1,6 +1,6 @@
 # Getting Started
 
-Tether is a desktop session multiplexer for Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, Grok Build, and any custom shell binary. It gives you one window to drive many agent sessions across local, SSH, and Coder workspace environments — preserving the exact native terminal experience by piping the raw PTY straight into xterm.js.
+Tether is a desktop session multiplexer for Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, GitHub Copilot CLI, and any custom shell binary. It gives you one window to drive many agent sessions across local, SSH, and Coder workspace environments — preserving the exact native terminal experience by piping the raw PTY straight into xterm.js.
 
 ## Installing on Windows
 
@@ -44,7 +44,7 @@ In Setup, Settings, and the session and environment dialogs, field labels are li
    - **Clone** — clone a repo from GitHub / Azure DevOps / Gitea (see [Git Providers](git-providers.md))
    - **New folder** — create an empty folder under your repos root, optionally `git init` and provision an empty remote (see [Git Providers](git-providers.md#new-folder))
 3. Pick an [environment](environments.md) (Local, SSH, or Coder)
-4. Pick a CLI tool (Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, Grok Build, or a custom binary)
+4. Pick a CLI tool (Claude Code, Codex CLI, Grok Build, Antigravity CLI, OpenCode, GitHub Copilot CLI, or a custom binary)
 5. Optionally set a label, [launch profile](settings.md#launch-profiles), env vars, or CLI flags
 6. Click **Create session**
 

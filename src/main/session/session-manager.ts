@@ -16,6 +16,8 @@ import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } 
 import { copilotTranscriptExists } from '../copilot/transcripts';
 import { detectNewCopilotSession, releaseCopilotSessionClaim } from '../copilot/session-watcher';
 import { getGrokHome, grokTranscriptExists } from '../grok/transcripts';
+import { antigravityTranscriptExists } from '../antigravity/transcripts';
+import { detectNewAntigravitySession, releaseAntigravitySessionClaim } from '../antigravity/session-watcher';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../opencode/session-watcher';
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
@@ -36,7 +38,7 @@ import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareL
 import type { LaunchSnapshotRow } from '../db/database';
 
 const log = createLogger('session');
-const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'copilot', 'opencode', 'grok', 'custom'];
+const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'grok', 'antigravity', 'opencode', 'copilot', 'custom'];
 
 function parseStringArray(value: string | undefined): string[] {
   if (!value) return [];
@@ -191,6 +193,8 @@ export class Session {
   activity: CodexSessionActivity | null = null;
   /** Active copilot session-id watcher, so we can cancel on removal. */
   copilotDetectCancel: (() => void) | null = null;
+  /** Active antigravity session-id watcher; only used when hooks can't report the id. */
+  antigravityDetect: ReturnType<typeof detectNewAntigravitySession> | null = null;
   /** Active opencode session-id watcher, so we can cancel on removal. */
   opencodeDetectCancel: (() => void) | null = null;
   readonly worktreeOf: string | null;
@@ -537,6 +541,10 @@ export class SessionManager {
       this.handleGrokEvent(event);
       return;
     }
+    if (event.source === 'antigravity') {
+      this.handleAntigravityEvent(event);
+      return;
+    }
     const { tetherSessionId, type } = event;
     const session = this.sessions.get(tetherSessionId);
     if (!session || session.state === 'stopped' || session.state === 'dead') return;
@@ -569,7 +577,7 @@ export class SessionManager {
     const nativeId = event.payload?.session_id;
     if (typeof nativeId !== 'string') return;
     const fromSubagent = Boolean(boundedMetadataString(event.payload?.agent_type, 64));
-    const session = this.findGrokSession(event, nativeId, fromSubagent);
+    const session = this.findPaneByConversation('grok', event, nativeId, fromSubagent);
     if (!session) return;
     const { id } = session;
     if (fromSubagent) {
@@ -596,31 +604,55 @@ export class SessionManager {
     }
   }
 
-  private findGrokSession(event: HookEvent, nativeId: string, fromSubagent: boolean): Session | null {
-    const isLiveGrok = (s: Session | undefined): s is Session =>
-      s?.cliTool === 'grok' && s.state !== 'stopped' && s.state !== 'dead';
+  /**
+   * Antigravity has no hook for a permission prompt or an interrupted turn. The
+   * status detector reads those from the window title and the Esc key.
+   */
+  private handleAntigravityEvent(event: HookEvent): void {
+    const nativeId = event.payload?.session_id;
+    if (typeof nativeId !== 'string') return;
+    const fromSubagent = Boolean(boundedMetadataString(event.payload?.agent_id, 256));
+    const session = this.findPaneByConversation('antigravity', event, nativeId, fromSubagent);
+    if (!session) return;
+    if (event.type === 'turn_start') {
+      // A subagent at work doesn't answer a prompt another one is waiting on.
+      if (!fromSubagent || statusDetector.getWaitingReason(session.id) !== 'permission') statusDetector.markTurnStarted(session.id);
+    } else if (event.type === 'turn_complete' && !fromSubagent) {
+      // Not fully idle: subagents or background commands are still running, and
+      // Antigravity starts another turn when they finish.
+      if (event.payload?.fully_idle === false) statusDetector.markTurnBackgrounded(session.id);
+      else statusDetector.markTurnComplete(session.id);
+    }
+  }
+
+  private findPaneByConversation(
+    cliTool: 'grok' | 'antigravity', event: HookEvent, nativeId: string, fromSubagent: boolean,
+  ): Session | null {
+    const isLive = (s: Session | undefined): s is Session =>
+      s?.cliTool === cliTool && s.state !== 'stopped' && s.state !== 'dead';
     const origin = this.sessions.get(event.tetherSessionId);
-    const pane = isLiveGrok(origin) ? origin : null;
+    const pane = isLive(origin) ? origin : null;
     if (pane?.toolSessionId === nativeId) return pane;
-    const owner = [...this.sessions.values()].find(s => isLiveGrok(s) && s.toolSessionId === nativeId);
+    const owner = [...this.sessions.values()].find(s => isLive(s) && s.toolSessionId === nativeId);
     if (owner) return owner;
     if (!pane || fromSubagent) return pane;
-    return this.adoptGrokConversation(pane, nativeId, event) ? pane : null;
+    return this.adoptConversation(pane, nativeId, event) ? pane : null;
   }
 
   /**
    * `/clear` and an in-pane `/resume` move the pane to another conversation,
-   * and Grok reports only the new one starting. A nested `grok -p` looks the
-   * same, but it can only run while this pane's own turn is in progress.
+   * and the CLI reports only the new one starting. A nested `grok -p` or
+   * `agy -p` looks the same, but it can only run while this pane's own turn is
+   * in progress. This is also how an Antigravity pane first learns its id.
    */
-  private adoptGrokConversation(session: Session, nativeId: string, event: HookEvent): boolean {
+  private adoptConversation(session: Session, nativeId: string, event: HookEvent): boolean {
     if (event.type !== 'session_start' && event.type !== 'turn_start') return false;
     if (!NATIVE_SESSION_ID_RE.test(nativeId)) return false;
     const inTurn = statusDetector.isHookDriven(session.id)
       && (statusDetector.getState(session.id) === 'running' || statusDetector.getWaitingReason(session.id) === 'permission');
     if (inTurn) return false;
     session.toolSessionId = nativeId;
-    log.info('Grok conversation switched in pane', { id: session.id });
+    log.info('Pane moved to another conversation', { id: session.id, cliTool: session.cliTool });
     this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
     return true;
   }
@@ -920,6 +952,7 @@ export class SessionManager {
       remoteUsageService.stop(id);
       // A Codex rollout is written by the time its CLI exits, or never.
       session.codexDetectFinalCheck?.();
+      session.antigravityDetect?.finalCheck();
       const requestedStop = this.stoppingIds.has(id);
       statusDetector.markExited(id, requestedStop ? 0 : exitCode);
       session.transport = null;
@@ -1040,12 +1073,17 @@ export class SessionManager {
         // Like Claude, a fresh Grok conversation takes an id we choose.
         toolSessionId = resumeId ?? uuidv4();
       }
+      if (cliTool === 'antigravity' && requestedResumeId && antigravityTranscriptExists(requestedResumeId)) {
+        resumeId = requestedResumeId;
+        toolSessionId = requestedResumeId;
+        session.resumed = true;
+      }
       if (requestedResumeId && !resumeId) session.resumeOutcome = 'fresh';
       session.toolSessionId = toolSessionId || null;
     }
 
     const remote = !(transport instanceof LocalTransport);
-    if (remote && (cliTool === 'claude' || cliTool === 'codex' || cliTool === 'opencode' || cliTool === 'grok')) {
+    if (remote && (cliTool === 'claude' || cliTool === 'codex' || cliTool === 'opencode' || cliTool === 'grok' || cliTool === 'antigravity')) {
       // Remote history belongs to the remote CLI, not this machine. Pass the
       // exact saved id through and let the CLI report missing history rather
       // than silently opening an unrelated conversation.
@@ -1191,6 +1229,26 @@ export class SessionManager {
       });
     }
 
+    // Antigravity picks its id when the first prompt is sent. Its hooks report
+    // the exact one; without them, take the next new conversation in the folder.
+    if (cliTool === 'antigravity' && transport instanceof LocalTransport && !resumeId && !hookCapable) {
+      const handle = detectNewAntigravitySession({ workingDir: opts.workingDir });
+      session.antigravityDetect = handle;
+      handle.promise.then((detectedId) => {
+        session.antigravityDetect = null;
+        if (!detectedId) return;
+        if (!this.sessions.has(session.id)) {
+          releaseAntigravitySessionClaim(detectedId);
+          return;
+        }
+        session.toolSessionId = detectedId;
+        callbacks.onUpdate?.(session.id, session.toInfo());
+      }).catch(() => {
+        session.antigravityDetect = null;
+        log.warn('Could not attach detected Antigravity session metadata');
+      });
+    }
+
     // OpenCode also assigns its `ses_…` id at first turn. Poll its CLI to
     // capture the new id so we can attach to it next launch.
     if (cliTool === 'opencode' && transport instanceof LocalTransport && !resumeId) {
@@ -1269,9 +1327,11 @@ export class SessionManager {
       detachRemoteSession(id);
       session.codexDetectCancel?.();
       session.copilotDetectCancel?.();
+      session.antigravityDetect?.cancel();
       session.opencodeDetectCancel?.();
       if (session.cliTool === 'codex') releaseCodexSessionClaim(session.toolSessionId);
       if (session.cliTool === 'copilot') releaseCopilotSessionClaim(session.toolSessionId);
+      if (session.cliTool === 'antigravity') releaseAntigravitySessionClaim(session.toolSessionId);
       if (session.cliTool === 'opencode') releaseOpencodeSessionClaim(session.toolSessionId);
       this.cleanupSessionResources(session);
       this.notifyLifecycle(o => o.onRemoved?.(id));
@@ -1419,6 +1479,7 @@ export class SessionManager {
     for (const session of sessions) {
       session.codexDetectCancel?.();
       session.copilotDetectCancel?.();
+      session.antigravityDetect?.cancel();
       session.opencodeDetectCancel?.();
       this.cleanupSessionResources(session);
     }

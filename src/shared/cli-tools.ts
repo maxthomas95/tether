@@ -1,6 +1,6 @@
-export type CliToolId = 'claude' | 'codex' | 'copilot' | 'opencode' | 'grok' | 'custom';
+export type CliToolId = 'claude' | 'codex' | 'grok' | 'antigravity' | 'opencode' | 'copilot' | 'custom';
 
-export type MaintainableCliTool = 'claude' | 'codex' | 'opencode' | 'grok';
+export type MaintainableCliTool = 'claude' | 'codex' | 'grok' | 'antigravity' | 'opencode';
 export type CliUpdateMethod = 'native' | 'npm' | 'brew' | 'brew-latest' | 'winget';
 export interface CliMaintenanceMethod {
   id: CliUpdateMethod;
@@ -14,7 +14,7 @@ export interface CliToolDef {
   displayName: string;
   binaryName: string;
   supportsSessionResume: boolean;
-  historyProvider?: 'claude' | 'codex' | 'copilot' | 'opencode' | 'grok';
+  historyProvider?: Exclude<CliToolId, 'custom'>;
   commonFlags: Array<{ flag: string; label: string }>;
   launchOptions?: CliLaunchOption[];
   maintenance?: { methods: CliMaintenanceMethod[] };
@@ -39,6 +39,7 @@ export interface CliLaunchOption {
   hint: string;
 }
 
+/** Listed in the order the pickers and settings tabs show. */
 export const CLI_TOOL_REGISTRY: Record<CliToolId, CliToolDef> = {
   claude: {
     id: 'claude',
@@ -85,18 +86,45 @@ export const CLI_TOOL_REGISTRY: Record<CliToolId, CliToolDef> = {
       },
     ],
   },
-  copilot: {
-    id: 'copilot',
-    displayName: 'GitHub Copilot CLI',
-    binaryName: 'copilot',
+  grok: {
+    id: 'grok',
+    displayName: 'Grok Build',
+    binaryName: 'grok',
+    launchOptions: [
+      { flag: '--model', shortFlag: '-m', label: 'Model', placeholder: 'CLI default', hint: 'Enter a model ID from `grok models`. Leave empty to use Grok’s configured default.' },
+    ],
+    maintenance: { methods: [
+      { id: 'native', label: 'Grok updater', file: 'grok', args: ['update'] },
+    ] },
     supportsSessionResume: true,
-    historyProvider: 'copilot',
+    historyProvider: 'grok',
     commonFlags: [
-      { flag: '--yolo', label: 'Allow all tools, paths, and URLs' },
-      { flag: '--plan', label: 'Plan mode (no execution)' },
-      { flag: '--autopilot', label: 'Autopilot continuation' },
-      { flag: '--allow-all-tools', label: 'Allow all tools without prompting' },
-      { flag: '--no-banner', label: 'Hide startup banner' },
+      { flag: '--always-approve', label: 'Approve all tool use' },
+      { flag: '--permission-mode plan', label: 'Plan mode' },
+      { flag: '--no-alt-screen', label: 'Disable alternate screen' },
+      { flag: '--no-subagents', label: 'Disable subagents' },
+    ],
+  },
+  // Google's replacement for Gemini CLI. The command is `agy`.
+  antigravity: {
+    id: 'antigravity',
+    displayName: 'Antigravity CLI',
+    binaryName: 'agy',
+    launchOptions: [
+      { flag: '--model', label: 'Model', placeholder: 'CLI default', hint: 'Enter a model ID from `agy models`. Leave empty to use Antigravity’s configured default.' },
+      { flag: '--agent', label: 'Agent', placeholder: 'CLI default', hint: 'Enter an agent from `agy agents`. Leave empty to use the default agent.' },
+    ],
+    maintenance: { methods: [
+      { id: 'native', label: 'Antigravity updater', file: 'agy', args: ['update'] },
+      { id: 'winget', label: 'WinGet installation', file: 'winget', args: ['upgrade', '--id', 'Google.AntigravityCLI', '--exact'] },
+    ] },
+    supportsSessionResume: true,
+    historyProvider: 'antigravity',
+    commonFlags: [
+      { flag: '--dangerously-skip-permissions', label: 'Skip permission prompts' },
+      { flag: '--mode plan', label: 'Plan mode' },
+      { flag: '--mode accept-edits', label: 'Accept edits without asking' },
+      { flag: '--sandbox', label: 'Run commands in a sandbox' },
     ],
   },
   opencode: {
@@ -118,23 +146,18 @@ export const CLI_TOOL_REGISTRY: Record<CliToolId, CliToolDef> = {
       { flag: '--print-logs', label: 'Print logs to stderr' },
     ],
   },
-  grok: {
-    id: 'grok',
-    displayName: 'Grok Build',
-    binaryName: 'grok',
-    launchOptions: [
-      { flag: '--model', shortFlag: '-m', label: 'Model', placeholder: 'CLI default', hint: 'Enter a model ID from `grok models`. Leave empty to use Grok’s configured default.' },
-    ],
-    maintenance: { methods: [
-      { id: 'native', label: 'Grok updater', file: 'grok', args: ['update'] },
-    ] },
+  copilot: {
+    id: 'copilot',
+    displayName: 'GitHub Copilot CLI',
+    binaryName: 'copilot',
     supportsSessionResume: true,
-    historyProvider: 'grok',
+    historyProvider: 'copilot',
     commonFlags: [
-      { flag: '--always-approve', label: 'Approve all tool use' },
-      { flag: '--permission-mode plan', label: 'Plan mode' },
-      { flag: '--no-alt-screen', label: 'Disable alternate screen' },
-      { flag: '--no-subagents', label: 'Disable subagents' },
+      { flag: '--yolo', label: 'Allow all tools, paths, and URLs' },
+      { flag: '--plan', label: 'Plan mode (no execution)' },
+      { flag: '--autopilot', label: 'Autopilot continuation' },
+      { flag: '--allow-all-tools', label: 'Allow all tools without prompting' },
+      { flag: '--no-banner', label: 'Hide startup banner' },
     ],
   },
   custom: {
@@ -238,6 +261,11 @@ export function buildCliArgsForTool(
   // existing conversation. See `opencode --help`.
   if (cliTool === 'opencode' && options.resumeToolSessionId) {
     return ['--session', options.resumeToolSessionId, ...cliArgs];
+  }
+
+  // Antigravity picks its own id for a new conversation; there is no flag to name one.
+  if (cliTool === 'antigravity' && options.resumeToolSessionId) {
+    return ['--conversation', options.resumeToolSessionId, ...cliArgs];
   }
 
   return [...cliArgs];
