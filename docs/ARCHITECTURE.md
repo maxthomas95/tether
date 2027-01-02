@@ -32,6 +32,7 @@ Main owns transports, persistence, credentials, host-key verification, usage/quo
 | Canvas layout | `src/renderer/components/CanvasLayout.tsx`, `src/shared/canvas-types.ts` |
 | Folders used per environment and how each was last started | `src/main/session/project-launches.ts`, `src/shared/project-launches.ts` |
 | Launcher (Ctrl+P) | `src/renderer/components/Launcher.tsx`, `src/renderer/utils/launcher.ts` |
+| Sessions that keep running after Tether closes | `src/main/session/keep-running.ts`, `src/main/transport/posix-shell.ts` |
 | Workspace recipes and encrypted launch intent | `src/main/workspace-recipes/`, `src/main/session/launch-snapshots.ts` |
 | Claude child discovery and remote reads | `src/main/claude/subagent-tracker.ts`, `src/main/claude/remote-subagents.ts` |
 | Codex account/configuration and child runs | `src/main/codex/` |
@@ -48,6 +49,15 @@ Env vars merge as global defaults → environment → launch profile → session
 Local Claude Code, Codex CLI, Copilot CLI, and OpenCode can resume a known conversation when its history exists. Custom binaries have no tool-specific resume integration. SSH and Coder do not use the local transcript picker.
 
 Remote Claude/Codex restart and workspace restore use the saved native conversation ID, the same CLI user/home, and history on the same host/workspace. Claude receives an ID at launch; Codex discovery uses the passive remote usage connection. Missing Claude history starts a fresh conversation under the saved ID; Codex reports its own missing-history error. This restores context, not a process detached from the old terminal.
+
+### Sessions That Keep Running
+
+With `keepRunning`, a Claude session runs in Claude Code's own background service (`claude --bg`) and its PTY only runs `claude attach <id>`, so killing the PTY at quit leaves it working. Locally `keep-running.ts` starts or finds the session before the PTY opens. For SSH and Coder, `KEEP_RUNNING_SCRIPT` does the same on the machine and reports the ids once as an OSC 777 marker, which main reads from its copy of the stream and validates. If Claude refuses, the normal command runs instead and the session carries a `keepRunningIssue`.
+
+- The background service gives every session the environment it was started with itself. So a session with any environment variables is never started this way, and hook variables are not passed.
+- `--settings` turns off Claude's worktree isolation, which would otherwise move the session out of its folder.
+- Stop and Remove run `claude stop`. On a remote machine that uses a connection of its own, because only a login like the session's finds the CLI and runs as its user.
+- `backgroundId` is saved with the workspace. A restart attaches the new PTY first, which ends the old one, and then removes the old row without stopping the session.
 
 A stop request delegates to the transport, then escalates if the session remains alive after the 3-second grace period. A second stop during that period forces a kill. Local/Coder stop terminates the local PTY; SSH sends Ctrl+C, then `exit`, and closes the connection. There is no automatic terminal reconnection or remote PTY reattachment.
 

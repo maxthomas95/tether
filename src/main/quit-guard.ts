@@ -1,11 +1,12 @@
 import { isBlockedReason } from '../shared/waiting-reason';
 
-export function countSessionsInFlight(sessions: Array<{ state: string; waitingReason?: string }>): number {
-  return sessions.filter(session =>
+/** Sessions that quitting would interrupt. One that keeps running is not among them. */
+export function countSessionsInFlight(sessions: Array<{ state: string; waitingReason?: string; backgroundId?: string }>): number {
+  return sessions.filter(session => !session.backgroundId && (
     session.state === 'starting'
     || session.state === 'running'
-    || (session.state === 'waiting' && isBlockedReason(session.waitingReason)),
-  ).length;
+    || (session.state === 'waiting' && isBlockedReason(session.waitingReason))
+  )).length;
 }
 
 export function shouldConfirmQuit(opts: { configValue: string | undefined; inFlight: number; alreadyConfirmed: boolean }): boolean {

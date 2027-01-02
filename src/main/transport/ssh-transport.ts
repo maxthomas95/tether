@@ -4,7 +4,7 @@ import type { SessionTransport, TransportStartOptions, TransportExitInfo } from 
 import { createLogger } from '../logger';
 import { buildSshConnectConfig } from './ssh-connect-config';
 import { loadSsh2 } from './ssh2-loader';
-import { buildEnvAssignments, buildRemoteCliCommand, quotePosixShellArg, quoteRemotePath } from './posix-shell';
+import { buildRemoteLaunchCommand, quotePosixShellArg, quoteRemotePath } from './posix-shell';
 import { buildRemoteBootstrap } from './remote-bootstrap';
 import { withRootSandboxBypass } from './root-sandbox';
 
@@ -269,7 +269,7 @@ export class SSHTransport implements SessionTransport {
    * (`sudo -i`) or a login whose username is `root` (also Tether's default SSH
    * username). Drives the Claude root-guard bypass in `buildLaunchCommand`.
    */
-  private runsAsRoot(): boolean {
+  runsAsRoot(): boolean {
     return this.sshConfig.useSudo === true
       || (this.sshConfig.username || '').trim().toLowerCase() === 'root';
   }
@@ -278,13 +278,7 @@ export class SSHTransport implements SessionTransport {
     // Build the command as argv/env tokens rather than shell text.
     // Quoted launch text is delivered through the noninteractive stdin reader.
     const env = withRootSandboxBypass(options.env, options, this.runsAsRoot());
-    const envParts = buildEnvAssignments(env);
-    const cliCmd = buildRemoteCliCommand(options);
-    const launchCmd = envParts.length > 0
-      ? `env ${envParts.join(' ')} ${cliCmd}`
-      : cliCmd;
-    const command = `cd ${quoteRemotePath(options.workingDir)} && ${launchCmd}`;
-    return command;
+    return `cd ${quoteRemotePath(options.workingDir)} && ${buildRemoteLaunchCommand(options, env)}`;
   }
 
   private failShellStartup(

@@ -11,7 +11,7 @@ const REASON_TEXT: Partial<Record<WaitingReason, string>> = {
 /** What asks for the user: a session that cannot go on, one that may be stuck, or finished work they have not seen. */
 export type Attention = 'blocked' | 'maybe' | 'finished';
 
-type StatusFields = Pick<SessionInfo, 'state' | 'waitingReason' | 'statusSource' | 'parked' | 'alwaysOnId' | 'statusDetail'>;
+type StatusFields = Pick<SessionInfo, 'state' | 'waitingReason' | 'statusSource' | 'parked' | 'alwaysOnId' | 'statusDetail' | 'detached'>;
 
 export function attentionFor(session: StatusFields, seen: boolean): Attention | null {
   if (session.parked) return null;
@@ -38,7 +38,7 @@ export interface StatusLook {
 export function statusLook(session: StatusFields, seen = true): StatusLook {
   const { state, parked, waitingReason, statusSource, statusDetail } = session;
   if (isEndedState(state)) {
-    const ended = ENDED_STATUS[state];
+    const ended = session.detached ? DETACHED_STATUS : ENDED_STATUS[state];
     return { ...ended, text: parked ? `Parked · ${ended.text}` : ended.text, attention: null };
   }
   if (parked) {
@@ -91,6 +91,12 @@ export function isSessionActive(session: Pick<SessionInfo, 'state' | 'parked'>):
  * events: `stopped` is dim gray, `dead` (non-zero exit or transport failure)
  * is red, and each has its own spoken label.
  */
+/** Its terminal is gone, but the session goes on without Tether. */
+export const DETACHED_STATUS = {
+  dotClass: 'stopped', text: 'In background', label: 'Status: still running in the background',
+  title: 'This session keeps running, but Tether is not showing it. Restart it to see it again.',
+} as const;
+
 export const ENDED_STATUS = {
   stopped: { dotClass: 'stopped', text: 'Stopped', label: 'Status: stopped' },
   dead: { dotClass: 'dead', text: 'Failed', label: 'Status: failed (exited with an error)' },

@@ -114,6 +114,27 @@ Choose **Copy handoff instructions** from its menu in the sidebar and paste the 
 - Claude Code decides what a message may do. With permission prompts on, the session stops and asks as it would for you. A session that skips permission prompts may hold a message until you approve it.
 - Codex CLI, GitHub Copilot CLI, OpenCode and Grok Build can be always on, but have no equivalent messaging.
 
+## Sessions That Keep Running
+
+Claude Code sessions can go on working after you close Tether. Check **Keep running after Tether closes** in New session. It works on this PC, over SSH and in Coder workspaces, and it is off unless you choose it.
+
+Claude runs the session in its own background service on that machine, and Tether shows it. When you open Tether again, the session is back with everything it did meanwhile. A dropped SSH connection doesn't end it either: choose **Show it again** in its pane.
+
+- **Stop** and **Remove** end the session. Its conversation is kept, and restarting continues it. If Tether can't reach the machine to stop it, it says so.
+- **Ctrl+Z** or `/exit` only closes the view. On this PC the row then says **In background** until you show it again. On a remote machine you get a shell prompt.
+- The session ends when its machine shuts down or restarts. Opening it again continues the conversation.
+- Claude may pause a session that has been idle with nobody watching for an hour or more. It goes on when you open it.
+
+What is different from a normal session:
+
+- Claude always draws these sessions in full screen, so the terminal has no scrollback of its own. Scroll with the mouse wheel or **PgUp** and **PgDn**.
+- **←** on an empty prompt opens Claude's own list of background sessions. Press **Enter** to go back.
+- It can't have environment variables, because Claude shares them between all background sessions on a machine. If any are set for the session, its environment, its profile or all sessions, Tether starts it normally and tells you.
+- Claude Code must already be trusted in the folder. In a new folder the first session starts normally so that you can answer its question.
+- [Tether's status hooks](settings.md#sessions) are not used. Claude reports its status in the terminal instead.
+
+You can see and stop these sessions without Tether too: run `claude agents`, `claude attach <id>` or `claude stop <id>` on that machine.
+
 ## Multi-CLI Support
 
 Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per-CLI quirks (resume args, default flags, transcript reader) are kept there rather than scattered through transports.
@@ -439,7 +460,7 @@ Tether remembers split orientation, slot assignments and focus within the select
 
 If a workspace write fails, a notification offers **Retry**. Check disk space and permissions before retrying. The retry uses your latest changes.
 
-Closing Tether while sessions are working asks for confirmation first. Idle sessions close without a prompt and can be restored on the next launch.
+Closing Tether while sessions are working asks for confirmation first. [Sessions that keep running](#sessions-that-keep-running) don't count, and they are shown again on the next launch even when **Restore sessions on launch** is off. Idle sessions close without a prompt and can be restored on the next launch.
 
 Workspace restore keeps an opaque reference to the encrypted launch settings for each saved session. It restores the selected launch profile and any session-specific environment variables, CLI flags, and disabled inherited flags. Global defaults, environment settings, and the profile's current values are still read from current configuration, and Vault references are resolved again during launch. Older workspace entries without saved launch settings reopen with their existing metadata-only behavior.
 

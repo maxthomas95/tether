@@ -1,4 +1,5 @@
 import type { CliToolId } from '../../shared/cli-tools';
+import type { RemoteKeepRunning } from './posix-shell';
 
 export interface TransportStartOptions {
   /** Main-owned maintenance argv. Bypasses conversation flags and tokenization. */
@@ -28,6 +29,8 @@ export interface TransportStartOptions {
    * `--session-id` is omitted (the two flags are mutually exclusive).
    */
   resumeClaudeSessionId?: string;
+  /** Remote only: show a session that keeps running on that machine, or start one. */
+  keepRunning?: RemoteKeepRunning;
   /**
    * Coder-only: if set, the transport runs `git clone <cloneUrl> <subDir>`
    * inside the workspace before cd'ing into the subdir and launching the selected CLI.

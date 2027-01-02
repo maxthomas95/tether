@@ -1,6 +1,7 @@
 import type { CliToolId } from './cli-tools';
 import type { KeybindingOverrides } from './keybindings';
 import type { CodexSessionActivity } from './codex-activity';
+import type { KeepRunningIssue } from './keep-running';
 
 export type { CliToolId };
 export type SessionState = 'starting' | 'running' | 'waiting' | 'idle' | 'stopped' | 'dead';
@@ -183,6 +184,8 @@ export interface SavedSession {
   worktreeOf?: string;
   /** Opaque id for main-only encrypted launch intent. */
   launchSnapshotId?: string;
+  /** Claude's id for the background session to reopen. */
+  backgroundId?: string;
   /** Renderer recovery metadata: retry this entry on the next app launch. */
   restorePending?: boolean;
   /** Retain a sidebar row without launching a process at startup. */
@@ -205,6 +208,12 @@ export interface SessionInfo {
   launchProfileName?: string;
   /** Opaque id for encrypted main-process launch settings. */
   launchSnapshotId?: string;
+  /** Set when this session keeps running after Tether closes: Claude's id for it. */
+  backgroundId?: string;
+  /** The session ended here but was not stopped, so it can be reopened as it is. */
+  detached?: boolean;
+  /** Why a session that should keep running does not. */
+  keepRunningIssue?: KeepRunningIssue;
   /** Allowlisted launch overrides; observed runtime metadata may differ. */
   codexLaunch?: { model?: string; reasoningEffort?: string; profile?: string };
   id: string;
@@ -344,6 +353,10 @@ export interface CreateSessionOptions {
   disabledInheritedFlags?: string[];
   /** Opaque id for encrypted launch settings retained by the main process. */
   launchSnapshotId?: string;
+  /** Claude only: run in Claude's background service, so the session outlives Tether. */
+  keepRunning?: boolean;
+  /** The background session to reopen instead of starting one. */
+  backgroundId?: string;
   /** When set, launch the selected CLI tool by resuming this tool-native session id. */
   resumeToolSessionId?: string;
   /** Legacy alias for Claude Code resume. */

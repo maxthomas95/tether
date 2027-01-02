@@ -48,7 +48,7 @@ function setup() {
   const manager = {
     addLifecycleObserver: (next: SessionLifecycleObserver) => { observer = next; return () => { observer = {}; }; },
     getSession: (id: string) => live.get(id) as unknown as Session,
-    removeSession: vi.fn((id: string) => { if (live.delete(id)) observer.onRemoved?.(id); }),
+    removeSession: vi.fn((id: string) => { if (live.delete(id)) observer.onRemoved?.(id); return Promise.resolve(); }),
     renameSession: vi.fn(),
     stopSession: vi.fn(async (id: string) => { setState(live.get(id)!, 'stopped'); }),
   };

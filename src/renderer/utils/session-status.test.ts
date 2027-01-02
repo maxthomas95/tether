@@ -8,6 +8,12 @@ describe('ended session presentation', () => {
     expect(ENDED_STATUS.stopped.label).not.toBe(ENDED_STATUS.dead.label);
   });
 
+  it('shows one that goes on without Tether as neither stopped nor failed', () => {
+    for (const state of ['stopped', 'dead'] as const) {
+      expect(statusLook({ state, detached: true })).toMatchObject({ text: 'In background', dotClass: 'stopped', attention: null });
+    }
+  });
+
   it('recognizes only stopped and dead as ended', () => {
     expect(isEndedState('stopped')).toBe(true);
     expect(isEndedState('dead')).toBe(true);

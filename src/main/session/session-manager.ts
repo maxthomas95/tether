@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { v4 as uuidv4 } from 'uuid';
 import { LocalTransport } from '../transport/local-transport';
 import { SSHTransport } from '../transport/ssh-transport';
@@ -25,6 +26,7 @@ import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../openco
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
 import { CLI_TOOL_REGISTRY, getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../shared/cli-tools';
 import { normalizeGroupId } from '../../shared/session-groups';
+import { isBackgroundId, type KeepRunningIssue } from '../../shared/keep-running';
 import type { CodexLifecycleEventType, CodexLifecycleMetadata, CodexSessionActivity } from '../../shared/codex-activity';
 import { reduceCodexSessionActivity } from '../codex/activity';
 import type { HookEvent } from '../cli-config/hook-frame-server';
@@ -39,6 +41,10 @@ import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import { createLogger } from '../logger';
 import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareLaunchSnapshot, readLaunchIntent } from './launch-snapshots';
 import type { LaunchSnapshotRow } from '../db/database';
+import {
+  KeepRunningReportReader, backgroundArgs, findKeepRunningIssue, findLocalSession, localClaude, openLocalSession,
+  stopLocalSession, stopRemoteSession, type KeepRunningReport,
+} from './keep-running';
 
 const log = createLogger('session');
 const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'copilot', 'opencode', 'grok', 'custom'];
@@ -204,6 +210,11 @@ export class Session {
   /** Allowlisted launch metadata; never retain arbitrary flags or environment values. */
   launchProfileName?: string;
   launchSnapshotId?: string;
+  /** Claude's id for this session when it keeps running after Tether closes. */
+  backgroundId?: string;
+  /** Its terminal ended here, but nobody stopped it. */
+  detached = false;
+  keepRunningIssue?: KeepRunningIssue;
   codexLaunch?: SessionInfo['codexLaunch'];
   usageSessionId?: string;
   remoteUsageStatus?: 'pending' | 'collecting' | 'unavailable';
@@ -262,6 +273,9 @@ export class Session {
       groupId: this.groupId,
       launchProfileName: this.launchProfileName,
       launchSnapshotId: this.launchSnapshotId,
+      backgroundId: this.backgroundId,
+      detached: this.detached || undefined,
+      keepRunningIssue: this.keepRunningIssue,
       codexLaunch: this.codexLaunch,
     };
   }
@@ -298,6 +312,7 @@ function resolveLaunchOptions(opts: CreateSessionOptions, prepareSnapshot: boole
     env: opts.env ? { ...opts.env } : restored.env,
     cliArgs: opts.cliArgs ? [...opts.cliArgs] : restored.cliArgs,
     disabledInheritedFlags: opts.disabledInheritedFlags ? [...opts.disabledInheritedFlags] : restored.disabledInheritedFlags,
+    keepRunning: opts.keepRunning ?? restored.keepRunning,
   };
   const row = prepareSnapshot ? prepareLaunchSnapshot(captureLaunchIntent(merged)) : null;
   return { opts: merged, snapshotId: row?.id, snapshotRow: row ?? undefined };
@@ -875,8 +890,10 @@ export class SessionManager {
     session.parked = opts.parked === true;
     session.groupId = normalizeGroupId(opts.groupId);
     session.launchSnapshotId = prepared.snapshotId;
+    const savedBackgroundId = cliTool === 'claude' && isBackgroundId(opts.backgroundId) ? opts.backgroundId : undefined;
     if (opts.restoreStopped) {
       session.state = 'stopped';
+      session.backgroundId = savedBackgroundId;
       session.toolSessionId = opts.resumeToolSessionId || opts.resumeClaudeSessionId || null;
       session.claudeSessionId = cliTool === 'claude' ? session.toolSessionId : null;
       return session;
@@ -901,10 +918,16 @@ export class SessionManager {
     // hosts and returns an env-file pointer. That call is bounded (~8s) and
     // never throws — on timeout/failure it returns `{}` and the session
     // launches with cadence-only detection.
+    // A session that keeps running has no environment of its own to carry them;
+    // it reports its status in the terminal stream.
+    const keepRunning = cliTool === 'claude' && !opts.alwaysOnId && (opts.keepRunning === true || savedBackgroundId !== undefined);
     const hookEnvRow = opts.environmentId ? getEnvironment(opts.environmentId) : null;
-    const hookEnv = !hookEnvRow || hookEnvRow.type === 'local'
-      ? hookEnvForSession(id, cliTool)
-      : await envForRemoteSession(id, hookEnvRow, cliTool);
+    let hookEnv: Record<string, string> = {};
+    if (!keepRunning) {
+      hookEnv = !hookEnvRow || hookEnvRow.type === 'local'
+        ? hookEnvForSession(id, cliTool)
+        : await envForRemoteSession(id, hookEnvRow, cliTool);
+    }
     assertCurrent();
     const hookCapable = Object.keys(hookEnv).length > 0;
 
@@ -929,10 +952,13 @@ export class SessionManager {
     // A remote transport's output before start() resolves is Tether's own
     // connection setup, not the CLI.
     let remoteSetup = !(transport instanceof LocalTransport);
+    const reports = remoteSetup && keepRunning ? new KeepRunningReportReader() : null;
     transport.onData((data: string) => {
       if (!isCurrent()) return;
       statusDetector.feedData(id, data);
       if (remoteSetup) return;
+      const report = reports?.feed(data);
+      if (report) this.noteKeepRunningReport(session, report);
       callbacks.onData(id, data);
     });
 
@@ -948,6 +974,7 @@ export class SessionManager {
       statusDetector.markExited(id, requestedStop ? 0 : exitCode);
       session.transport = null;
       callbacks.onExit(id, { exitCode, signal: exitInfo.signal });
+      if (session.backgroundId && !requestedStop) void this.noteDetached(session, session.backgroundId);
 
       // Surface unexpected exits as a desktop notification. Clean exits
       // (exitCode 0) are usually user-initiated stops and are intentionally
@@ -1085,6 +1112,31 @@ export class SessionManager {
       session.claudeSessionId = cliTool === 'claude' ? toolSessionId || null : null;
     }
 
+    const keepIssue = keepRunning ? findKeepRunningIssue({
+      env: session.maintenanceEnv, cliArgs: resolvedCliArgs,
+      asRoot: transport instanceof SSHTransport ? transport.runsAsRoot() : process.getuid?.() === 0,
+    }) : undefined;
+    // A session being ended right now would end again after it was reopened.
+    if (savedBackgroundId) await this.endingBackground.get(savedBackgroundId)?.catch(() => { /* reported where it was stopped */ });
+    if (keepRunning && !remote) {
+      const opened = await openLocalSession(localClaude(binaryName, opts.workingDir), {
+        backgroundId: savedBackgroundId, resumeId, args: backgroundArgs(label, resolvedCliArgs), issue: keepIssue,
+      });
+      if (typeof opened === 'string') {
+        session.keepRunningIssue = opened;
+      } else {
+        session.backgroundId = opened.id;
+        session.resumed = opened.id === savedBackgroundId || opened.sessionId === resumeId;
+        if (session.resumed) session.resumeOutcome = undefined;
+        toolSessionId = opened.sessionId;
+        session.toolSessionId = opened.sessionId;
+        session.claudeSessionId = opened.sessionId;
+        // Removed while it was being opened. Quitting leaves it running.
+        if (!isCurrent() && !this.disposed) void this.endBackground(session).catch(() => { /* logged there */ });
+      }
+    }
+    if (keepRunning && remote && !savedBackgroundId) session.keepRunningIssue = keepIssue;
+
     const remoteUsage = remote && (cliTool === 'claude' || cliTool === 'codex');
     if (remoteUsage) {
       // A non-secret process marker lets the side channel identify Codex's
@@ -1104,6 +1156,10 @@ export class SessionManager {
         cliArgs: resolvedCliArgs.length > 0 ? resolvedCliArgs : undefined,
         cliTool,
         binaryName,
+        ...(session.backgroundId ? { command: { file: binaryName, args: ['attach', session.backgroundId] } } : {}),
+        ...(keepRunning && remote && !session.keepRunningIssue ? {
+          keepRunning: { id: savedBackgroundId, resumeId, start: !keepIssue, args: backgroundArgs(label, resolvedCliArgs) },
+        } : {}),
         toolSessionId,
         resumeToolSessionId: resumeId,
         claudeSessionId: cliTool === 'claude' ? toolSessionId : undefined,
@@ -1121,6 +1177,8 @@ export class SessionManager {
       log.error('Transport start failed', { id, error: err instanceof Error ? err.message : String(err) });
       const canceled = !isCurrent();
       this.cleanupFailedCreation(session, transport);
+      // Started for this launch only, so nothing else would ever show it.
+      if (session.backgroundId && !savedBackgroundId) void this.endBackground(session).catch(() => { /* logged there */ });
       throw canceled ? cancellationError() : err;
     }
 
@@ -1275,7 +1333,8 @@ export class SessionManager {
     }
   }
 
-  removeSession(id: string): void {
+  /** Settles once a session that keeps running has been ended too, and rejects if it could not be. */
+  removeSession(id: string): Promise<void> {
     const session = this.sessions.get(id);
     if (session) {
       this.sessions.delete(id);
@@ -1299,7 +1358,59 @@ export class SessionManager {
       if (session.cliTool === 'opencode') releaseOpencodeSessionClaim(session.toolSessionId);
       this.cleanupSessionResources(session);
       this.notifyLifecycle(o => o.onRemoved?.(id));
+      // Restarting opens the session again before its old row goes.
+      const reopened = [...this.sessions.values()].some(other => other.backgroundId === session.backgroundId);
+      if (session.backgroundId && !reopened) return this.endBackground(session);
     }
+    return Promise.resolve();
+  }
+
+  /** Ends a session in Claude's background service. Its conversation is kept. */
+  private endBackground(session: Session): Promise<void> {
+    const backgroundId = session.backgroundId!;
+    const ending = this.endingBackground.get(backgroundId) ?? this.stopBackground(session, backgroundId);
+    this.endingBackground.set(backgroundId, ending);
+    ending.catch(err => {
+      log.warn('Could not stop a session that keeps running', { id: session.id, error: err instanceof Error ? err.message : String(err) });
+    }).finally(() => {
+      if (this.endingBackground.get(backgroundId) === ending) this.endingBackground.delete(backgroundId);
+    });
+    return ending;
+  }
+
+  private async stopBackground(session: Session, backgroundId: string): Promise<void> {
+    const binary = getCliBinary('claude');
+    const env = session.environmentId ? getEnvironment(session.environmentId) : undefined;
+    if (session.environmentId && !env) throw new Error('Its environment no longer exists');
+    if (!env || env.type === 'local') return stopLocalSession(localClaude(binary, os.homedir()), backgroundId);
+    const workingDir = env.type === 'coder' ? session.workingDir.split('::')[0] : '~';
+    return stopRemoteSession(await createTransport(env.id), { workingDir, binary, id: backgroundId });
+  }
+
+  /** The machine said whether the session keeps running there, and as which conversation. */
+  private noteKeepRunningReport(session: Session, report: KeepRunningReport): void {
+    if ('issue' in report) {
+      session.keepRunningIssue = report.issue;
+    } else {
+      session.backgroundId = report.id;
+      session.toolSessionId = report.sessionId;
+      session.claudeSessionId = report.sessionId;
+      session.restartRemoteUsage?.(report.sessionId);
+    }
+    this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
+  }
+
+  /**
+   * The terminal ended without a stop: the user left the session with Ctrl+Z or
+   * `/exit`, or the connection dropped. On a remote machine it then goes on.
+   */
+  private async noteDetached(session: Session, backgroundId: string): Promise<void> {
+    const env = session.environmentId ? getEnvironment(session.environmentId) : undefined;
+    const remote = env !== undefined && env.type !== 'local';
+    const running = remote || (await findLocalSession(localClaude(getCliBinary('claude'), os.homedir()), backgroundId))?.running === true;
+    if (!running || session.transport || this.sessions.get(session.id) !== session) return;
+    session.detached = true;
+    this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
   }
 
   writeToSession(id: string, data: string): void {
@@ -1317,6 +1428,8 @@ export class SessionManager {
    * immediately escalates to kill().
    */
   private stoppingIds = new Set<string>();
+  /** Sessions in Claude's background service that are being ended, by Claude's id. */
+  private readonly endingBackground = new Map<string, Promise<void>>();
 
   /**
    * Unified stop: tries a graceful transport.stop() first, then auto-escalates
@@ -1338,6 +1451,18 @@ export class SessionManager {
 
     log.info('Stopping session (graceful)', { id });
     this.stoppingIds.add(id);
+
+    // Closing the terminal would only leave this one running unseen.
+    if (session.backgroundId) {
+      try {
+        await this.endBackground(session);
+      } catch (err) {
+        this.stoppingIds.delete(id);
+        throw err;
+      }
+      // Its terminal usually ends with it. A remote one leaves a shell to close.
+      if (!session.transport || !this.stoppingIds.has(id)) return;
+    }
 
     // Kick off the graceful stop (non-blocking — SSH stop sends Ctrl+C / exit
     // and resolves; local stop calls ptyProcess.kill which may resolve quickly).

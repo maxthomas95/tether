@@ -44,7 +44,7 @@ const transportHarness = vi.hoisted(() => {
     connected = false;
     constructor() { state.instances.push(this); }
   }
-  class FakeSshTransport extends FakeRemoteTransport {}
+  class FakeSshTransport extends FakeRemoteTransport { runsAsRoot = () => false; }
   class FakeCoderTransport extends FakeRemoteTransport {}
   return { state, FakeLocalTransport, FakeSshTransport, FakeCoderTransport };
 });
@@ -157,6 +157,8 @@ vi.mock('../usage/usage-service', () => ({
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
 vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
+const claudeCli = vi.hoisted(() => ({ run: vi.fn<(args: string[]) => Promise<{ code: number | null; output: string }>>() }));
+vi.mock('./keep-running', async importActual => ({ ...await importActual<typeof import('./keep-running')>(), localClaude: () => claudeCli.run }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));
 
 import { SessionManager, findVaultRefInSession } from './session-manager';
@@ -1850,6 +1852,159 @@ describe('SessionManager', () => {
       transport.stop.mockRejectedValueOnce(new Error('channel closed'));
       await manager.stopSession(id);
       expect(transport.kill).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('sessions that keep running', () => {
+    const ID = 'f86fae88';
+    const SESSION_ID = 'f86fae88-72dd-4e87-bcbd-0dc27ed6d7b3';
+    const report = `\x1b]777;TETHER_KEEP=${ID};${SESSION_ID}\x07`;
+    const claude = { jobs: new Map<string, { sessionId: string; pid?: number }>(), calls: [] as string[][], stopFails: false };
+    const startOptions = () => transportHarness.state.startImpl.mock.lastCall?.[0] as TransportStartOptions;
+    const last = () => transportHarness.state.instances.at(-1)!;
+    const exit = (transport = last(), info: TransportExitInfo = { exitCode: 0 }) => transport.onExit.mock.calls[0][0](info);
+    const settle = () => vi.waitFor(() => Promise.resolve());
+
+    beforeEach(() => {
+      claude.jobs.clear();
+      claude.calls = [];
+      claude.stopFails = false;
+      claudeCli.run.mockReset().mockImplementation(async args => {
+        claude.calls.push(args);
+        if (args[0] === '--bg') {
+          claude.jobs.set(ID, { sessionId: SESSION_ID, pid: 42 });
+          return { code: 0, output: `backgrounded · ${ID} · notes\n` };
+        }
+        if (args[0] === 'agents') return { code: 0, output: JSON.stringify([...claude.jobs].map(([id, job]) => ({ id, ...job }))) };
+        if (claude.stopFails) return { code: 1, output: '' };
+        delete claude.jobs.get(args[1])?.pid;
+        return { code: 0, output: '' };
+      });
+    });
+    const stops = () => claude.calls.filter(args => args[0] === 'stop').length;
+    const create = (extra = {}, cb = callbacks()) => manager.createSession({ workingDir: '/work', cliTool: 'claude', keepRunning: true, ...extra }, cb);
+
+    it('starts in the background, shows it, and knows its conversation', async () => {
+      const session = await create({ label: 'notes' });
+      expect(startOptions().command).toEqual({ file: 'claude', args: ['attach', ID] });
+      expect(session.toInfo()).toMatchObject({ backgroundId: ID, toolSessionId: SESSION_ID, claudeSessionId: SESSION_ID });
+      expect(claude.calls[0].slice(0, 3)).toEqual(['--bg', '--name', 'notes']);
+    });
+
+    it('remembers the choice for a restart, without copying the running session', async () => {
+      const session = await create();
+      const copy = await manager.createSession({ workingDir: '/work', cliTool: 'claude', launchSnapshotId: session.launchSnapshotId }, callbacks());
+      expect(copy.backgroundId).toBe(ID);
+      expect(claude.calls.filter(args => args[0] === '--bg')).toHaveLength(2);
+    });
+
+    it('leaves the session running when Tether quits', async () => {
+      await create();
+      await manager.shutdown(10);
+      expect(last().dispose).toHaveBeenCalled();
+      expect(stops()).toBe(0);
+    });
+
+    it('shows a saved one again', async () => {
+      claude.jobs.set(ID, { sessionId: SESSION_ID, pid: 42 });
+      const session = await create({ keepRunning: undefined, backgroundId: ID });
+      expect(claude.calls.some(args => args[0] === '--bg')).toBe(false);
+      expect(session.toInfo()).toMatchObject({ backgroundId: ID, resumed: true });
+    });
+
+    it('starts normally, and says why, when the session has variables', async () => {
+      const session = await create({ env: { API_KEY: 'x' } });
+      expect(startOptions().command).toBeUndefined();
+      expect(startOptions().env).toMatchObject({ API_KEY: 'x' });
+      expect(session.toInfo()).toMatchObject({ keepRunningIssue: 'environment', backgroundId: undefined });
+      expect(claude.calls).toEqual([]);
+    });
+
+    it('ends it on Stop, and keeps it when Claude does not', async () => {
+      const session = await create();
+      claude.stopFails = true;
+      await expect(manager.stopSession(session.id)).rejects.toThrow('did not stop it');
+      expect(session.transport).not.toBeNull();
+      claude.stopFails = false;
+      last().stop.mockImplementationOnce(async () => { exit(); });
+      await manager.stopSession(session.id);
+      expect(session.state).toBe('stopped');
+      await settle();
+      expect(session.detached).toBe(false);
+    });
+
+    it('ends it on Remove, but not when a restart is already showing it', async () => {
+      const first = await create();
+      const again = await manager.createSession(buildSessionRestartOptions(first.toInfo()), callbacks());
+      await manager.removeSession(first.id);
+      expect(stops()).toBe(0);
+      await manager.removeSession(again.id);
+      expect(stops()).toBe(1);
+    });
+
+    it('waits for an ending session before showing it again', async () => {
+      const session = await create();
+      const info = session.toInfo();
+      const stopping = deferred<{ code: number; output: string }>();
+      claudeCli.run.mockImplementationOnce(() => stopping.promise);
+      const removed = manager.removeSession(session.id);
+      const reopened = manager.createSession(buildSessionRestartOptions(info), callbacks());
+      await settle();
+      expect(transportHarness.state.startImpl).toHaveBeenCalledTimes(1);
+      stopping.resolve({ code: 0, output: '' });
+      await removed;
+      expect((await reopened).backgroundId).toBe(ID);
+    });
+
+    it('says that it goes on when only its terminal ended', async () => {
+      const cb = callbacks();
+      const session = await create({}, cb);
+      exit();
+      await vi.waitFor(() => expect(cb.onUpdate).toHaveBeenCalledWith(session.id, expect.objectContaining({ detached: true })));
+    });
+
+    it('does not say so when the session itself ended', async () => {
+      const session = await create();
+      delete claude.jobs.get(ID)!.pid;
+      exit();
+      await vi.waitFor(() => expect(claude.calls.at(-1)?.[0]).toBe('agents'));
+      await settle();
+      expect(session.detached).toBe(false);
+    });
+
+    it.each(['ssh', 'coder'])('takes the ids from a %s machine and ends the session there', async type => {
+      envState.type = type;
+      const cb = callbacks();
+      const session = await create({ environmentId: 'env', workingDir: 'ws::/work' }, cb);
+      const terminal = last();
+      expect(startOptions().keepRunning).toMatchObject({ start: true, id: undefined });
+      terminal.onData.mock.calls[0][0](report);
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(session.id, expect.objectContaining({ backgroundId: ID, toolSessionId: SESSION_ID }));
+      expect(vi.mocked(remoteUsageService.start).mock.lastCall?.[0]).toMatchObject({ nativeSessionId: SESSION_ID });
+      // The stream reaches the terminal as it came.
+      expect(cb.onData).toHaveBeenLastCalledWith(session.id, report);
+
+      const removed = manager.removeSession(session.id);
+      await vi.waitFor(() => expect(last()).not.toBe(terminal));
+      await vi.waitFor(() => expect(last().start).toHaveBeenCalled());
+      expect(startOptions().command?.args.slice(-2)).toEqual(['claude', ID]);
+      expect(startOptions().workingDir).toBe(type === 'coder' ? 'ws' : '~');
+      exit();
+      await removed;
+      expect(claude.calls).toEqual([]);
+    });
+
+    it('reports a remote session that had to start normally', async () => {
+      envState.type = 'ssh';
+      const session = await create({ environmentId: 'env' });
+      last().onData.mock.calls[0][0]('\x1b]777;TETHER_KEEP=none;untrusted\x07');
+      expect(session.toInfo()).toMatchObject({ keepRunningIssue: 'untrusted', backgroundId: undefined });
+    });
+
+    it('applies to Claude only', async () => {
+      const session = await create({ cliTool: 'custom', customCliBinary: 'x' });
+      expect(session.backgroundId).toBeUndefined();
+      expect(claude.calls).toEqual([]);
     });
   });
 

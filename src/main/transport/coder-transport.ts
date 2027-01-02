@@ -6,7 +6,7 @@ import { ExitWaiter } from './exit-waiter';
 import { createLogger } from '../logger';
 import { buildRemoteBootstrap } from './remote-bootstrap';
 import { loadPty } from './pty-loader';
-import { buildEnvAssignments, buildRemoteCliCommand, quotePosixShellArg, quoteRemotePath } from './posix-shell';
+import { buildRemoteLaunchCommand, quotePosixShellArg, quoteRemotePath } from './posix-shell';
 import { assertSafeCmdExeCommand, escapeCmdExeArgForNodePty } from '../../shared/shell-quote';
 import { validateGitRemoteUrl } from '../git/git-url';
 import { resolveWindowsLaunch } from './win-binary-resolver';
@@ -56,11 +56,7 @@ export class CoderTransport implements SessionTransport {
     const workspaceName = sepIdx >= 0 ? raw.slice(0, sepIdx) : raw;
     const subDir = sepIdx >= 0 ? raw.slice(sepIdx + 2) : '';
 
-    const envParts = buildEnvAssignments(options.env || {});
-    const cliCmd = buildRemoteCliCommand(options);
-    const baseCmd = envParts.length > 0
-      ? `env ${envParts.join(' ')} ${cliCmd}`
-      : cliCmd;
+    const baseCmd = buildRemoteLaunchCommand(options, options.env);
     const quotedSubDir = subDir ? quoteRemotePath(subDir) : '';
     const cdStep = subDir ? `cd ${quotedSubDir}` : '';
     const cloneUrl = options.cloneUrl ? validateGitRemoteUrl(options.cloneUrl) : undefined;

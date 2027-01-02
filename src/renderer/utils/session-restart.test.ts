@@ -13,6 +13,10 @@ describe('session recovery identity', () => {
       .toMatchObject({ parked: true, resumeToolSessionId: 'native' });
   });
 
+  it('shows the session that kept running, instead of starting another', () => {
+    expect(buildSessionRestartOptions({ ...dead, backgroundId: 'f86fae88' }).backgroundId).toBe('f86fae88');
+  });
+
   it('keeps the sidebar group', () => {
     expect(buildSessionRestartOptions({ ...dead, groupId: 'g1' }).groupId).toBe('g1');
   });

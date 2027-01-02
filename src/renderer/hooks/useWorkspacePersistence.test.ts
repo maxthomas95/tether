@@ -68,6 +68,17 @@ it('saves parking on its own, ignores status churn and respects a live unpark on
   expect(save.mock.calls.at(-1)![0][0].parked).toBeUndefined();
 });
 
+it('saves a session that goes on in the background as one to show again', () => {
+  const session: SessionInfo = { id: 's1', workingDir: '/repo', label: 'Long job', environmentId: null,
+    createdAt: '', state: 'stopped', toolSessionId: 'native', backgroundId: 'f86fae88', detached: true };
+  render([session], true);
+  flushSave();
+  expect(save.mock.calls.at(-1)![0][0]).toMatchObject({ backgroundId: 'f86fae88', stopped: undefined });
+  render([{ ...session, detached: undefined }], true);
+  flushSave();
+  expect(save.mock.calls.at(-1)![0][0]).toMatchObject({ backgroundId: 'f86fae88', stopped: true });
+});
+
 it('keeps the original saved entry when every session fails to restore', () => {
   render();
   const failed = { workingDir: '/repo', label: 'Saved', launchSnapshotId: 'protected-1', toolSessionId: 'native-1' };

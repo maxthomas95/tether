@@ -1,6 +1,7 @@
 import { createTrustedIpc } from './trusted-ipc';
 import { IPC } from '../../shared/constants';
 import { normalizeGroupId } from '../../shared/session-groups';
+import { isBackgroundId } from '../../shared/keep-running';
 import type {
   CreateSessionOptions,
   SavedSession,
@@ -113,7 +114,7 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
   });
 
   ipc.handle(IPC.SESSION_REMOVE, async (_event, sessionId: string) => {
-    sessionManager.removeSession(sessionId);
+    await sessionManager.removeSession(sessionId);
   });
 
   ipc.on(IPC.SESSION_INPUT, (_event, sessionId: string, data: string) => {
@@ -208,6 +209,7 @@ function projectSavedSession(input: SavedSession): SavedSession {
     claudeSessionId: input.claudeSessionId,
     worktreeOf: input.worktreeOf,
     launchSnapshotId: input.launchSnapshotId,
+    backgroundId: isBackgroundId(input.backgroundId) ? input.backgroundId : undefined,
     restorePending: input.restorePending === true ? true : undefined,
     stopped: input.stopped === true ? true : undefined,
     parked: input.parked === true ? true : undefined,

@@ -13,6 +13,10 @@ describe('countSessionsInFlight', () => {
   });
 });
 
+it('does not count a session that quitting leaves running', () => {
+  expect(countSessionsInFlight([{ state: 'running', backgroundId: 'f86fae88' }, { state: 'running' }])).toBe(1);
+});
+
 describe('shouldConfirmQuit', () => {
   it.each([
     [{ configValue: undefined, inFlight: 1, alreadyConfirmed: false }, true],

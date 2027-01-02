@@ -101,7 +101,9 @@ export function useWorkspacePersistence(
       claudeSessionId: session.claudeSessionId,
       worktreeOf: session.worktreeOf,
       launchSnapshotId: session.launchSnapshotId,
-      stopped: session.state === 'stopped' ? true : undefined,
+      backgroundId: session.backgroundId,
+      // One that still runs in the background is shown again on the next launch.
+      stopped: session.state === 'stopped' && !session.detached ? true : undefined,
       parked: session.parked || undefined,
       groupId: session.groupId,
     }));

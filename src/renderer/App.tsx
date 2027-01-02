@@ -40,7 +40,8 @@ import type { CodexResetOutcome } from '../shared/codex-types';
 import { useTerminalManager } from './hooks/useTerminalManager';
 import type { TerminalCursorStyle } from './hooks/useTerminalManager';
 import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
-import { useWorkspacePersistence, type WorkspaceRestoreFailure } from './hooks/useWorkspacePersistence';
+import { useKeepRunningNotices } from './hooks/useKeepRunningNotices';
+import { useWorkspacePersistence, type SavedWorkspaceSession, type WorkspaceRestoreFailure } from './hooks/useWorkspacePersistence';
 import { useWorkspaceRecipeController, type OpenedWorkspaceRecipeLayout } from './hooks/useWorkspaceRecipeController';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useTerminalSearch } from './hooks/useTerminalSearch';
@@ -338,6 +339,7 @@ export function App() {
     [canvasEnabled, canvasState, layoutState.root, layoutState.maximizedPaneId],
   );
   const { seenIds: seenSessionIds, markSeen } = useSeenSessions(sessions, visibleSessionIds);
+  useKeepRunningNotices(sessions, notify);
   const environmentById = useMemo(() => new Map(environments.map(env => [env.id, env])), [environments]);
   const { recentProjects, dismissProject, recordSession } = useRecentProjects(workspaceSessions, environments);
   const { launches: projectLaunches, rememberLaunch, forgetLaunch } = useProjectLaunches();
@@ -523,7 +525,7 @@ export function App() {
 
         // --- Fresh launch path: no live sessions in main process ---
         const restoreSetting = await window.electronAPI.config.get?.('restoreOnLaunch');
-        if (restoreSetting === 'false') return;
+        const restoreAll = restoreSetting !== 'false';
 
         const resumeSetting = await window.electronAPI.config.get?.('resumePreviousChats');
         const resumeChats = resumeSetting !== 'false';
@@ -532,15 +534,19 @@ export function App() {
         const restoreMaxPanes = savedPaneLimit(splittingSetting, maxPaneSetting);
 
         const workspace = await window.electronAPI.workspace?.load?.();
-        if (!workspace || !workspace.sessions.length) return;
+        // Sessions that kept running are shown again even when the others are not restored.
+        const shouldRestore = (saved: SavedWorkspaceSession) => restoreAll || (!!saved.backgroundId && !saved.stopped);
+        if (!workspace?.sessions.some(shouldRestore)) return;
         const restoredCanvasIds: Array<string | null> = workspace.sessions.map(() => null);
 
         const restoreFailures: WorkspaceRestoreFailure[] = [];
 
         for (let i = 0; i < workspace.sessions.length; i++) {
           const saved = workspace.sessions[i];
+          if (!shouldRestore(saved)) continue;
           try {
             const session = await window.electronAPI.session.create({
+              backgroundId: saved.backgroundId,
               workingDir: saved.workingDir,
               label: saved.label || undefined,
               environmentId: saved.environmentId,
@@ -634,15 +640,16 @@ export function App() {
       setSessions(prev => prev.map(s => s.id === sid ? { ...s, state, waitingReason, statusDetail, statusSince } : s));
     });
     const removeExit = globalThis.electronAPI.session.onExited((sid, exitInfo) => {
-      termManager.writeData(sid, '\r\n\x1b[90m[Session ended]\x1b[0m\r\n');
       const wasExpected = expectedSessionExitIds.current.delete(sid);
       const session = sessionsRef.current.find(s => s.id === sid);
+      const mayGoOn = !wasExpected && !!session?.backgroundId;
+      termManager.writeData(sid, `\r\n\x1b[90m[${mayGoOn ? 'Tether is no longer showing this session' : 'Session ended'}]\x1b[0m\r\n`);
       // An always-on session restarts itself and says so only when it gives up.
       if (!wasExpected && !exitInfo.parked && exitInfo.exitCode !== 0 && !session?.alwaysOnId) {
         notify({
-          type: 'error',
-          title: session ? `Session failed: ${session.label}` : 'Session failed',
-          message: formatSessionExitMessage(exitInfo.exitCode, exitInfo.signal),
+          ...(mayGoOn
+            ? { type: 'warning', title: `Lost the connection to ${session.label}`, message: 'It keeps running. Show it again from its pane.' }
+            : { type: 'error', title: session ? `Session failed: ${session.label}` : 'Session failed', message: formatSessionExitMessage(exitInfo.exitCode, exitInfo.signal) }),
         });
       }
     });
@@ -789,6 +796,13 @@ export function App() {
     handleCreateEnvironment, handleUpdateEnvironment, handleDropEnvironment, handleMoveEnvironment,
   } = useEnvironmentActions(environments, setEnvironments, notifyError);
 
+  /** One that keeps running takes a while to end on its own machine. The window does not wait for that. */
+  const removeFromMain = useCallback(async (session: SessionInfo) => {
+    const removed = window.electronAPI.session.remove(session.id);
+    if (!session.backgroundId) return removed;
+    void removed.catch(err => notifyError(`Could not stop ${session.label}. It may still be running`, err));
+  }, [notifyError]);
+
   const handleDeleteEnvironment = useCallback(async (env: EnvironmentInfo) => {
     const envSessions = sessions.filter(s => s.environmentId === env.id);
     const alwaysOnCount = alwaysOn.rows.filter(row => row.environmentId === env.id).length;
@@ -808,7 +822,7 @@ export function App() {
       // Remove associated sessions first
       for (const s of envSessions) {
         markExpectedSessionExit(s.id);
-        await window.electronAPI.session.remove(s.id);
+        await removeFromMain(s);
         termManager.remove(s.id);
         layoutDispatch({ type: 'REMOVE_SESSION', sessionId: s.id });
       }
@@ -819,7 +833,7 @@ export function App() {
       console.error('Failed to delete environment:', err);
       notifyError('Failed to delete environment', err);
     }
-  }, [sessions, alwaysOn.rows, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit]);
+  }, [sessions, alwaysOn.rows, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit, removeFromMain]);
 
   // Close env context menu on outside click
   useEffect(() => {
@@ -935,7 +949,7 @@ export function App() {
 
     markExpectedSessionExit(id);
     try {
-      await window.electronAPI.session.remove(id);
+      await (session ? removeFromMain(session) : window.electronAPI.session.remove(id));
       termManager.remove(id);
       layoutDispatch({ type: 'REMOVE_SESSION', sessionId: id });
       setSessions(prev => prev.filter(s => s.id !== id));
@@ -1055,7 +1069,7 @@ export function App() {
     for (const s of targets) {
       markExpectedSessionExit(s.id);
       try {
-        await window.electronAPI.session.remove(s.id);
+        await removeFromMain(s);
         termManager.remove(s.id);
         layoutDispatch({ type: 'REMOVE_SESSION', sessionId: s.id });
       } catch (err) {
@@ -1064,7 +1078,7 @@ export function App() {
       }
     }
     setSessions(prev => prev.filter(s => !targets.some(t => t.id === s.id)));
-  }, [termManager, layoutDispatch, markExpectedSessionExit, notifyError]);
+  }, [termManager, layoutDispatch, markExpectedSessionExit, notifyError, removeFromMain]);
 
   /**
    * Restart one session without a gap: start its replacement first, hand it

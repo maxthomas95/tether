@@ -4,6 +4,7 @@
 ## What is being tried
 
 - **Always-on sessions:** keep a session running whenever Tether is open. It starts in the background, restarts after a crash and has an **Always on** badge under its environment in the sidebar. Claude Code sessions can also take messages from your other Claude Code sessions. Check **Always on** in New session to try it.
+- **Sessions that outlive Tether:** check **Keep running after Tether closes** in New session, and Claude Code goes on working on this PC, over SSH or in a Coder workspace when you close Tether or lose the connection. The session is back when you open Tether again. It doesn't survive a restart of its machine, and it can't have environment variables.
 - **Session groups:** put sessions in groups you name, whatever folder they run in, for example several SSH sessions that all start in `~`. Right-click a session and choose **Move to group…** to try it.
 - **Screenshots and files:** press **Ctrl+V** to paste a screenshot into a session, or drop files on it. For SSH and Coder sessions Tether copies the file to that machine first and pastes the path it has there.
 - **Exact status:** Claude Code and Codex now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
@@ -22,6 +23,6 @@ Next is built on the 1.0 release candidate. It has the fixes that were on `main`
 2. Run the `Setup.exe` below. It replaces your copy of Tether and keeps your settings. Tether saves a copy of them as `data.before-next-<version>.json` the first time each Next build runs.
 3. Choose **Settings → General → Update channel → Next** to hear about newer Next builds.
 
-**To go back,** change the update channel, uninstall Tether in Windows Settings, then install the version you want. Uninstalling keeps your settings, but older versions drop anything only Next understands, such as always-on sessions, which group a session is in and how you last started each folder.
+**To go back,** change the update channel, uninstall Tether in Windows Settings, then install the version you want. Uninstalling keeps your settings, but older versions drop anything only Next understands, such as always-on sessions, which group a session is in and how you last started each folder. Sessions that keep running go on until you stop them: do that before going back, or run `claude agents` to find them.
 
 Builds are unsigned, so Windows may show a warning. Compare your download with `SHA256SUMS`.

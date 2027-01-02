@@ -53,6 +53,11 @@ function dropLabel(count: number, environment: EnvironmentInfo | undefined): str
     : `Drop to paste the path of ${count === 1 ? 'the file' : files}`;
 }
 
+function endedTitle(state: 'stopped' | 'dead', detached: boolean | undefined): string {
+  if (detached) return 'Still running in the background';
+  return state === 'dead' ? 'Session exited with an error' : 'Session ended';
+}
+
 export function TerminalPane({
   paneId,
   sessionId,
@@ -370,8 +375,8 @@ export function TerminalPane({
             {endedState && sessionId && (
               <div className="dead-pane-overlay" role="status">
                 <div className="dead-pane-overlay-card">
-                  <div className={`dead-pane-overlay-title dead-pane-overlay-title--${endedState}`}>
-                    {endedState === 'dead' ? 'Session exited with an error' : 'Session ended'}
+                  <div className={`dead-pane-overlay-title dead-pane-overlay-title--${session?.detached ? 'stopped' : endedState}`}>
+                    {endedTitle(endedState, session?.detached)}
                   </div>
                   <div className="dead-pane-overlay-actions">
                     {onRestartInPane && (
@@ -380,7 +385,7 @@ export function TerminalPane({
                         className="dead-pane-overlay-btn dead-pane-overlay-btn--primary"
                         onClick={() => onRestartInPane(paneId, sessionId)}
                       >
-                        Restart in this pane
+                        {session?.detached ? 'Show it again' : 'Restart in this pane'}
                       </button>
                     )}
                     <button

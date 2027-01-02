@@ -167,6 +167,7 @@ src/
       session-manager.ts              # Session lifecycle + transport factory
       detect-new-session.ts           # New-session id detection for transcript attribution
       project-launches.ts             # Folders used per environment + how each was last started
+      keep-running.ts                 # Claude sessions that outlive Tether (claude --bg / attach)
     transport/
       types.ts                        # SessionTransport interface
       local-transport.ts              # Local PTY via node-pty
@@ -339,6 +340,7 @@ src/
     cli-tools.ts                      # CLI tool registry (Claude/Codex/Copilot/OpenCode/Grok/Custom)
     child-agents.ts                   # Generic child-agent model (subagent rows) shared by main/renderer
     constants.ts                      # IPC channel name constants
+    keep-running.ts                   # Why a session cannot keep running, and its id format
     environment-colors.ts             # Color choices for environments
     keybindings.ts                    # Keybinding actions, chords, defaults
     layout-types.ts                   # Pane split layout types

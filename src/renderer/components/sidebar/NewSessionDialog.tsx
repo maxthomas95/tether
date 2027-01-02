@@ -283,6 +283,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const [label, setLabel] = useState('');
   const [alwaysOn, setAlwaysOn] = useState(false);
   const [reachable, setReachable] = useState(false);
+  const [keepRunning, setKeepRunning] = useState(false);
   /** Null until edited, so the suggestion follows the folder and environment. */
   const [alwaysOnNameInput, setAlwaysOnNameInput] = useState<string | null>(null);
   const [reposRoot, setReposRoot] = useState<string | null>(null);
@@ -734,6 +735,10 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const canMessage = supportsMessaging(cliTool);
   const alwaysOnName = alwaysOnNameInput?.trim() || defaultAlwaysOnName;
 
+  const offersKeepRunning = activeTab === 'local' && cliTool === 'claude' && !alwaysOn;
+  const hasVariables = [sessionEnvVars, selectedEnv?.envVars, profiles.find(p => p.id === profileId)?.envVars]
+    .some(vars => Object.keys(vars ?? {}).length > 0);
+
   /** An always-on session usually looks after every repo, so it starts from the folder that holds them. */
   const toggleAlwaysOn = (checked: boolean) => {
     setAlwaysOn(checked);
@@ -814,7 +819,9 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     try {
       const defaultLabel = worktreeSourceRepo?.split(/[\\/]/).findLast(Boolean) ?? '';
       const created = await submitAndClose(
-        () => onCreate(launchRequest(effectiveDir, label.trim() || defaultLabel, { resumeToolSessionId, worktreeOf: worktreeSourceRepo })),
+        () => onCreate(launchRequest(effectiveDir, label.trim() || defaultLabel, {
+          resumeToolSessionId, worktreeOf: worktreeSourceRepo, keepRunning: (offersKeepRunning && keepRunning && !hasVariables) || undefined,
+        })),
         resetAndClose,
       );
       if (!created && worktreeSourceRepo) await removeUnusedWorktree(worktreeSourceRepo);
@@ -964,6 +971,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
     setLabel('');
     setAlwaysOn(false);
     setReachable(false);
+    setKeepRunning(false);
     setAlwaysOnNameInput(null);
     setEnvId('');
     setDirIsRepo(false);
@@ -1194,6 +1202,22 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                     <span className="form-hint">Other sessions can only message Claude Code. You give this one work by opening it.</span>
                   )}
                 </div>
+              )}
+              {offersKeepRunning && (
+                <>
+                  <div className="always-on-toggle">
+                    <label className="form-radio-label">
+                      <input type="checkbox" checked={keepRunning && !hasVariables} disabled={hasVariables} onChange={e => setKeepRunning(e.target.checked)} />
+                      <span>Keep running after Tether closes</span>
+                    </label>
+                    <HelpAnchor page="sessions" anchor="sessions-that-keep-running" label="Sessions that keep running" />
+                  </div>
+                  <span className="form-hint">
+                    {hasVariables
+                      ? 'Not available for a session with environment variables.'
+                      : 'Claude goes on working, and the session is back when you open Tether again.'}
+                  </span>
+                </>
               )}
             </div>
           )}

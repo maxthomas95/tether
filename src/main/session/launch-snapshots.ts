@@ -11,6 +11,7 @@ export interface LaunchIntent {
   env?: Record<string, string>;
   cliArgs?: string[];
   disabledInheritedFlags?: string[];
+  keepRunning?: true;
 }
 
 function hasOwn(object: object, key: string): boolean {
@@ -43,7 +44,8 @@ export function captureLaunchIntent(opts: CreateSessionOptions): LaunchIntent | 
   if (hasOwn(opts, 'env') && opts.env !== undefined) intent.env = cloneRecord(opts.env);
   if (hasOwn(opts, 'cliArgs') && opts.cliArgs !== undefined) intent.cliArgs = cloneStringArray(opts.cliArgs);
   if (hasOwn(opts, 'disabledInheritedFlags') && opts.disabledInheritedFlags !== undefined) intent.disabledInheritedFlags = cloneStringArray(opts.disabledInheritedFlags);
-  return intent.profileId || Object.keys(intent.env ?? {}).length || intent.cliArgs?.length || intent.disabledInheritedFlags?.length
+  if (opts.keepRunning === true) intent.keepRunning = true;
+  return intent.profileId || Object.keys(intent.env ?? {}).length || intent.cliArgs?.length || intent.disabledInheritedFlags?.length || intent.keepRunning
     ? intent : null;
 }
 
@@ -69,6 +71,7 @@ function validateLaunchIntent(value: unknown): LaunchIntent {
   if (record.disabledInheritedFlags !== undefined) {
     intent.disabledInheritedFlags = cloneStringArray(record.disabledInheritedFlags);
   }
+  if (record.keepRunning === true) intent.keepRunning = true;
   return intent;
 }
 
@@ -98,6 +101,7 @@ export function applyLaunchIntent(opts: CreateSessionOptions, intent: LaunchInte
     env: intent.env ? { ...intent.env } : undefined,
     cliArgs: intent.cliArgs ? [...intent.cliArgs] : undefined,
     disabledInheritedFlags: intent.disabledInheritedFlags ? [...intent.disabledInheritedFlags] : undefined,
+    keepRunning: intent.keepRunning,
     cloneUrl: undefined,
   };
 }
