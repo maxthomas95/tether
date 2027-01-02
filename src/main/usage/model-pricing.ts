@@ -23,8 +23,8 @@ export interface ModelPricing {
  * At app start, `loadPrices()` looks for a fresher copy in
  * `{userData}/litellm-prices.json` written by `pricing-fetcher.ts`. When
  * the fetcher succeeds it calls `reloadPrices()` to invalidate the
- * in-memory cache; live UI does not refresh, but the next launch (and
- * any new sessions opened after) picks up the new data.
+ * in-memory cache, and the usage service reprices saved usage that had
+ * only an approximate price.
  *
  * Cache costs (when LiteLLM omits them) are derived from input rates:
  *   cache_create (5m TTL) = input × 1.25
@@ -246,7 +246,7 @@ export function loadPrices(userDataDir: string): void {
 /**
  * Reload from disk and clear the resolved-pricing cache. Called by
  * `pricing-fetcher.ts` after a successful 200 so subsequent lookups in
- * the current process see the new data; live cost views do not repaint.
+ * the current process see the new data.
  */
 export function reloadPrices(): void {
   // Resolve userData lazily — `electron` is awkward to import at the top

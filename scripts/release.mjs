@@ -41,6 +41,7 @@ import { argv, exit, platform } from 'node:process';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { formatPriceTable, slimPriceTable } from '../src/main/usage/price-table.ts';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
@@ -345,7 +346,7 @@ const LITELLM_PRICING_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/m
 const LITELLM_PRICING_PATH = join(REPO_ROOT, 'src', 'main', 'usage', 'litellm-prices.json');
 const LITELLM_SENTINEL_KEYS = ['claude-sonnet-4-5', 'claude-3-5-sonnet-20241022', 'claude-opus-4-5', 'gpt-4o'];
 const LITELLM_FETCH_TIMEOUT_MS = 30_000;
-const LITELLM_MAX_BYTES = 5 * 1024 * 1024;
+const LITELLM_MAX_BYTES = 64 * 1024 * 1024;
 
 function fetchLitellmPricing() {
   return new Promise((resolvePromise, rejectPromise) => {
@@ -412,19 +413,22 @@ async function phasePricingRefresh() {
     return;
   }
 
+  // Ship only what Tether reads; the full list is several times larger.
+  const snapshot = Buffer.from(formatPriceTable(slimPriceTable(parsed)), 'utf8');
+
   // Compare byte-for-byte with the committed file. The phaseCommitPush
   // step already runs `git diff` and only commits when something changed,
   // but bailing here keeps the log clean and avoids touching mtime.
   if (existsSync(LITELLM_PRICING_PATH)) {
     const current = readFileSync(LITELLM_PRICING_PATH);
-    if (current.equals(body)) {
+    if (current.equals(snapshot)) {
       ok('pricing JSON unchanged, skipping');
       return;
     }
   }
 
-  writeFileSync(LITELLM_PRICING_PATH, body);
-  ok(`refreshed pricing snapshot (${body.length} bytes)`);
+  writeFileSync(LITELLM_PRICING_PATH, snapshot);
+  ok(`refreshed pricing snapshot (${snapshot.length} bytes)`);
 }
 
 function phaseChangelog(version, prereleaseTag) {
