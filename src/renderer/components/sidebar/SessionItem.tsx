@@ -2,12 +2,12 @@ import { useState, useRef, useEffect } from 'react';
 import type { SessionInfo } from '../../../shared/types';
 import { CLI_TOOL_REGISTRY } from '../../../shared/cli-tools';
 import { CliToolBadge } from '../CliToolBadge';
+import { StatusAge } from '../StatusAge';
 import { PaneLocationBadge } from './PaneLocationBadge';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import { abbreviatePath } from '../../utils/paths';
-import { ENDED_STATUS, isEndedState, waitingText } from '../../utils/session-status';
+import { isEndedState, statusLook } from '../../utils/session-status';
 import { sidebarGroupKey } from '../../../shared/session-groups';
-import { isBlockedReason } from '../../../shared/waiting-reason';
 import { SESSION_REORDER_TYPE, draggedSessionFor, setDraggedSession } from '../../lib/session-drag';
 import { Icon } from '../Icon';
 import type { PaneLocation } from '../../lib/layout-tree';
@@ -20,16 +20,8 @@ export interface SessionMenuItem {
 interface SessionItemProps {
   session: SessionInfo;
   isActive: boolean;
-  /** True when the session is mounted in a pane currently visible to the user
-   *  (i.e. mounted AND not hidden behind a maximized pane). When false, a
-   *  session in 'waiting' state gets the amber-with-bang affordance — the
-   *  user can't see the session itself, so the dot has to call out. */
-  isVisibleInLayout?: boolean;
-  /** True when the user has already acknowledged this session's current
-   *  waiting cycle by viewing it. Suppresses the bang even when the session
-   *  is invisible (Slack/Discord style: see-once-then-quiet). Permission
-   *  prompts override this — those always bang. */
-  bangSuppressed?: boolean;
+  /** False until the user has looked at the session since its status last changed. Blocked sessions call out either way. */
+  seen?: boolean;
   onClick: () => void;
   onStop: () => void;
   onRename: (label: string) => void;
@@ -74,7 +66,7 @@ interface SessionItemProps {
 const PREVIEW_HOVER_DELAY_MS = 350;
 
 export function SessionItem({
-  session, isActive, isVisibleInLayout, bangSuppressed, onClick, onStop, onRename, onRemove,
+  session, isActive, seen = true, onClick, onStop, onRename, onRemove,
   onDuplicate, onResumePrevious, onCliMaintenance, showResumeBadge, onToggleNotificationsMuted,
   onToggleParked, onMoveToGroup, nested, onDragStart, onDragEnd, onReorderDrop, paneLocation, paneHidden,
   onFocusPane, getPreviewLines, extraMenuItems, detail,
@@ -90,7 +82,7 @@ export function SessionItem({
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isAlive = !isEndedState(session.state);
-  const rowStatus = getRowStatus(session, isVisibleInLayout, bangSuppressed);
+  const look = statusLook(session, seen);
   const toggleParked = () => {
     setShowMenu(false);
     rowRef.current?.focus();
@@ -194,6 +186,7 @@ export function SessionItem({
     isActive ? 'session-item--active' : '',
     session.parked ? 'session-item--parked' : '',
     nested ? 'session-item--nested' : '',
+    look.attention || look.dotClass === 'running' ? 'session-item--lively' : '',
     reorderDropPosition ? `session-item--drop-${reorderDropPosition}` : '',
   ].filter(Boolean).join(' ');
 
@@ -266,10 +259,10 @@ export function SessionItem({
       }}
     >
       <span
-        className={`status-dot status-dot--${rowStatus.dotClass}`}
+        className={`status-dot status-dot--${look.dotClass}`}
         role="status"
-        aria-label={rowStatus.label}
-        title={rowStatus.title}
+        aria-label={look.label}
+        title={look.title}
       />
       <div className="session-info">
         {editing ? (
@@ -326,7 +319,10 @@ export function SessionItem({
                   Always on
                 </span>
               )}
-              <span className="session-path-text">{nested || session.parked ? rowStatus.text : detail ?? abbreviatePath(session.workingDir)}</span>
+              {nested || session.parked
+                ? <span className={`session-path-text session-status${look.attention ? ` session-status--${look.attention}` : ''}`}>{look.text}</span>
+                : <span className="session-path-text">{detail ?? abbreviatePath(session.workingDir)}</span>}
+              {nested && <StatusAge since={session.statusSince} />}
               {paneLocation && onFocusPane && (
                 <PaneLocationBadge
                   location={paneLocation}
@@ -470,51 +466,4 @@ export function SessionItem({
       )}
     </div>
   );
-}
-
-interface RowStatus {
-  dotClass: string;
-  label: string;
-  text: string;
-  title?: string;
-}
-
-/** Keep the visible state, its icon and screen reader announcement in sync. */
-function getRowStatus(
-  { state, parked, waitingReason, statusSource, statusDetail }: SessionInfo,
-  isVisibleInLayout?: boolean,
-  bangSuppressed?: boolean,
-): RowStatus {
-  if (isEndedState(state)) {
-    const ended = ENDED_STATUS[state];
-    return parked ? { ...ended, text: `Parked · ${ended.text}` } : ended;
-  }
-  if (parked) {
-    return {
-      dotClass: 'parked', text: 'Parked', label: 'Status: parked',
-      title: 'This terminal stays live with alerts off. Use the session menu to unpark.',
-    };
-  }
-  if (state === 'running' || state === 'starting') {
-    return { dotClass: 'running', text: state === 'starting' ? 'Starting' : 'Running', label: 'Status: running' };
-  }
-  if (isBlockedReason(waitingReason)) {
-    const text = waitingText(waitingReason);
-    return {
-      dotClass: 'waiting-permission', text, label: `Status: ${text.toLowerCase()}`,
-      title: statusDetail ? `${text}: ${statusDetail}` : `${text}. Switch in to respond.`,
-    };
-  }
-
-  // An unseen wait keeps its bang even if the detector later reclassifies it as idle.
-  const text = state === 'idle' ? 'Idle' : waitingText(waitingReason, statusSource);
-  if (isVisibleInLayout === false && !bangSuppressed) {
-    return {
-      dotClass: 'waiting-permission', text, label: 'Status: waiting (not currently visible)',
-      title: 'This session is waiting and not currently visible',
-    };
-  }
-  return state === 'idle'
-    ? { dotClass: 'idle', text, label: 'Status: idle' }
-    : { dotClass: 'waiting', text, label: 'Status: waiting for your input' };
 }

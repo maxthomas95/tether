@@ -11,6 +11,7 @@ export const IPC = {
   SESSION_INPUT: 'session:input',
   SESSION_RESIZE: 'session:resize',
   SESSION_LIST: 'session:list',
+  SESSION_LAST_REPLY: 'session:last-reply',
   SESSION_RENAME: 'session:rename',
   SESSION_SET_PARKED: 'session:set-parked',
   SESSION_SET_GROUP: 'session:set-group',

@@ -2,6 +2,7 @@ import { IPC } from '../../shared/constants';
 import type { AttachmentItem, RemoteFolderListing } from '../../shared/types';
 import { getEnvironment } from '../db/environment-repo';
 import { deliverAttachment } from '../remote-files/attachment-service';
+import { lastReply } from '../remote-files/last-reply';
 import { listFolders } from '../remote-files/list-folders';
 import { remoteShells } from '../remote-files/remote-shell';
 import { sessionManager } from '../session/session-manager';
@@ -37,6 +38,11 @@ export function registerRemoteFilesHandlers(ctx: HandlerContext): void {
   });
 
   ipc.on(IPC.ATTACHMENT_CANCEL, (_event, transferId: string) => transfers.get(transferId)?.abort());
+
+  ipc.handle(IPC.SESSION_LAST_REPLY, async (_event, sessionId: string): Promise<string | null> => {
+    const session = sessionManager.getSession(sessionId);
+    return session ? lastReply(session) : null;
+  });
 
   ipc.handle(IPC.REMOTE_FOLDERS_LIST, async (_event, environmentId: string, workspace: string, folder: string): Promise<RemoteFolderListing | null> => {
     const type = getEnvironment(environmentId)?.type;

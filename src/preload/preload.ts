@@ -69,6 +69,7 @@ const api: TetherAPI = {
     vaultPreflight: (opts: CreateSessionOptions): Promise<VaultPreflightResult> => ipcRenderer.invoke(IPC.SESSION_VAULT_PREFLIGHT, opts),
     list: (): Promise<SessionInfo[]> => ipcRenderer.invoke(IPC.SESSION_LIST),
     stop: (id: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_STOP, id),
+    lastReply: (id: string): Promise<string | null> => ipcRenderer.invoke(IPC.SESSION_LAST_REPLY, id),
     rename: (id: string, label: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_RENAME, id, label),
     setParked: (id: string, parked: boolean): Promise<void> => ipcRenderer.invoke(IPC.SESSION_SET_PARKED, id, parked),
     setGroup: (id: string, groupId: string | null): Promise<void> => ipcRenderer.invoke(IPC.SESSION_SET_GROUP, id, groupId),
@@ -80,8 +81,9 @@ const api: TetherAPI = {
       ipcRenderer.on(IPC.SESSION_DATA, h);
       return () => ipcRenderer.removeListener(IPC.SESSION_DATA, h);
     },
-    onStateChange(cb: (id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => void): () => void {
-      const h = (_e: Electron.IpcRendererEvent, id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => cb(id, state, waitingReason, statusDetail);
+    onStateChange(cb: (id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string, statusSince?: number) => void): () => void {
+      const h = (_e: Electron.IpcRendererEvent, id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string, statusSince?: number) =>
+        cb(id, state, waitingReason, statusDetail, statusSince);
       ipcRenderer.on(IPC.SESSION_STATE_CHANGE, h);
       return () => ipcRenderer.removeListener(IPC.SESSION_STATE_CHANGE, h);
     },

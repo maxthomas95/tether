@@ -154,10 +154,11 @@ it('parks a waiting pane in place without reattaching xterm or offering broadcas
   const session: SessionInfo = { id: 's1', environmentId: null, label: 'Read later', state: 'waiting',
     waitingReason: 'permission', workingDir: 'repo', createdAt: '' };
   render('s1', { session, enablePaneSplitting: true });
-  expect(host.querySelector('.status-dot--waiting')).not.toBeNull();
+  expect(host.querySelector('.status-dot--blocked')).not.toBeNull();
+  expect(host.querySelector('.terminal-pane-status')?.textContent).toBe('Needs permission');
   render('s1', { session: { ...session, parked: true }, enablePaneSplitting: true });
   expect(host.querySelector('.status-dot--parked')).not.toBeNull();
-  expect(host.querySelector('.parked-label')?.textContent).toBe('Parked');
+  expect(host.querySelector('.terminal-pane-status')?.textContent).toBe('Parked');
   expect(host.querySelector('.terminal-pane-header-btn--broadcast')).toBeNull();
   render('s1', { session, enablePaneSplitting: true });
   expect(host.querySelector('.terminal-pane-header-btn--broadcast')).not.toBeNull();

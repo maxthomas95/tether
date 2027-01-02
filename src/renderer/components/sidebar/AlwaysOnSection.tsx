@@ -11,7 +11,6 @@ interface AlwaysOnSectionProps {
   rows: AlwaysOnInfo[];
   sessions: SessionInfo[];
   activeSessionId: string | null;
-  visibleSessionIds: ReadonlySet<string>;
   paneLocations: ReadonlyMap<string, PaneLocation>;
   hiddenPaneIds: ReadonlySet<string>;
   onSelectSession: (sessionId: string) => void;
@@ -56,9 +55,6 @@ export function AlwaysOnSection(props: Readonly<AlwaysOnSectionProps>) {
             detail={alwaysOnDetail(row, live)}
             extraMenuItems={menuFor(row, isEndedState(session.state))}
             isActive={live !== undefined && live.id === props.activeSessionId}
-            isVisibleInLayout={live ? props.visibleSessionIds.has(live.id) : false}
-            // Resting at its prompt is this session's normal state; only a permission prompt needs attention.
-            bangSuppressed
             onClick={() => (live ? props.onSelectSession(live.id) : props.onStart(row.id))}
             onStop={() => props.onStop(row)}
             onRename={name => props.onRename(row.id, name)}

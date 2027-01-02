@@ -25,14 +25,10 @@ interface RepoGroupProps {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   activeSessionId: string | null;
-  /** Set of session ids currently visible in some pane (i.e. mounted and not
-   *  hidden behind a maximize). Sessions outside this set get the
-   *  amber-with-bang affordance when they enter waiting state. */
-  visibleSessionIds?: Set<string>;
-  /** Sessions whose current waiting cycle the user has already acknowledged
-   *  (by viewing). These do NOT bang even if invisible — Slack-style
-   *  see-once-then-quiet. Permission prompts override this in the dot logic. */
-  bangSuppressedIds?: Set<string>;
+  /** Sessions the user has looked at since their status last changed. */
+  seenSessionIds?: ReadonlySet<string>;
+  /** False lists the sessions directly under the environment, as for the home folder. */
+  showHeading?: boolean;
   pinned: boolean;
   onTogglePin: (environmentId: string, workingDir: string) => void;
   onDropRepoGroup: (environmentId: string, sourceDir: string, targetDir: string, position: 'above' | 'below') => void;
@@ -129,8 +125,8 @@ export function RepoGroup({
   collapsed,
   onToggleCollapsed,
   activeSessionId,
-  visibleSessionIds,
-  bangSuppressedIds,
+  seenSessionIds,
+  showHeading = true,
   pinned,
   onTogglePin,
   onDropRepoGroup,
@@ -180,7 +176,7 @@ export function RepoGroup({
     }
     if (showMenu) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [editing, showMenu]);
-  const branchStatus = useBranchStatus(repoPath, environmentType === 'local' && !isNamedGroup);
+  const branchStatus = useBranchStatus(repoPath, environmentType === 'local' && !isNamedGroup && showHeading);
   const dirtyHint = branchStatus && branchStatus.dirtyCount > 0 ? ` — ${branchStatus.dirtyCount} uncommitted change(s)` : '';
 
   // Close context menu on outside click
@@ -294,12 +290,12 @@ export function RepoGroup({
 
   return (
     <div
-      className="repo-group"
+      className={`repo-group${showHeading ? '' : ' repo-group--headless'}`}
       style={staggerIndex != null
         ? ({ '--stagger-index': staggerIndex } as React.CSSProperties)
         : undefined}
     >
-      <div className="repo-group-heading">
+      {showHeading && <div className="repo-group-heading">
         <div
           ref={headerRef}
           className={headerClasses}
@@ -408,8 +404,8 @@ export function RepoGroup({
             {renderBulkAction('Clear', onClearAllInGroup)}
           </div>
         )}
-      </div>
-      {!collapsed && sessions.map(session => {
+      </div>}
+      {(!collapsed || !showHeading) && sessions.map(session => {
         const location = paneLocations?.get(session.id);
         const children = childAgents?.get(session.id);
         return (
@@ -417,8 +413,7 @@ export function RepoGroup({
             <SessionItem
               session={session}
               isActive={session.id === activeSessionId}
-              isVisibleInLayout={visibleSessionIds?.has(session.id) ?? false}
-              bangSuppressed={bangSuppressedIds?.has(session.id) ?? false}
+              seen={seenSessionIds?.has(session.id) ?? true}
               onClick={() => onSelectSession(session.id)}
               onStop={() => onStop(session.id)}
               onRename={(label) => onRename(session.id, label)}

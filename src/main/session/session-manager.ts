@@ -6,6 +6,8 @@ import type { SessionTransport } from '../transport/types';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
 import { PROGRAM_STATUS_REPLY } from '../status/program-status';
+import { StatusClock } from '../status/status-clock';
+import { statusPhase } from '../../shared/waiting-reason';
 import { refreshWindowsPath } from '../cli/windows-path';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
 import { getEnvironment } from '../db/environment-repo';
@@ -142,7 +144,7 @@ function isStaleCodexLifecycleEvent(
 
 export interface SessionCallbacks {
   onData(sessionId: string, data: string): void;
-  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string): void;
+  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string, statusSince?: number): void;
   onExit(sessionId: string, exitInfo: SessionExitInfo): void;
   /**
    * Fired when non-state session metadata changes (currently: the codex
@@ -168,6 +170,7 @@ export class Session {
   statusSource: NonNullable<SessionInfo['statusSource']> = 'estimated';
   waitingReason: WaitingReason | undefined = undefined;
   statusDetail: string | undefined = undefined;
+  readonly statusClock = new StatusClock();
   transport: SessionTransport | null = null;
   /** Tool-native session id used for resume. */
   toolSessionId: string | null = null;
@@ -244,6 +247,7 @@ export class Session {
       statusSource: this.state === 'dead' || this.state === 'stopped' ? undefined : this.statusSource,
       waitingReason: this.waitingReason,
       statusDetail: this.statusDetail,
+      statusSince: this.statusClock.since,
       createdAt: this.createdAt,
       toolSessionId: this.toolSessionId || undefined,
       usageSessionId: this.usageSessionId,
@@ -414,7 +418,8 @@ export class SessionManager {
       session.state = state;
       session.waitingReason = state === 'waiting' ? waitingReason : undefined;
       session.statusDetail = detail;
-      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason, detail);
+      session.statusClock.enter(statusPhase(session), session.statusSource === 'estimated');
+      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason, detail, session.statusClock.since);
       // New wording for the same status is not news.
       if (previous.state === state && previous.waitingReason === session.waitingReason) return;
 

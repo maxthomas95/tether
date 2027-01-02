@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../session/session-manager', () => ({ sessionManager: { getSession: mocks.getSession } }));
 vi.mock('../db/environment-repo', () => ({ getEnvironment: mocks.getEnvironment }));
 vi.mock('../remote-files/attachment-service', () => ({ deliverAttachment: mocks.deliver }));
+vi.mock('../remote-files/last-reply', () => ({ lastReply: vi.fn(async () => 'Done') }));
 vi.mock('../remote-files/list-folders', () => ({ listFolders: mocks.list }));
 vi.mock('../remote-files/remote-shell', () => ({ remoteShells: { use: mocks.use } }));
 

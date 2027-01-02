@@ -222,6 +222,8 @@ export interface SessionInfo {
   waitingReason?: WaitingReason;
   /** The CLI's own words about its status, such as the command it wants to run. Plain, untrusted text. */
   statusDetail?: string;
+  /** When the status the user sees began, in epoch milliseconds. Changes with every new one. */
+  statusSince?: number;
   /** Set aside until explicitly unparked. The detected state stays current. */
   parked?: boolean;
   /** Named sidebar group. Without one, the session is listed under its working directory. */
@@ -704,12 +706,14 @@ export interface TetherAPI {
     setParked(sessionId: string, parked: boolean): Promise<void>;
     /** Place a session in a named sidebar group, or back under its folder with null. */
     setGroup(sessionId: string, groupId: string | null): Promise<void>;
+    /** The last thing the session's CLI said, or null when its history can't be read. */
+    lastReply(sessionId: string): Promise<string | null>;
     rename(sessionId: string, label: string): Promise<void>;
     remove(sessionId: string): Promise<void>;
     sendInput(sessionId: string, data: string): void;
     resize(sessionId: string, cols: number, rows: number): void;
     onData(callback: (sessionId: string, data: string) => void): () => void;
-    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => void): () => void;
+    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string, statusSince?: number) => void): () => void;
     onExited(callback: (sessionId: string, exitInfo: SessionExitInfo) => void): () => void;
     onUpdated(callback: (sessionId: string, info: SessionInfo) => void): () => void;
   };

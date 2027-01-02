@@ -1105,7 +1105,7 @@ describe('SessionManager', () => {
         manager.handleHookEvent({ tetherSessionId: session.id, source: 'claude', type: 'permission_prompt' });
         expect(session.waitingReason).toBe('permission');
         manager.handleHookEvent({ tetherSessionId: session.id, source: 'claude', type });
-        expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'running', undefined, undefined);
+        expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'running', undefined, undefined, expect.any(Number));
       },
     );
 
@@ -1584,7 +1584,7 @@ describe('SessionManager', () => {
           at: '2026-09-07T00:00:01.000Z',
         },
       });
-      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', undefined);
+      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', undefined, expect.any(Number));
       cb.onStateChange.mockClear();
 
       manager.handleHookEvent({
@@ -1599,7 +1599,7 @@ describe('SessionManager', () => {
       });
 
       expect(session.activity?.phase).toBe('running');
-      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'running', undefined, undefined);
+      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'running', undefined, undefined, expect.any(Number));
     });
 
     it.each(['turn_interrupted', 'session_end'] as const)(
@@ -1630,7 +1630,7 @@ describe('SessionManager', () => {
           },
         });
 
-        expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'idle', undefined);
+        expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'idle', undefined, expect.any(Number));
       },
     );
 
@@ -1673,7 +1673,7 @@ describe('SessionManager', () => {
       expect(session.toInfo()).toMatchObject({
         state: 'waiting', waitingReason: 'permission', statusDetail: 'approve Bash: ls', statusSource: 'reported',
       });
-      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', 'approve Bash: ls');
+      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', 'approve Bash: ls', expect.any(Number));
       expect(cb.onData).toHaveBeenLastCalledWith(session.id, report);
     });
 
@@ -1687,7 +1687,7 @@ describe('SessionManager', () => {
 
       manager.handleHookEvent(session.id, 'permission_prompt');
 
-      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'permission', undefined);
+      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'permission', undefined, expect.any(Number));
     });
   });
 

@@ -89,12 +89,12 @@ scenario('stopping a working session asks first, and Ctrl+W still reaches the CL
   await app.expectReceived('alpha', 'key 23');
 
   await app.typeLine('busy');
-  await app.expectStatus('alpha', 'Running');
+  await app.expectStatus('alpha', 'Working');
   const question = app.page.getByRole('dialog').filter({ hasText: 'Stop session?' });
   await app.page.keyboard.press('Control+Shift+W');
   await question.getByRole('button', { name: 'Cancel', exact: true }).click();
   await question.waitFor({ state: 'detached' });
-  await app.expectStatus('alpha', 'Running');
+  await app.expectStatus('alpha', 'Working');
 
   await app.page.keyboard.press('Control+Shift+W');
   await question.getByRole('button', { name: 'Stop session', exact: true }).click();

@@ -5,7 +5,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { onKeyActivate, stopPropagationOnKey } from '../utils/a11y';
 import { abbreviatePath } from '../utils/paths';
 import { searchSessions, type SearchableSession, type SearchHit } from '../utils/session-search';
-import { plainStatusDotClass } from '../utils/session-status';
+import { statusLook } from '../utils/session-status';
 
 interface SessionSearchDialogProps {
   isOpen: boolean;
@@ -180,7 +180,7 @@ export function SessionSearchDialog({ isOpen, sessions, environments, onClose, o
                   onKeyDown={onKeyActivate(() => activate(s.id))}
                   onMouseMove={() => setSelectedIndex(index)}
                 >
-                  <span className={`status-dot status-dot--${plainStatusDotClass(s.state, s.parked)}`} aria-hidden="true" />
+                  <span className={`status-dot status-dot--${statusLook(s, false).dotClass}`} aria-hidden="true" />
                   <span className="session-search-label">{s.label}</span>
                   {s.parked && <span className="parked-label">Parked</span>}
                   <CliToolBadge session={s} />
