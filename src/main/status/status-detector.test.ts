@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StatusDetector } from './status-detector';
-import type { WaitingReason } from '../../shared/types';
+import type { StatusSource, WaitingReason } from '../../shared/types';
 
 const ESC = '\x1b';
 const BEL = '\x07';
@@ -64,11 +64,11 @@ describe('StatusDetector', () => {
     detector.onSourceChange(source);
     detector.register('s', 'claude');
     detector.markTurnStarted('s');
-    expect(source).toHaveBeenLastCalledWith('s', true);
+    expect(source).toHaveBeenLastCalledWith('s', 'hook');
     detector.feedInput('s', ESC);
-    expect(source).toHaveBeenLastCalledWith('s', false);
+    expect(source).toHaveBeenLastCalledWith('s', 'estimated');
     detector.markPermissionWaiting('s');
-    expect(source).toHaveBeenLastCalledWith('s', true);
+    expect(source).toHaveBeenLastCalledWith('s', 'hook');
   });
 
   it('registers a session in starting state', () => {
@@ -361,7 +361,7 @@ describe('StatusDetector', () => {
       expect(detector.getState('s1')).toBe('running');
       detector.markPermissionWaiting('s1', 'b');
       detector.markSubagentStopped('s1', 'b');
-      expect(detector.getWaitingReason('s1')).toBe('idle');
+      expect(detector.getWaitingReason('s1')).toBe('done');
     });
 
     it('reports the subagents hooks say are running, and only trusts hooks once one has arrived', () => {
@@ -477,7 +477,7 @@ describe('StatusDetector', () => {
       detector.markSubagentStopped('s1', 'a');
       expect(detector.getState('s1')).toBe('running');
       detector.markSubagentStopped('s1', 'b');
-      expect(detector.getWaitingReason('s1')).toBe('idle');
+      expect(detector.getWaitingReason('s1')).toBe('done');
     });
 
     it('does not finish the parent just because its foreground subagent finished', () => {
@@ -724,6 +724,126 @@ describe('StatusDetector', () => {
       const before = stateChanges.length;
       detector.feedInput('plain', ESC);
       expect(stateChanges).toHaveLength(before);
+    });
+  });
+
+  describe('status reported by the CLI (OSC 7501)', () => {
+    const report = (pairs: string) => `${ESC}]7501;${pairs}${ESC}\\`;
+    const msg = (text: string) => `msg=${Buffer.from(text).toString('base64')}`;
+    let sources: StatusSource[];
+    let details: Array<string | undefined>;
+    const now = (id = 's') => [detector.getState(id), detector.getWaitingReason(id)];
+
+    beforeEach(() => {
+      sources = [];
+      details = [];
+      detector.onSourceChange((_id, source) => sources.push(source));
+      detector.onStateChange((_id, _state, _reason, detail) => details.push(detail));
+    });
+
+    it('follows a recorded Claude turn through a permission prompt and an interrupt', () => {
+      detector.register('s', 'claude');
+      detector.feedData('s', report(`state=blocked:app=claude-code:kind=permission:${msg('trust this folder')}`));
+      expect(now()).toEqual(['waiting', 'permission']);
+      expect(details).toEqual(['trust this folder']);
+      detector.feedData('s', report('state=clear'));
+      vi.advanceTimersByTime(270);
+      detector.feedData('s', report('state=idle:app=claude-code'));
+      expect(now()).toEqual(['waiting', 'idle']);
+      detector.feedData('s', report('state=working:app=claude-code'));
+      expect(now()).toEqual(['running', undefined]);
+      detector.feedData('s', report(`state=blocked:app=claude-code:kind=permission:${msg('approve Bash: ls')}`));
+      expect(now()).toEqual(['waiting', 'permission']);
+      expect(details.at(-1)).toBe('approve Bash: ls');
+      detector.feedData('s', report('state=idle:app=claude-code'));
+      expect(now()).toEqual(['waiting', 'idle']);
+      detector.feedData('s', report('state=working:app=claude-code'));
+      detector.feedData('s', report('state=done:app=claude-code'));
+      expect(now()).toEqual(['waiting', 'done']);
+      expect(details.at(-1)).toBeUndefined();
+      expect(new Set(sources)).toEqual(new Set(['reported', 'estimated']));
+      expect(sources.at(-1)).toBe('reported');
+    });
+
+    it.each(['claude', 'codex', 'opencode', 'custom'] as const)('works for %s without hooks', cli => {
+      detector.register('s', cli, { hookCapable: false });
+      detector.feedData('s', report('state=working'));
+      detector.feedData('s', 'streamed text');
+      vi.advanceTimersByTime(30 * 60 * 1000);
+      expect(now()).toEqual(['running', undefined]);
+      detector.feedData('s', report('state=done'));
+      detector.feedData('s', 'a clock in the status line');
+      vi.advanceTimersByTime(60_000);
+      expect(now()).toEqual(['waiting', 'done']);
+    });
+
+    it.each([
+      ['blocked:kind=question', 'question'], ['blocked:kind=auth', 'auth'], ['blocked', 'question'], ['error', 'error'],
+    ] as const)('maps state=%s to the reason %s', (state, reason) => {
+      detector.register('s', 'claude');
+      detector.feedData('s', report(`state=${state}`));
+      expect(now()).toEqual(['waiting', reason]);
+    });
+
+    it('overrules hooks and keypresses, which still keep their own records', () => {
+      detector.register('s', 'claude');
+      detector.feedData('s', report('state=working'));
+      detector.markTurnStarted('s');
+      detector.markSubagentStarted('s', 'agent');
+      detector.markTurnComplete('s', { outcome: 'done' });
+      detector.markPermissionWaiting('s');
+      detector.feedInput('s', ESC);
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      expect(now()).toEqual(['running', undefined]);
+      expect(detector.getActiveSubagentIds('s')).toEqual(['agent']);
+      expect(sources.at(-1)).toBe('reported');
+    });
+
+    it('hands over to hooks when the CLI withdraws its status', () => {
+      detector.register('s', 'claude');
+      detector.markTurnStarted('s');
+      detector.feedData('s', report(`state=blocked:kind=permission:${msg('approve')}`));
+      detector.feedData('s', report('state=clear'));
+      expect(now()).toEqual(['running', undefined]);
+      expect(details.at(-1)).toBeUndefined();
+      expect(sources.at(-1)).toBe('hook');
+      detector.feedData('s', report('state=working'));
+      detector.markPermissionWaiting('s');
+      detector.feedData('s', report('state=clear'));
+      expect(now()).toEqual(['waiting', 'permission']);
+      detector.markTurnComplete('s', { outcome: 'done' });
+      detector.feedData('s', report('state=working'));
+      detector.feedData('s', report('state=clear'));
+      expect(now()).toEqual(['waiting', 'idle']);
+    });
+
+    it('falls back to output timing without hooks', () => {
+      detector.register('s', 'codex', { hookCapable: false });
+      detector.feedData('s', report('state=blocked:app=codex:kind=permission:id=startup/trust'));
+      expect(now()).toEqual(['waiting', 'permission']);
+      detector.feedData('s', report('state=clear:id=startup/trust'));
+      settle();
+      expect(now()).toEqual(['running', undefined]);
+      vi.advanceTimersByTime(3_500);
+      expect(now()).toEqual(['waiting', 'idle']);
+      expect(sources.at(-1)).toBe('estimated');
+    });
+
+    it('asks for an answer to the support query, once per query', () => {
+      const query = vi.fn();
+      detector.onProgramStatusQuery(query);
+      detector.register('s', 'claude');
+      detector.feedData('s', `${ESC}]7501;?${ESC}`);
+      expect(query).not.toHaveBeenCalled();
+      detector.feedData('s', '\\hello');
+      expect(query).toHaveBeenCalledExactlyOnceWith('s');
+    });
+
+    it('reports an exit whatever the last status was', () => {
+      detector.register('s', 'claude');
+      detector.feedData('s', report('state=working'));
+      detector.markExited('s', 0);
+      expect(detector.getState('s')).toBe('stopped');
     });
   });
 

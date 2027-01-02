@@ -95,6 +95,7 @@ export function describeHookHealth(
 ): HookHealthStatus {
   const cliTool = session?.cliTool ?? 'claude';
   if (session?.state === 'dead' || session?.state === 'stopped') return 'not-applicable';
+  if (session?.statusSource === 'reported') return 'events';
   if (cliTool === 'claude' && session?.statusSource) return session.statusSource === 'hook' ? 'events' : 'estimated';
   if (cliTool !== 'codex') return 'not-applicable';
   if (!config.cliHooksEnabled || !config.codexLifecycleHooksEnabled) return 'disabled';
@@ -110,6 +111,7 @@ function resumeDescription(session?: InspectableSession): string {
 
 function statusDescription(session?: InspectableSession): string {
   if (session?.state === 'dead' || session?.state === 'stopped') return 'Process exit';
+  if (session?.statusSource === 'reported') return 'Reported by the CLI';
   return session?.statusSource === 'hook' ? 'CLI hook' : 'Estimated from terminal activity';
 }
 

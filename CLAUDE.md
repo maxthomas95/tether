@@ -176,6 +176,7 @@ src/
       cli-args.ts                     # CLI flag tokenization at the transport boundary
       posix-shell.ts                  # POSIX shell quoting helpers
     status/status-detector.ts         # Passive PTY status detection
+    status/program-status.ts          # CLI-reported status (OSC 7501) reader
     cli-config/
       claude-settings-overlay.ts      # Additive ~/.claude/settings.json hook entry
       codex-config-overlay.ts         # Additive ~/.codex/config.toml notify entry

@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { usePip } from '../../hooks/usePip';
 import { PIP_MOOD_LABELS, pipSessionLabel, type PipSession } from '../../lib/pip-behavior';
+import { isBlockedReason } from '../../../shared/waiting-reason';
 import type { PipSettings } from '../../lib/pip-settings';
 import type { PipNudge } from '../../lib/pip-nudges';
 import { PipNudgeFeed } from './PipNudgeFeed';
@@ -50,7 +51,7 @@ export function PipPanel({ settings, sessions, activeSessionId, childCounts, upd
   const moodLabel = PIP_MOOD_LABELS[pip.mood];
   const contentId = useId();
   const waiting = followed.filter(session => session.id !== activeSessionId && session.state === 'waiting');
-  const nextWaiting = waiting.find(session => session.waitingReason === 'permission') ?? waiting[0];
+  const nextWaiting = waiting.find(session => isBlockedReason(session.waitingReason)) ?? waiting[0];
   const update = (patch: Partial<PipSettings>) => { void onSettingsChange(patch); };
   // Shown in the footer, or in the header while collapsed. It is plain markup, so a collapsed Pip still runs no timers.
   const waitingButton = nextWaiting ? <button type="button" className="pip-waiting" onClick={() => onActivateSession(nextWaiting.id)}

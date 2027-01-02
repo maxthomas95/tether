@@ -8,6 +8,8 @@
  * through the same deterministic order.
  */
 
+import { isBlockedReason } from '../../shared/waiting-reason';
+
 /** A session reduced to the fields the queue needs to rank it. */
 export interface AttentionCandidate {
   id: string;
@@ -19,18 +21,18 @@ export interface AttentionCandidate {
 
 /**
  * Shared by the waiting count and all ways of jumping to the next wait. An
- * always-on session rests at its prompt, so only a permission prompt counts.
+ * always-on session rests at its prompt, so only a blocked one counts.
  */
 export function needsAttention(session: AttentionCandidate): boolean {
   if (session.parked || session.state !== 'waiting') return false;
-  return !session.alwaysOnId || session.waitingReason === 'permission';
+  return !session.alwaysOnId || isBlockedReason(session.waitingReason);
 }
 
 /**
  * Rank the `waiting` sessions and return the id to jump to next, or `null`
  * if none are waiting.
  *
- * Ordering: permission-blocked sessions first (a stuck tool approval is more
+ * Ordering: blocked sessions first (a stuck tool approval is more
  * urgent than a session merely idling on input), then oldest-`waitingSince`
  * first within each group (FIFO — repeated presses drain the queue in the
  * order sessions started waiting). Sessions with no `waitingSince` entry
@@ -54,9 +56,9 @@ export function selectNextWaiting(
     .map((session, index) => ({ session, index }))
     .filter(({ session }) => needsAttention(session))
     .sort((a, b) => {
-      const aPermission = a.session.waitingReason === 'permission' ? 0 : 1;
-      const bPermission = b.session.waitingReason === 'permission' ? 0 : 1;
-      if (aPermission !== bPermission) return aPermission - bPermission;
+      const aBlocked = isBlockedReason(a.session.waitingReason) ? 0 : 1;
+      const bBlocked = isBlockedReason(b.session.waitingReason) ? 0 : 1;
+      if (aBlocked !== bBlocked) return aBlocked - bBlocked;
       return effectiveTimestamp(a.session.id, a.index) - effectiveTimestamp(b.session.id, b.index);
     })
     .map(({ session }) => session.id);

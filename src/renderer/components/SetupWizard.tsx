@@ -93,7 +93,7 @@ export function SetupWizard({ isOpen, onClose, onComplete, onEnvironmentCreated,
   const [enableCliHooks, setEnableCliHooks] = useState(false);
 
   // Notifications step state — seeded from the live prefs on dialog open;
-  // the new DEFAULT_NOTIFICATION_PREFS already encodes "only onWaiting is on".
+  // the new DEFAULT_NOTIFICATION_PREFS turns on needing you and finishing only.
   const [wizardNotificationPrefs, setWizardNotificationPrefs] =
     useState<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
 
@@ -1139,11 +1139,24 @@ export function SetupWizard({ isOpen, onClose, onComplete, onEnvironmentCreated,
                     checked={wizardNotificationPrefs.onWaiting}
                     onChange={e => setWizardNotificationPrefs(p => ({ ...p, onWaiting: e.target.checked }))}
                   />
-                  Notify when a session is waiting for input
+                  Notify when a session needs you
                 </label>
                 <p className="form-hint">
-                  Fires when the CLI finishes its turn or hits a permission prompt — the moment the
-                  sidebar dot goes amber.
+                  Fires when the CLI cannot go on without you: a permission prompt, a question, a
+                  sign-in or an error.
+                </p>
+
+                <label className="form-radio-label" style={{ marginTop: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={wizardNotificationPrefs.onFinished}
+                    onChange={e => setWizardNotificationPrefs(p => ({ ...p, onFinished: e.target.checked }))}
+                  />
+                  Notify when a session finishes
+                </label>
+                <p className="form-hint">
+                  Fires when the CLI ends its turn. Turn this off to hear only about sessions that are
+                  stuck without you.
                 </p>
 
                 <label className="form-radio-label" style={{ marginTop: 8 }}>

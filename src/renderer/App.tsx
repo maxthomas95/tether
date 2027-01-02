@@ -693,7 +693,7 @@ export function App() {
     const removeData = window.electronAPI.session.onData((sid, data) => {
       termManager.writeData(sid, data);
     });
-    const removeState = window.electronAPI.session.onStateChange((sid, state: SessionState, waitingReason) => {
+    const removeState = window.electronAPI.session.onStateChange((sid, state: SessionState, waitingReason, statusDetail) => {
       setSessions(prev => {
         const old = prev.find(s => s.id === sid);
         // Only drop the ack when the session leaves the needs-attention
@@ -754,7 +754,7 @@ export function App() {
         } else {
           waitingSinceRef.current.delete(sid);
         }
-        return prev.map(s => s.id === sid ? { ...s, state, waitingReason } : s);
+        return prev.map(s => s.id === sid ? { ...s, state, waitingReason, statusDetail } : s);
       });
     });
     const removeExit = globalThis.electronAPI.session.onExited((sid, exitInfo) => {

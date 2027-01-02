@@ -5,6 +5,7 @@ import { CoderTransport } from '../transport/coder-transport';
 import type { SessionTransport } from '../transport/types';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
+import { PROGRAM_STATUS_REPLY } from '../status/program-status';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
 import { getEnvironment } from '../db/environment-repo';
 import { getProfile } from '../db/profile-repo';
@@ -139,7 +140,7 @@ function isStaleCodexLifecycleEvent(
 
 export interface SessionCallbacks {
   onData(sessionId: string, data: string): void;
-  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason): void;
+  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string): void;
   onExit(sessionId: string, exitInfo: SessionExitInfo): void;
   /**
    * Fired when non-state session metadata changes (currently: the codex
@@ -164,6 +165,7 @@ export class Session {
   state: SessionState = 'starting';
   statusSource: NonNullable<SessionInfo['statusSource']> = 'estimated';
   waitingReason: WaitingReason | undefined = undefined;
+  statusDetail: string | undefined = undefined;
   transport: SessionTransport | null = null;
   /** Tool-native session id used for resume. */
   toolSessionId: string | null = null;
@@ -239,6 +241,7 @@ export class Session {
       state: this.state,
       statusSource: this.state === 'dead' || this.state === 'stopped' ? undefined : this.statusSource,
       waitingReason: this.waitingReason,
+      statusDetail: this.statusDetail,
       createdAt: this.createdAt,
       toolSessionId: this.toolSessionId || undefined,
       usageSessionId: this.usageSessionId,
@@ -393,25 +396,30 @@ export class SessionManager {
   private notifier: NotificationService | null = null;
 
   constructor() {
-    statusDetector.onSourceChange((id, hookDriven) => {
+    statusDetector.onProgramStatusQuery((id) => {
+      this.sessions.get(id)?.transport?.write(PROGRAM_STATUS_REPLY);
+    });
+    statusDetector.onSourceChange((id, source) => {
       const session = this.sessions.get(id);
-      const source = hookDriven ? 'hook' : 'estimated';
       if (!session || session.statusSource === source) return;
       session.statusSource = source;
       this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
     });
-    statusDetector.onStateChange((sessionId, state, waitingReason) => {
+    statusDetector.onStateChange((sessionId, state, waitingReason, detail) => {
       const session = this.sessions.get(sessionId);
       if (!session) return;
-      const prevState = session.state;
+      const previous = { state: session.state, waitingReason: session.waitingReason };
       session.state = state;
       session.waitingReason = state === 'waiting' ? waitingReason : undefined;
-      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason);
+      session.statusDetail = detail;
+      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason, detail);
+      // New wording for the same status is not news.
+      if (previous.state === state && previous.waitingReason === session.waitingReason) return;
 
       // Fire desktop notification for the transition, if the notifier is
       // wired. Classification + filtering live in the service — we just
       // forward the projected session.
-      const kind = classifyTransition(prevState, state);
+      const kind = classifyTransition(previous, session);
       if (kind && this.notifier) {
         this.notifier.fire(kind, this.projectForNotification(session), session.waitingReason);
       }
@@ -513,9 +521,8 @@ export class SessionManager {
    *
    * Mapping rationale:
    *   - permission_prompt + elicitation_dialog → "user must act now". Plan
-   *     mode confirmations and similar input boxes fire elicitation_dialog;
-   *     they're the same UX category as a permission prompt — both block
-   *     Claude until the user clicks something.
+   *     mode confirmations and similar input boxes fire elicitation_dialog,
+   *     which reads as a question. Both block Claude until the user answers.
    *   - turn_complete → "Claude is paused, your turn", unless subagents still
    *     have work outstanding. Claude's StopFailure (the turn ended on an API
    *     error) arrives as turn_complete too.
@@ -549,11 +556,11 @@ export class SessionManager {
     }
     if (type === 'permission_prompt' || type === 'elicitation_dialog') {
       const agentId = event.source === 'claude' ? boundedMetadataString(event.payload?.agent_id, 256) : undefined;
-      statusDetector.markPermissionWaiting(tetherSessionId, agentId);
+      statusDetector.markPermissionWaiting(tetherSessionId, agentId, type === 'permission_prompt' ? 'permission' : 'question');
       return;
     }
     if (type === 'turn_complete' || type === 'idle_prompt') {
-      statusDetector.markTurnComplete(tetherSessionId);
+      statusDetector.markTurnComplete(tetherSessionId, { outcome: type === 'turn_complete' ? 'done' : 'unchanged' });
       return;
     }
     // auth_success and any future event types fall through silently.
@@ -588,10 +595,14 @@ export class SessionManager {
         statusDetector.markTurnStarted(id);
         break;
       case 'session_start':
-      case 'turn_complete':
       case 'turn_interrupted':
-      case 'idle_prompt':
         statusDetector.markTurnComplete(id);
+        break;
+      case 'turn_complete':
+        statusDetector.markTurnComplete(id, { outcome: 'done' });
+        break;
+      case 'idle_prompt':
+        statusDetector.markTurnComplete(id, { outcome: 'unchanged' });
         break;
     }
   }
@@ -691,7 +702,7 @@ export class SessionManager {
     // Claude raises its idle prompt only once no background agent is still
     // running, so this is the one completion that need not wait for them.
     const hadSubagents = statusDetector.getActiveSubagentIds(session.id).length > 0;
-    statusDetector.markTurnComplete(session.id, { authoritative: true });
+    statusDetector.markTurnComplete(session.id, { authoritative: true, outcome: 'unchanged' });
     if (hadSubagents) this.notifyLifecycle(o => o.onSubagentEvent?.(session));
     return true;
   }

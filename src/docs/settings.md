@@ -28,7 +28,7 @@ Controls what happens to your sessions when you quit and relaunch Tether:
 
 Restore, automatic conversation resume, and the manual resume picker are on by default. The resumed-session badge is off by default.
 
-**Confirm before quitting while sessions are working** is on by default. It asks before closing Tether when a session is starting, running, or waiting for permission.
+**Confirm before quitting while sessions are working** is on by default. It asks before closing Tether when a session is starting, running, or blocked until you answer.
 
 When a saved workspace is restored, Tether also restores the selected launch profile and any SESSION-level env-var overrides, CLI flags, and disabled inherited flags that were used to start each session. The saved record is encrypted with the OS keychain and the renderer only carries an opaque id. Global defaults, environment settings, and launch profile contents are read from current Settings at the next launch, and Vault references are resolved again. If the keychain is unavailable or a saved profile was deleted, Tether does not start that session and shows the restore error instead of launching it with different settings.
 
@@ -303,11 +303,14 @@ Tether can post OS desktop notifications when a session changes state, and it ca
 
 | Trigger | When it fires |
 |---------|---------------|
-| **Waiting for input** | The CLI finishes its turn or hits a permission prompt — the moment the sidebar dot goes amber |
+| **Needs you** | The CLI cannot go on without you: a permission prompt, a question, a sign-in or an error |
+| **Finishes** | The CLI ends its turn. Turn this off to hear only about sessions that are stuck without you. Not sent when you interrupt a turn. When the CLI doesn't report its status, a few seconds of silence count as finished |
 | **Idle** | The session has been silent past the idle timeout |
 | **Unexpected exit / Dead** | The CLI exits with a non-zero code and the session state becomes `dead`. Clean exits (`stopped`) stay quiet |
 | **Terminal bell** | The CLI emits an ASCII BEL (`\x07`). Coalesced so a noisy session won't spam your notification center |
 | **Suppress while focused** | When on, notifications are hidden while Tether's window has focus (the sidebar already tells you) |
+
+The webhook has one **waiting** trigger for both of the first two rows. Its `waitingReason` tells them apart: `permission`, `question`, `auth`, `error`, `done`, or `idle` at an empty prompt.
 
 The generic webhook is disabled while its URL is blank. When enabled, Tether sends fire-and-forget JSON with the event name, timestamp, and session metadata: id, label, working directory, state, CLI tool, environment id/name when available, and waiting reason when available. It does not include PTY output, environment variables, CLI args, tokens, or secrets. Only `http://` and `https://` URLs are used, and endpoint URLs are not written to logs because they may contain tokens.
 

@@ -85,7 +85,7 @@ To set one up:
 
 To give it work, click it in the sidebar and type, or [have another session message it](#let-other-sessions-message-it).
 
-It sits at the top of its environment in the sidebar with an **Always on** badge, and shows what it is doing: **Ready** (waiting for work), **Working**, or **Needs you** (stopped at a permission prompt). Hover over it to see its folder.
+It sits at the top of its environment in the sidebar with an **Always on** badge, and shows what it is doing: **Ready** (waiting for work), **Working**, or **Needs you** (stopped at a permission prompt, a question or an error). Hover over it to see its folder.
 
 **Quitting Tether stops it.** It runs on your PC or through its connection, so it also pauses while the PC sleeps.
 
@@ -93,7 +93,7 @@ It sits at the top of its environment in the sidebar with an **Always on** badge
 - If it ends unexpectedly, Tether restarts it after a short wait and resumes the same conversation where the CLI supports that. After five quick failures in a row it stops trying and tells you. A remote machine that cannot be reached is retried every few minutes; a refused sign-in or a missing Vault login is not.
 - **Stop** in its menu, or the CLI's own exit command, leaves it stopped until you choose **Start** or reopen Tether. **Start** resumes the conversation.
 - **Remove** asks first, then stops it and takes it off the list.
-- Resting at its prompt does not count as waiting for you. A permission prompt does.
+- Resting at its prompt does not count as waiting for you. A permission prompt, a question or an error does.
 - It is not part of the saved workspace, workspace recipes, or the switch-by-position shortcuts.
 
 Tether only keeps the session running. It does not send it work or read its replies.
@@ -138,26 +138,32 @@ Each session has a state, shown by the colored dot in the sidebar:
 | State | Color | Meaning |
 |-------|-------|---------|
 | **Running** | Green | The CLI is working, including model calls, tools and tracked subagents |
-| **Waiting** | Amber | The CLI is paused on a prompt (input, permission, tool approval) |
+| **Waiting** | Amber | The CLI is paused. The row says why: **Needs permission**, **Asks a question**, **Needs you to sign in**, **Stopped on an error**, **Finished**, or **Waiting for you** at an empty prompt |
 | **Idle** | Gray | Session is alive but quiet |
 | **Stopped** | Gray (dim) | Session was stopped gracefully |
 | **Dead** | Red | The process exited with an error, or the transport failed. Shown as **Failed** in the sidebar |
 
-A grouped row marked **Possibly waiting** is an estimate from activity, including during fallback after an interruption. **Waiting for you** indicates a reported pause. **Session details → Status source** shows whether Tether is using a CLI hook or an estimate. Tether cancels a pending silence estimate if activity resumes.
+**Session details → Status source** shows where a session's state comes from. Tether uses the best source it has:
 
-State detection is passive — Tether watches output cadence; it does not parse or filter the terminal stream. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
+1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later) and Codex CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set.
+2. **CLI hook.** Used when the CLI does not report its own status.
+3. **Estimated from terminal activity.** Used when there are no hooks either. A row marked **Possibly waiting** is such an estimate.
+
+State detection is passive: Tether reads a copy of the terminal stream and never filters or changes what you see. The one thing it sends by itself is the answer when a CLI asks whether the terminal understands status reports.
+
+The rest of this section is about hooks and estimates. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
 
 Hook-confirmed completion and permission waits survive terminal redraws, typing
 echo and window resizing. Claude stays running while tracked subagents are
 active, including when the parent pauses for their results. Answering an
 elicitation resumes work; it does not mean the turn has finished.
 
-Claude Code does not report every way a turn can end, so hook-driven Claude
+Claude Code's hooks do not cover every way a turn can end, so hook-driven Claude
 sessions keep three safeguards:
 
 - A turn that ends on an API error (rate limit, overloaded, sign-in problem)
   counts as finished, the same as a normal stop.
-- Claude sends nothing when you interrupt it. Pressing **Esc** or **Ctrl+C** in
+- No hook tells Tether that you interrupted Claude. Pressing **Esc** or **Ctrl+C** in
   a running Claude pane hands that session back to output-based estimates until
   its next hook arrives: if Claude keeps working, it stays running; if output
   stops for a few seconds, it shows waiting. Tether only notices the keypress;
@@ -194,7 +200,7 @@ Double-click the session label, press **F2** on the focused sidebar row, or righ
 
 ### Stopping
 
-**Ctrl+Shift+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked on a permission prompt), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
+**Ctrl+Shift+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked until you answer), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
 
 Windows local and Coder sessions use the bundled terminal backend so **Stop** works with the packaged app's security hardening enabled.
 
@@ -378,7 +384,7 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 ## Attention queue
 
-With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted permission prompts first, then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
+With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted with sessions that are stuck without you first (a permission prompt, a question, a sign-in or an error), then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
 
 The pill counts waiting sessions and disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 

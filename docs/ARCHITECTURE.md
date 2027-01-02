@@ -55,7 +55,7 @@ A stop request delegates to the transport, then escalates if the session remains
 |-------|---------|
 | `starting` | Launch is in progress. |
 | `running` | Output is flowing, or a hook-capable turn is active. |
-| `waiting` | A completion/permission signal or silence fallback indicates attention is needed. |
+| `waiting` | The CLI is paused. `waitingReason` says why: `permission`, `question`, `auth`, `error`, `done` or `idle`. |
 | `idle` | The cadence fallback has observed extended silence. |
 | `stopped` | Exit code zero or an explicitly completed stop. |
 | `dead` | Nonzero exit or transport failure. |
@@ -66,9 +66,11 @@ Startup marks stale active registry entries stopped. It does not scan an app PID
 
 `src/main/status/status-detector.ts` observes a copy of the output and input timing. It recognizes OSC 9 notification sequences and BEL bytes as passive signals; neither is stripped from the terminal stream. It does not interpret prompt text or rebuild CLI screens.
 
+The best source is the CLI itself. `src/main/status/program-status.ts` reads Program Status Protocol reports (OSC 7501), which Claude Code and Codex send in the PTY stream on every transport. While a session has such a report it alone decides the state; hooks keep their own records (subagents, conversation ids) for the moment the CLI withdraws it. Claude Code first asks whether the terminal supports the protocol, and the main process writes the fixed answer to that PTY. Report text is untrusted: it is size-limited, stripped of invisible characters and only shown as plain text.
+
 For sessions without working hooks, the silence fallback moves to waiting after roughly 3 seconds and idle after 30 seconds, with a 500 ms transition debounce. BEL notifications are coalesced over 2 seconds.
 
-For hook-capable Claude/Codex sessions, active turns suppress the normal silence fallback. Completion sets `waitingReason: 'idle'`; permission prompts set `waitingReason: 'permission'`. Hook transitions are immediate. A safety timeout handles missing completion hooks.
+For hook-capable Claude/Codex sessions, active turns suppress the normal silence fallback. Completion sets `waitingReason: 'done'`, an interrupted turn or a new conversation `'idle'`, and permission prompts `'permission'`. Hook transitions are immediate. A safety timeout handles missing completion hooks.
 
 `src/main/cli-config/` installs additive Claude settings and Codex notify overlays, plus a token-authenticated hook bridge. Installation is opt-in through `cliHooksEnabled`. Local overlays are cleaned on shutdown and recovered after crashes. SSH additionally requires the environment's remote-hook opt-in, Node on the host, and a non-sudo environment. Coder remote hooks remain deferred.
 
@@ -84,7 +86,7 @@ The list returns child metadata and a bounded task excerpt. Opening a row in `Ch
 
 ## Terminal Lifetime and IPC
 
-`session:data` is sent as positional arguments `(sessionId, data)`. State changes use `(sessionId, state, waitingReason)`; exits use `(sessionId, exitInfo)`. Input and resize are fire-and-forget messages. Other command handlers generally use invoke/handle.
+`session:data` is sent as positional arguments `(sessionId, data)`. State changes use `(sessionId, state, waitingReason, statusDetail)`; exits use `(sessionId, exitInfo)`. Input and resize are fire-and-forget messages. Other command handlers generally use invoke/handle.
 
 Current main-process IPC forwards data for all sessions. The renderer retains background xterm.js instances off-DOM and reuses them across switching, splitting, swapping, and maximizing. Only visible panes attach to the DOM. Scrollback is held in memory and is not saved across app restarts.
 
@@ -147,7 +149,7 @@ Usage UI includes session strips, a global footer, history rollups, CSV/JSON exp
 
 ## Notifications and Updates
 
-`src/main/notifications/notification-service.ts` handles waiting, idle, unexpected exit, and terminal-bell desktop notifications, with focus suppression and per-session muting. Clicking a desktop notification focuses its session.
+`src/main/notifications/notification-service.ts` handles sessions that need the user, finished turns, idle, unexpected exit, and terminal-bell desktop notifications, with focus suppression and per-session muting. Clicking a desktop notification focuses its session.
 
 Generic outbound webhooks have separate trigger preferences and an optional encrypted bearer token. Payloads contain session metadata, not terminal output or env vars. Session muting suppresses both desktop notifications and generic webhooks.
 

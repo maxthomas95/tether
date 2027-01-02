@@ -80,8 +80,8 @@ const api: TetherAPI = {
       ipcRenderer.on(IPC.SESSION_DATA, h);
       return () => ipcRenderer.removeListener(IPC.SESSION_DATA, h);
     },
-    onStateChange(cb: (id: string, state: SessionState, waitingReason?: WaitingReason) => void): () => void {
-      const h = (_e: Electron.IpcRendererEvent, id: string, state: SessionState, waitingReason?: WaitingReason) => cb(id, state, waitingReason);
+    onStateChange(cb: (id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => void): () => void {
+      const h = (_e: Electron.IpcRendererEvent, id: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => cb(id, state, waitingReason, statusDetail);
       ipcRenderer.on(IPC.SESSION_STATE_CHANGE, h);
       return () => ipcRenderer.removeListener(IPC.SESSION_STATE_CHANGE, h);
     },

@@ -5,13 +5,15 @@ import type { CodexSessionActivity } from './codex-activity';
 export type { CliToolId };
 export type SessionState = 'starting' | 'running' | 'waiting' | 'idle' | 'stopped' | 'dead';
 /**
- * Sub-state for `state === 'waiting'`. `'permission'` indicates the CLI is
- * blocked on a permission prompt (driven by Claude's `Notification` hook
- * with notification_type=permission_prompt). `'idle'` covers turn-complete,
- * idle nudge, and the byte-level silence fallback. Undefined when state
- * isn't `'waiting'`.
+ * Sub-state for `state === 'waiting'`, undefined otherwise. The CLI cannot go
+ * on without the user for `'permission'`, `'question'`, `'auth'` (a sign-in)
+ * and `'error'` (the turn failed): see `isBlockedReason`. `'done'` means it
+ * finished what it was asked. `'idle'` is a prompt with nothing to report: a
+ * new conversation, an interrupted turn, or silence nobody explained.
  */
-export type WaitingReason = 'idle' | 'permission';
+export type WaitingReason = 'idle' | 'done' | 'permission' | 'question' | 'auth' | 'error';
+/** Where a session's status comes from: the CLI's own reports, its hooks, or output timing. */
+export type StatusSource = 'reported' | 'hook' | 'estimated';
 export type EnvironmentType = 'local' | 'ssh' | 'coder';
 export type GitProviderType = 'gitea' | 'ado' | 'github';
 
@@ -215,9 +217,11 @@ export interface SessionInfo {
   workingDir: string;
   state: SessionState;
   /** Evidence behind the current live status, independent of configured preferences. */
-  statusSource?: 'hook' | 'estimated';
+  statusSource?: StatusSource;
   /** Discriminator for `state === 'waiting'`. See WaitingReason for details. */
   waitingReason?: WaitingReason;
+  /** The CLI's own words about its status, such as the command it wants to run. Plain, untrusted text. */
+  statusDetail?: string;
   /** Set aside until explicitly unparked. The detected state stays current. */
   parked?: boolean;
   /** Named sidebar group. Without one, the session is listed under its working directory. */
@@ -260,8 +264,10 @@ export interface SessionInfo {
  * `prefs[transition] && !focusedAndSuppressed && !session.notificationsMuted && !session.parked`.
  */
 export interface NotificationPrefs {
-  /** Fire when a session enters `waiting` (turn complete / awaiting input). */
+  /** Fire when a session cannot go on without the user: a permission, a question, a sign-in or an error. */
   onWaiting: boolean;
+  /** Fire when a session finished its turn. */
+  onFinished: boolean;
   /** Fire when a session enters `idle` (silence past the idle timeout). */
   onIdle: boolean;
   /** Fire when a session exits with a non-zero code or otherwise errors. */
@@ -284,6 +290,7 @@ export interface NotificationPrefs {
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   onWaiting: true,
+  onFinished: true,
   onIdle: false,
   onError: false,
   onBell: false,
@@ -680,7 +687,7 @@ export interface TetherAPI {
     sendInput(sessionId: string, data: string): void;
     resize(sessionId: string, cols: number, rows: number): void;
     onData(callback: (sessionId: string, data: string) => void): () => void;
-    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason) => void): () => void;
+    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => void): () => void;
     onExited(callback: (sessionId: string, exitInfo: SessionExitInfo) => void): () => void;
     onUpdated(callback: (sessionId: string, info: SessionInfo) => void): () => void;
   };

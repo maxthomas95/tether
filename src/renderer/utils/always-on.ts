@@ -1,5 +1,6 @@
 import { MAX_ALWAYS_ON_NAME_LENGTH, messageName, type AlwaysOnInfo } from '../../shared/always-on';
 import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
+import { isBlockedReason } from '../../shared/waiting-reason';
 
 /** What a row shows when it has no session yet, or its last start never got that far. */
 export function placeholderSession(row: AlwaysOnInfo): SessionInfo {
@@ -53,7 +54,7 @@ export function alwaysOnDetail(row: AlwaysOnInfo, session?: Pick<SessionInfo, 's
     default:
       if (session?.state === 'starting') return 'Starting';
       if (session?.state === 'running') return 'Working';
-      return session?.state === 'waiting' && session.waitingReason === 'permission' ? 'Needs you' : 'Ready';
+      return session?.state === 'waiting' && isBlockedReason(session.waitingReason) ? 'Needs you' : 'Ready';
   }
 }
 
