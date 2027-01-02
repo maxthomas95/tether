@@ -101,7 +101,7 @@ Optional lifecycle hooks add last-hook time, approvals, compaction counts and ac
 
 ## Global Usage Footer
 
-The sidebar footer shows today's cost and a seven-day sparkline. Click it to open usage history. Tool and environment breakdowns describe attributed local and remote observations; unattributed backfill remains separate.
+The sidebar footer shows today's cost and the last seven days. It adds a seven-day chart while the usage limits above it are expanded. Click it to open usage history. Tool and environment breakdowns describe attributed local and remote observations; unattributed backfill remains separate.
 
 ## Usage History Dialog
 
@@ -125,7 +125,7 @@ Daily warnings use the UTC calendar day; weekly warnings use Monday-Sunday UTC. 
 
 ## Quota Tracking
 
-Enable **Show usage quota in sidebar** (on by default) in [Settings -> Usage](settings.md#usage). The sidebar shows the percentage left and the next reported reset. Quota polling starts shortly after launch and refreshes every five minutes; click the footer to refresh.
+Enable **Show usage quota in sidebar** (on by default) in [Settings -> Usage](settings.md#usage). The sidebar shows one line per provider: the limit that runs out first, with the percentage left and the time until it resets. Click it to see every limit, free Codex resets and a **Refresh** link, and click again to collapse it. Tether remembers your choice. Quota polling starts shortly after launch and refreshes every five minutes, and expanding the block refreshes it too.
 
 Claude quota reads the access token Claude Code saves in `~/.claude/.credentials.json` without modifying it, and sends that token only to Anthropic's usage endpoint. Tether never refreshes or changes Claude Code's sign-in. When the saved token has expired, the footer shows quota as paused until Claude Code refreshes it. When the account has a separate weekly allowance for a specific model, such as Fable, it appears as its own bar under the overall Claude windows, labelled with the model name. This endpoint is not a documented API and may stop working. Turn quota tracking off with **Show usage quota in sidebar**.
 

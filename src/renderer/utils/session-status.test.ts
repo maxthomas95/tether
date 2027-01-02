@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENDED_STATUS, isEndedState, isSessionActive, isSessionWorking, plainStatusDotClass } from './session-status';
+import { ENDED_STATUS, attentionFor, formatAge, isEndedState, isSessionActive, isSessionWorking, statusLook } from './session-status';
 
 describe('ended session presentation', () => {
   it('keeps a clean stop and a failure distinct', () => {
@@ -15,16 +15,6 @@ describe('ended session presentation', () => {
       expect(isEndedState(state)).toBe(false);
     }
   });
-
-  it('maps every state to a status-dot class', () => {
-    expect(plainStatusDotClass('starting')).toBe('running');
-    expect(plainStatusDotClass('running')).toBe('running');
-    expect(plainStatusDotClass('waiting')).toBe('waiting');
-    expect(plainStatusDotClass('idle')).toBe('idle');
-    expect(plainStatusDotClass('stopped')).toBe('stopped');
-    expect(plainStatusDotClass('dead')).toBe('dead');
-    expect(plainStatusDotClass(undefined)).toBe('idle');
-  });
 });
 
 describe('isSessionWorking', () => {
@@ -33,10 +23,10 @@ describe('isSessionWorking', () => {
       const session = { state, waitingReason: 'permission' as const, parked: true };
       expect(isSessionActive(session)).toBe(false);
       expect(isSessionWorking(session)).toBe(true);
-      expect(plainStatusDotClass(state, true)).toBe('parked');
+      expect(statusLook(session).dotClass).toBe('parked');
     }
-    expect(plainStatusDotClass('dead', true)).toBe('dead');
-    expect(plainStatusDotClass('stopped', true)).toBe('stopped');
+    expect(statusLook({ state: 'dead', parked: true })).toMatchObject({ dotClass: 'dead', text: 'Parked · Failed' });
+    expect(statusLook({ state: 'stopped', parked: true }).dotClass).toBe('stopped');
   });
 
   it('is true while a turn is in flight or a permission prompt is open', () => {
@@ -52,4 +42,38 @@ describe('isSessionWorking', () => {
     expect(isSessionWorking({ state: 'stopped' })).toBe(false);
     expect(isSessionWorking({ state: 'dead' })).toBe(false);
   });
+});
+
+describe('statusLook', () => {
+  const look = (session: Parameters<typeof statusLook>[0], seen?: boolean) => {
+    const { dotClass, text, attention } = statusLook(session, seen);
+    return [dotClass, text, attention];
+  };
+
+  it('calls out a blocked session whether or not it was seen, in the words of its CLI', () => {
+    expect(look({ state: 'waiting', waitingReason: 'permission' })).toEqual(['blocked', 'Needs permission', 'blocked']);
+    expect(look({ state: 'waiting', waitingReason: 'question' }, false)).toEqual(['question', 'Asks a question', 'blocked']);
+    expect(statusLook({ state: 'waiting', waitingReason: 'permission', statusDetail: 'approve Bash: ls' }).title).toBe('Needs permission: approve Bash: ls');
+  });
+
+  it('shows finished work until it is seen, then a quiet row', () => {
+    expect(look({ state: 'waiting', waitingReason: 'done' }, false)).toEqual(['finished', 'Finished', 'finished']);
+    expect(look({ state: 'waiting', waitingReason: 'done' }, true)).toEqual(['idle', 'Idle', null]);
+  });
+
+  it('does not call an empty prompt news, and is honest about a guess', () => {
+    expect(look({ state: 'waiting', waitingReason: 'idle', statusSource: 'reported' }, false)).toEqual(['idle', 'Idle', null]);
+    expect(look({ state: 'waiting', statusSource: 'estimated' }, false)).toEqual(['waiting', 'Possibly waiting', 'maybe']);
+    expect(look({ state: 'idle', statusSource: 'estimated' }, true)).toEqual(['idle', 'Idle', null]);
+  });
+
+  it('keeps an always-on session quiet at its prompt', () => {
+    expect(attentionFor({ state: 'waiting', waitingReason: 'done', alwaysOnId: 'a' }, false)).toBeNull();
+    expect(attentionFor({ state: 'waiting', waitingReason: 'auth', alwaysOnId: 'a' }, false)).toBe('blocked');
+  });
+});
+
+it('formats ages', () => {
+  const minute = 60_000;
+  expect([0, 59_999, minute, 59 * minute, 60 * minute, 47 * 60 * minute, 48 * 60 * minute].map(formatAge)).toEqual(['now', 'now', '1m', '59m', '1h', '1d', '2d']);
 });

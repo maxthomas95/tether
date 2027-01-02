@@ -163,6 +163,7 @@ export interface EnvironmentInfo {
   type: EnvironmentType;
   config: Record<string, unknown>;
   envVars: Record<string, string>;
+  color?: import('./environment-colors').EnvironmentColor;
   sessionCount: number;
 }
 
@@ -222,6 +223,8 @@ export interface SessionInfo {
   waitingReason?: WaitingReason;
   /** The CLI's own words about its status, such as the command it wants to run. Plain, untrusted text. */
   statusDetail?: string;
+  /** When the status the user sees began, in epoch milliseconds. Changes with every new one. */
+  statusSince?: number;
   /** Set aside until explicitly unparked. The detected state stays current. */
   parked?: boolean;
   /** Named sidebar group. Without one, the session is listed under its working directory. */
@@ -678,6 +681,8 @@ export interface CreateEnvironmentOptions {
   type: EnvironmentType;
   config?: Record<string, unknown>;
   envVars?: Record<string, string>;
+  /** Chosen automatically when absent. */
+  color?: import('./environment-colors').EnvironmentColor;
 }
 
 export interface TetherAPI {
@@ -704,12 +709,14 @@ export interface TetherAPI {
     setParked(sessionId: string, parked: boolean): Promise<void>;
     /** Place a session in a named sidebar group, or back under its folder with null. */
     setGroup(sessionId: string, groupId: string | null): Promise<void>;
+    /** The last thing the session's CLI said, or null when its history can't be read. */
+    lastReply(sessionId: string): Promise<string | null>;
     rename(sessionId: string, label: string): Promise<void>;
     remove(sessionId: string): Promise<void>;
     sendInput(sessionId: string, data: string): void;
     resize(sessionId: string, cols: number, rows: number): void;
     onData(callback: (sessionId: string, data: string) => void): () => void;
-    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) => void): () => void;
+    onStateChange(callback: (sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string, statusSince?: number) => void): () => void;
     onExited(callback: (sessionId: string, exitInfo: SessionExitInfo) => void): () => void;
     onUpdated(callback: (sessionId: string, info: SessionInfo) => void): () => void;
   };
@@ -756,6 +763,12 @@ export interface TetherAPI {
   remoteFolders: {
     /** `null` when the folder does not exist or cannot be opened. `workspace` is for Coder only. */
     list(environmentId: string, workspace: string, folder: string): Promise<RemoteFolderListing | null>;
+  };
+  /** How each recent folder was last started. Every call answers with the current list, most recent first. */
+  projects: {
+    list(): Promise<import('./project-launches').ProjectLaunch[]>;
+    remember(sessionId: string): Promise<import('./project-launches').ProjectLaunch[]>;
+    forget(environmentId: string | undefined, workingDir: string): Promise<import('./project-launches').ProjectLaunch[]>;
   };
   workspace: {
     save(sessions: SavedSession[], activeIndex: number, canvas?: SavedWorkspace['canvas'], split?: SavedWorkspace['split']): Promise<void>;

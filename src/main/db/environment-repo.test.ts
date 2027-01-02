@@ -19,6 +19,7 @@ import {
   deleteEnvironment,
   ensureDefaultLocalEnvironment,
   reorderEnvironments,
+  ensureEnvironmentColors,
 } from './environment-repo';
 import { __resetDb, getDb } from './__mocks__/database';
 
@@ -68,6 +69,26 @@ describe('environment-repo', () => {
     const parsed = JSON.parse(env.config);
     expect(parsed.host).toBe('10.0.0.1');
     expect(parsed.port).toBe(22);
+  });
+
+  it('gives each environment its own color and keeps a chosen one', () => {
+    const local = createEnvironment({ name: 'PC', type: 'local' });
+    const vm = createEnvironment({ name: 'VM', type: 'ssh' });
+    const chosen = createEnvironment({ name: 'Other', type: 'ssh', color: 'teal' });
+    expect([local.color, vm.color, chosen.color]).toEqual(['accent', 'sand', 'teal']);
+    updateEnvironment(vm.id, { color: 'pink' });
+    updateEnvironment(local.id, { name: 'This PC', color: 'nonsense' as never });
+    expect(listEnvironments().map(row => row.color)).toEqual(['accent', 'pink', 'teal']);
+  });
+
+  it('colors environments saved by an older version, without changing the others', () => {
+    for (const name of ['PC', 'VM', 'Box']) createEnvironment({ name, type: name === 'PC' ? 'local' : 'ssh' });
+    const stored = getDb().environments;
+    stored[0].color = undefined;
+    stored[1].color = 'violet';
+    stored[2].color = 'nonsense' as never;
+    ensureEnvironmentColors();
+    expect(stored.map(row => row.color)).toEqual(['accent', 'violet', 'sand']);
   });
 
   it('sorts by display order and creation time without reordering stored rows', () => {

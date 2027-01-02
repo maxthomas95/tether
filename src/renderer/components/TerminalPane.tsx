@@ -7,9 +7,10 @@ import { usePaneFiles, type AttachFiles } from '../hooks/usePaneFiles';
 import { DropZoneOverlay } from './DropZoneOverlay';
 import { CliToolBadge } from './CliToolBadge';
 import { PaneStatusStrip } from './PaneStatusStrip';
+import { StatusAge } from './StatusAge';
 import { TerminalSearchBar } from './TerminalSearchBar';
 import { abbreviatePath } from '../utils/paths';
-import { ENDED_STATUS, isEndedState, plainStatusDotClass } from '../utils/session-status';
+import { isEndedState, statusLook } from '../utils/session-status';
 import { Icon } from './Icon';
 
 interface TerminalPaneProps {
@@ -228,8 +229,11 @@ export function TerminalPane({
 
   const label = session?.label || 'Session';
   const path = session ? abbreviatePath(session.workingDir) : '';
+  // The user is looking at this pane, so only a blocked session still calls out.
+  const look = session ? statusLook(session) : undefined;
   const headerLabel = isPlaceholder ? 'Empty pane' : label;
-  const headerPath = isPlaceholder ? '' : path;
+  // The home folder says nothing the machine's name does not.
+  const headerPath = isPlaceholder || path === '~' ? '' : path;
   const environmentLabel = environment
     ? environment.type === 'local' ? environment.name : `${environment.type === 'ssh' ? 'SSH' : 'Coder'}: ${environment.name}`
     : session?.environmentId ? 'Unknown environment' : 'Local';
@@ -252,7 +256,7 @@ export function TerminalPane({
       onMouseDown={handleFocus}
     >
       <div
-        className="terminal-pane-header"
+        className={`terminal-pane-header ${environment && !isPlaceholder ? `terminal-pane-header--marked environment-color--${environment.color ?? 'accent'}` : ''}`}
         style={canDragPane || canvas ? undefined : { cursor: 'default' }}
         draggable={canDragPane}
         onDragStart={(e) => {
@@ -264,17 +268,19 @@ export function TerminalPane({
         }}
         onDragEnd={() => onDragStateChange(false)}
       >
-        <span
-          className={`status-dot status-dot--${plainStatusDotClass(session?.state, session?.parked)}`}
-          title={endedState ? ENDED_STATUS[endedState].text : undefined}
-        />
+        <span className={`status-dot status-dot--${look?.dotClass ?? 'idle'}`} title={look?.title ?? look?.text} />
         {session && <CliToolBadge session={session} />}
-        {session?.parked && <span className="parked-label" title="Use the Session menu to unpark">Parked</span>}
         <span className="terminal-pane-header-label" title={session ? `${headerLabel}\n${environmentLabel}\n${session.workingDir}` : headerLabel}>
           <span className="terminal-pane-title">{headerLabel}</span>
           {headerPath && <span className="terminal-pane-path">{headerPath}</span>}
         </span>
         {!isPlaceholder && <span className="terminal-pane-environment" title={environmentLabel}>{environmentLabel}</span>}
+        {look && session && (
+          <span className="terminal-pane-status" title={look.title}>
+            <span className={look.attention ? `session-status--${look.attention}` : undefined}>{look.text}</span>
+            <StatusAge since={session.statusSince} />
+          </span>
+        )}
         {sessionId && (
           <button
             type="button"

@@ -11,6 +11,7 @@ export const IPC = {
   SESSION_INPUT: 'session:input',
   SESSION_RESIZE: 'session:resize',
   SESSION_LIST: 'session:list',
+  SESSION_LAST_REPLY: 'session:last-reply',
   SESSION_RENAME: 'session:rename',
   SESSION_SET_PARKED: 'session:set-parked',
   SESSION_SET_GROUP: 'session:set-group',
@@ -142,6 +143,9 @@ export const IPC = {
   ATTACHMENT_CANCEL: 'attachment:cancel',
   ATTACHMENT_PROGRESS: 'attachment:progress',
   REMOTE_FOLDERS_LIST: 'remote-folders:list',
+  PROJECTS_LIST: 'projects:list',
+  PROJECTS_REMEMBER: 'projects:remember',
+  PROJECTS_FORGET: 'projects:forget',
 
   // SSH known hosts
   SSH_HOST_VERIFY_REQUEST: 'ssh:host-verify-request',

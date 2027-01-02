@@ -1,0 +1,39 @@
+import type { QuotaInfo } from '../../shared/types';
+import { quotaWindowLabel } from './codex-quota';
+
+/** One provider in the collapsed usage block: the limit that runs out first. */
+export interface QuotaSummary {
+  provider: string;
+  /** Percent of the tightest limit already used, or null when nothing is known. */
+  used: number | null;
+  resetsAt: string | null;
+  window: string;
+  error: string | null;
+}
+
+interface Limit { window: string; used: number | null | undefined; resetsAt: string | null }
+
+function summarize(provider: string, limits: Limit[], error: string | null): QuotaSummary[] {
+  const known = limits.filter((limit): limit is Limit & { used: number } => typeof limit.used === 'number');
+  if (known.length === 0) return error ? [{ provider, used: null, resetsAt: null, window: '', error }] : [];
+  const tightest = known.reduce((a, b) => b.used > a.used ? b : a);
+  return [{ provider, error, ...tightest }];
+}
+
+export function summarizeQuota(quota: QuotaInfo): QuotaSummary[] {
+  const claude = summarize('Claude', [
+    { window: '5 hours', used: quota.fiveHour.utilization, resetsAt: quota.fiveHour.resetsAt },
+    { window: '7 days', used: quota.sevenDay.utilization, resetsAt: quota.sevenDay.resetsAt },
+    ...(quota.scoped ?? []).map(scope => ({ window: `${scope.label}, 7 days`, used: scope.utilization, resetsAt: scope.resetsAt })),
+  ], quota.error);
+  const { codex } = quota;
+  if (!codex) return claude;
+  const limits: Limit[] = codex.buckets?.length
+    ? codex.buckets.flatMap(bucket => [[bucket.primary, 'Primary'], [bucket.secondary, 'Secondary']] as const)
+      .flatMap(([limit, name]) => limit ? [{ window: quotaWindowLabel(limit.windowMinutes, name), used: limit.usedPercent, resetsAt: limit.resetsAt }] : [])
+    : [
+      { window: 'Primary', used: codex.primary.usedPercent, resetsAt: codex.primary.resetAt },
+      { window: 'Secondary', used: codex.secondary.usedPercent, resetsAt: codex.secondary.resetAt },
+    ];
+  return [...claude, ...summarize('Codex', limits, codex.error)];
+}

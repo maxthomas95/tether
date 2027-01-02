@@ -32,6 +32,7 @@ vi.mock('./subagent-handlers', () => ({ registerSubagentHandlers: registered.rec
 vi.mock('./theme-handlers', () => ({ registerThemeHandlers: registered.record('theme') }));
 
 vi.mock('./remote-files-handlers', () => ({ registerRemoteFilesHandlers: registered.record('remote-files') }));
+vi.mock('./project-handlers', () => ({ registerProjectHandlers: registered.record('project') }));
 vi.mock('./always-on-handlers', () => ({ registerAlwaysOnHandlers: registered.record('always-on') }));
 
 import { registerIpcHandlers } from './handlers';

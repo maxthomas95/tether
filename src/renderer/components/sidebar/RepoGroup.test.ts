@@ -420,8 +420,7 @@ describe('session rows', () => {
     const onReorderSession = vi.fn();
     const onFocusPane = vi.fn();
     const props = await render({
-      visibleSessionIds: new Set(['a']),
-      bangSuppressedIds: new Set(['b']),
+      seenSessionIds: new Set(['a']),
       onResumePrevious,
       canResumePrevious: s => s.id === 'c',
       onCliMaintenance,
@@ -435,10 +434,8 @@ describe('session rows', () => {
     const [a, b, c] = sessionItemProps.slice(-3);
     expect(a.isActive).toBe(true);
     expect(b.isActive).toBe(false);
-    expect(a.isVisibleInLayout).toBe(true);
-    expect(b.isVisibleInLayout).toBe(false);
-    expect(a.bangSuppressed).toBe(false);
-    expect(b.bangSuppressed).toBe(true);
+    expect(a.seen).toBe(true);
+    expect(b.seen).toBe(false);
     expect(a.paneHidden).toBe(false);
     expect(b.paneHidden).toBe(true);
     expect(c.paneHidden).toBe(false);
@@ -468,11 +465,16 @@ describe('session rows', () => {
     expect(onReorderSession).toHaveBeenCalledWith('env-1', '/repo/tether', 'a', 'b', 'below');
   });
 
+  it('lists the home folder without a heading, even if it was collapsed before', async () => {
+    await render({ showHeading: false, collapsed: true });
+    expect(view.container.querySelector('.repo-group-heading')).toBeNull();
+    expect(sessionItemProps.slice(-3).map(p => (p.session as SessionInfo).id)).toEqual(['a', 'b', 'c']);
+  });
+
   it('leaves optional row callbacks off when the group has none', async () => {
     await render();
     const [a] = sessionItemProps.slice(-3);
-    expect(a.isVisibleInLayout).toBe(false);
-    expect(a.bangSuppressed).toBe(false);
+    expect(a.seen).toBe(true);
     expect(a.onResumePrevious).toBeUndefined();
     expect(a.onCliMaintenance).toBeUndefined();
     expect(a.onToggleNotificationsMuted).toBeUndefined();

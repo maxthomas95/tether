@@ -163,10 +163,11 @@ src/
       handlers.ts                     # IPC handler registry (wires per-domain modules)
       helpers.ts                      # Shared handler utilities
       *-handlers.ts                   # Per-domain modules: session, env, config, profile, vault,
-                                      #   usage, git, ssh, coder, keybindings, notifications, dialog, system, subagent
+                                      #   usage, git, ssh, coder, keybindings, notifications, dialog, system, subagent, project
     session/
       session-manager.ts              # Session lifecycle + transport factory
       detect-new-session.ts           # New-session id detection for transcript attribution
+      project-launches.ts             # Folders used per environment + how each was last started
     transport/
       types.ts                        # SessionTransport interface
       local-transport.ts              # Local PTY via node-pty
@@ -178,6 +179,7 @@ src/
       posix-shell.ts                  # POSIX shell quoting helpers
     status/status-detector.ts         # Passive PTY status detection
     status/program-status.ts          # CLI-reported status (OSC 7501) reader
+    status/status-clock.ts            # Since when a session has shown its current status
     cli-config/
       claude-settings-overlay.ts      # Additive ~/.claude/settings.json hook entry
       codex-config-overlay.ts         # Additive ~/.codex/config.toml notify entry
@@ -279,10 +281,12 @@ src/
       ConfirmDialog.tsx               # Tether-styled confirm replacement
       DropZoneOverlay.tsx
       EnvVarEditor.tsx
+      EnvironmentMark.tsx             # Color mark of an environment
       HelpAnchor.tsx                  # (?) deep-link icon for docs sections
       HostKeyVerifyDialog.tsx         # SSH first-connect host key approval
       KeybindingsEditor.tsx           # Keybinding recorder/editor component
       KeyboardShortcutsDialog.tsx
+      Launcher.tsx                    # Ctrl+P: sessions, recent folders and commands
       MenuBar.tsx
       MigrateToVaultDialog.tsx
       Notifications.tsx
@@ -292,17 +296,20 @@ src/
       SetupWizard.tsx                 # First-run wizard
       SplitDivider.tsx                # Split pane drag handle
       SplitLayout.tsx                 # Split pane container with snap zones
+      StatusAge.tsx                   # Time in the current status
       TerminalPane.tsx                # xterm.js container + resize
       UsageHistoryDialog.tsx          # Usage history with daily/weekly/monthly rollups
       WelcomePane.tsx                 # Welcome/onboarding pane
       VaultLoginPromptDialog.tsx
       VaultPickerDialog.tsx           # Browse Vault KV paths to pick a secret
       sidebar/
+        AwayList.tsx                  # "While you were away" list beside Settings
         GlobalUsageFooter.tsx         # Today's cost + 7-day sparkline
         NewEnvironmentDialog.tsx      # Local/SSH/Coder config
         NewSessionDialog.tsx          # Session creation
         PaneLocationBadge.tsx         # Split pane location indicator
         QuotaFooter.tsx               # Subscription quota status
+        RemoteFolderPicker.tsx        # Folders on an SSH machine or Coder workspace
         RepoGroup.tsx                 # Groups sessions by working directory
         ResumeChatDialog.tsx          # Pick a Claude/Codex transcript to resume
         ChildAgentRows.tsx            # Collapsible subagent rows under a Claude session
@@ -315,7 +322,10 @@ src/
       useFocusTrap.ts                 # Dialog focus trap (a11y)
       useKeyboardShortcuts.ts
       useLayoutState.ts               # Pane split layout persistence
+      useProjectLaunches.ts           # Folders used per environment
       useQuota.ts
+      useRemoteFolders.ts             # Folder listing for the remote picker
+      useSeenSessions.ts              # Which finished sessions were looked at
       useSessionUsage.ts
       useTerminalManager.ts
       useTheme.ts
@@ -324,7 +334,7 @@ src/
       broadcast-targets.ts            # Broadcast input target tracking
       layout-tree.ts                  # Split pane layout tree operations
     utils/                            # a11y, errors, paths, duplicate-label,
-                                      #   usage-format, usage-rollups, vault-path
+                                      #   usage-format, usage-rollups, vault-path, launcher, quota-summary, remote-path
     styles/
       global.css                      # Component styles + CSS variable theming
       tokens.css                      # Design tokens (fonts, spacing)
@@ -334,9 +344,11 @@ src/
     cli-tools.ts                      # CLI tool registry (Claude/Codex/Grok/Antigravity/OpenCode/Copilot/Custom), in picker order
     child-agents.ts                   # Generic child-agent model (subagent rows) shared by main/renderer
     constants.ts                      # IPC channel name constants
+    environment-colors.ts             # Color choices for environments
     keybindings.ts                    # Keybinding actions, chords, defaults
     layout-types.ts                   # Pane split layout types
     loader-themes.ts                  # Splash loader themes
+    project-launches.ts               # Recent-folder record and its key
     shell-quote.ts                    # Shell quoting/sanitizing helpers
     types.ts                          # Shared TS interfaces
   docs/                               # In-app help (rendered in docs window)

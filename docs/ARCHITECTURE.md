@@ -30,6 +30,8 @@ Main owns transports, persistence, credentials, host-key verification, usage/quo
 | Terminal lifetime and off-DOM buffers | `src/renderer/hooks/useTerminalManager.ts` |
 | Pane layout | `src/renderer/lib/layout-tree.ts`, `src/renderer/hooks/useLayoutState.ts` |
 | Canvas layout | `src/renderer/components/CanvasLayout.tsx`, `src/shared/canvas-types.ts` |
+| Folders used per environment and how each was last started | `src/main/session/project-launches.ts`, `src/shared/project-launches.ts` |
+| Launcher (Ctrl+P) | `src/renderer/components/Launcher.tsx`, `src/renderer/utils/launcher.ts` |
 | Workspace recipes and encrypted launch intent | `src/main/workspace-recipes/`, `src/main/session/launch-snapshots.ts` |
 | Claude child discovery and remote reads | `src/main/claude/subagent-tracker.ts`, `src/main/claude/remote-subagents.ts` |
 | Codex account/configuration and child runs | `src/main/codex/` |
@@ -68,6 +70,8 @@ Startup marks stale active registry entries stopped. It does not scan an app PID
 
 The best source is the CLI itself. `src/main/status/program-status.ts` reads Program Status Protocol reports (OSC 7501), which Claude Code, Codex and Antigravity send in the PTY stream on every transport. While a session has such a report it alone decides the state; hooks keep their own records (subagents, conversation ids) for the moment the CLI withdraws it. Claude Code and Antigravity first ask whether the terminal supports the protocol, and the main process writes the fixed answer to that PTY. Report text is untrusted: it is size-limited, stripped of invisible characters and only shown as plain text.
 
+`status-clock.ts` records since when a session has shown its current status, for the times in the sidebar. The renderer separates "needs you" (permission, question, sign-in, error) from "finished and not looked at yet" (`utils/attention-queue.ts`, `hooks/useSeenSessions.ts`).
+
 For sessions without working hooks, the silence fallback moves to waiting after roughly 3 seconds and idle after 30 seconds, with a 500 ms transition debounce. BEL notifications are coalesced over 2 seconds.
 
 For hook-capable Claude/Codex sessions, active turns suppress the normal silence fallback. Completion sets `waitingReason: 'done'`, an interrupted turn or a new conversation `'idle'`, and permission prompts `'permission'`. Hook transitions are immediate. A safety timeout handles missing completion hooks.
@@ -80,7 +84,7 @@ Local installation first checks standalone Node.js and records its absolute exec
 
 `src/main/remote-files/` copies pasted and dropped files to the machine of an SSH or Coder session. `remote-shell.ts` keeps one connection per machine, separate from the session's own, and closes it after five idle minutes; for Coder it starts one `coder ssh` process per command. Commands are fixed scripts that run as `sh -c '<script>' tether <args>` as the login user, with every argument quoted and no sudo. `upload.ts` streams the bytes over stdin and checks the size on arrival, so SFTP is not needed. `attachment-service.ts` chooses the folder and a safe file name and returns the text to paste.
 
-The renderer never names a path. It hands over `File` objects, and the preload gets the real path with `webUtils.getPathForFile`, so page content cannot ask for an arbitrary local file. The path is then pasted into that one session, one bracketed paste per file. The same shell lists remote folders (`list-folders.ts`).
+The renderer never names a path. It hands over `File` objects, and the preload gets the real path with `webUtils.getPathForFile`, so page content cannot ask for an arbitrary local file. The path is then pasted into that one session, one bracketed paste per file. The same shell lists remote folders for New session (`list-folders.ts`) and reads the last reply of a finished session for the "While you were away" list (`last-reply.ts`).
 
 ## Child-Agent Discovery
 
@@ -112,7 +116,8 @@ The file contains:
 - Config values, global env vars, and per-tool default flags.
 - Launch profiles and GitHub/ADO/Gitea provider records.
 - Saved workspace, split/Canvas layout configuration, named workspace recipes, sidebar ordering, and recent projects.
-- Encrypted launch snapshots referenced by opaque IDs during restore, duplication, and recipe launches.
+- Encrypted launch snapshots referenced by opaque IDs during restore, duplication, recipe launches, and starting a recent folder again.
+- The last 12 folders used in each environment (`projectLaunches`), each with the ID of the snapshot it was last started with.
 - Usage summaries, budget-warning periods, known-host fingerprints, and shortcut overrides.
 
 Session records do not contain a terminal-output archive. CLI transcripts remain in their own storage. Workspace restoration launches sessions again; it does not resume the original PTY process.

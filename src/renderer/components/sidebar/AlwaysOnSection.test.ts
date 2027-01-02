@@ -30,7 +30,7 @@ const session = { id: 's1', alwaysOnId: 'r1', label: 'pc worker', workingDir: '/
 
 function render(rows: AlwaysOnInfo[], sessions: SessionInfo[] = []) {
   const props: ComponentProps<typeof AlwaysOnSection> = {
-    rows, sessions, activeSessionId: null, visibleSessionIds: new Set(), paneLocations: new Map(), hiddenPaneIds: new Set(),
+    rows, sessions, activeSessionId: null, paneLocations: new Map(), hiddenPaneIds: new Set(),
     environment: { id: 'vm', name: 'homelab', type: 'ssh' } as EnvironmentInfo,
     onSelectSession: vi.fn(), onStart: vi.fn(), onStop: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(), onCopyHandoff: vi.fn(),
     onToggleNotificationsMuted: vi.fn(), onDragStart: vi.fn(), onDragEnd: vi.fn(), onFocusPane: vi.fn(), getPreviewLines: () => [],
@@ -54,7 +54,7 @@ it('opens a running session and does not alarm while it rests at its prompt', ()
   expect(container.querySelector('section')!.getAttribute('aria-label')).toBe('Always on in homelab');
   expect(item().textContent).toContain('Always onReady');
   expect(item().title).toContain('/repo/app');
-  expect(container.querySelector('.status-dot--waiting')).not.toBeNull();
+  expect(container.querySelector('.status-dot--idle')).not.toBeNull();
   act(() => item().click());
   expect(props.onSelectSession).toHaveBeenCalledWith('s1');
 
@@ -66,7 +66,7 @@ it('opens a running session and does not alarm while it rests at its prompt', ()
 
 it('still calls out a permission prompt', () => {
   render([row], [{ ...session, waitingReason: 'permission' }]);
-  expect(container.querySelector('.status-dot--waiting-permission')).not.toBeNull();
+  expect(container.querySelector('.status-dot--blocked')).not.toBeNull();
   expect(item().textContent).toContain('Needs you');
 });
 

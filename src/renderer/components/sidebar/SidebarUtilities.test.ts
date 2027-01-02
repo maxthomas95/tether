@@ -2,88 +2,116 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionInfo } from '../../../shared/types';
+import { attentionQueue } from '../../utils/attention-queue';
 import { SidebarUtilities } from './SidebarUtilities';
 
 let container: HTMLDivElement;
 let root: Root;
-const onOpenSettings = vi.fn();
-const onJumpToNextWaiting = vi.fn();
+const props = { onOpenSettings: vi.fn(), onActivateSession: vi.fn(), onMarkFinishedSeen: vi.fn() };
+const lastReply = vi.fn();
+
+const session = (id: string, over: Partial<SessionInfo>): SessionInfo => ({
+  id, label: `Session ${id}`, environmentId: null, workingDir: '/', createdAt: '', state: 'waiting', statusSource: 'reported', statusSince: Date.now() - 240_000, ...over,
+});
+const ask = session('ask', { waitingReason: 'permission', statusDetail: 'approve Bash: ls' });
+const done = session('done', { waitingReason: 'done' });
+const quiet = session('quiet', { statusSource: 'estimated' });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  lastReply.mockResolvedValue('Moved 6 records.');
+  vi.stubGlobal('electronAPI', { session: { lastReply } });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
 });
-
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
 });
 
-function render(waitingCount: number, nextWaitingShortcut = 'Ctrl+Shift+A') {
-  act(() => root.render(createElement(SidebarUtilities, {
-    waitingCount, nextWaitingShortcut, onOpenSettings, onJumpToNextWaiting,
-  })));
+async function render(sessions: SessionInfo[], nextWaitingShortcut = 'Ctrl+Shift+A') {
+  await act(async () => root.render(createElement(SidebarUtilities, { ...props, queue: attentionQueue(sessions, new Set()), nextWaitingShortcut })));
 }
+const pill = () => container.querySelector<HTMLButtonElement>('.attention-queue-pill')!;
+const list = () => container.querySelector<HTMLElement>('.away-list');
+const rows = () => [...container.querySelectorAll<HTMLButtonElement>('.away-item')];
+const open = () => act(async () => pill().click());
 
 describe('sidebar utilities', () => {
-  it('keeps Settings available when the attention queue is empty', () => {
-    render(0);
-    expect(container.querySelector('.attention-queue-pill')).toBeNull();
-
-    const settings = container.querySelector<HTMLButtonElement>('.sidebar-settings')!;
-    expect(settings.textContent?.trim()).toBe('Settings');
-    act(() => settings.click());
-    expect(onOpenSettings).toHaveBeenCalledOnce();
-    expect(onJumpToNextWaiting).not.toHaveBeenCalled();
-  });
-
-  it('jumps to waiting sessions without opening Settings', () => {
-    render(1);
-    const pill = container.querySelector<HTMLButtonElement>('.attention-queue-pill')!;
-    expect(pill.getAttribute('aria-label')).toBe('1 session waiting — jump to next');
-    expect(pill.textContent?.trim()).toBe('1 waiting');
-    expect(pill.title).toBe('Jump to next waiting session (Ctrl+Shift+A)');
-    expect(pill.querySelector('.status-dot')?.getAttribute('aria-hidden')).toBe('true');
-
-    act(() => pill.click());
-    expect(onJumpToNextWaiting).toHaveBeenCalledOnce();
-    expect(onOpenSettings).not.toHaveBeenCalled();
-  });
-
-  it('updates counts while preserving Settings focus and the utilities row', () => {
-    render(0);
-    const row = container.querySelector('.sidebar-utilities');
+  it('keeps Settings in place and focused while the pill comes and goes', async () => {
+    await render([]);
+    expect(pill()).toBeNull();
     const settings = container.querySelector<HTMLButtonElement>('.sidebar-settings')!;
     settings.focus();
-
-    for (const count of [1, 23, 123456789, 0]) {
-      render(count);
-      expect(container.querySelector('.sidebar-utilities')).toBe(row);
-      expect(container.querySelector('.sidebar-settings')).toBe(settings);
-      expect(document.activeElement).toBe(settings);
-      const pill = container.querySelector('.attention-queue-pill');
-      if (count) {
-        expect(pill?.getAttribute('aria-label')).toBe(`${count} session${count === 1 ? '' : 's'} waiting — jump to next`);
-        expect(pill?.querySelector('.attention-queue-label')?.textContent).toBe(`${count} waiting`);
-      } else {
-        expect(pill).toBeNull();
-      }
-    }
+    await render([ask]);
+    expect(pill().textContent).toBe('1 needs you');
+    await render([ask, quiet, done]);
+    expect(pill().textContent).toBe('2 need you1 finished');
+    await render([done]);
+    expect(pill().textContent).toBe('1 finished');
+    expect(pill().className).toContain('--finished');
+    expect(document.activeElement).toBe(settings);
+    act(() => settings.click());
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it('shows the remapped shortcut and removes it when the shortcut is disabled', () => {
-    render(2, 'Alt+A');
-    const pill = container.querySelector<HTMLButtonElement>('.attention-queue-pill')!;
-    expect(pill.title).toBe('Jump to next waiting session (Alt+A)');
-    expect(pill.getAttribute('aria-label')).toBe('2 sessions waiting — jump to next');
+  it('names the shortcut that jumps through them', async () => {
+    await render([ask], 'Alt+A');
+    expect(pill().title).toContain('Alt+A');
+    await render([ask], '');
+    expect(pill().title).toBe('Show them');
+  });
 
-    render(2, '');
-    expect(pill.title).toBe('Jump to next waiting session');
-    act(() => pill.click());
-    expect(onJumpToNextWaiting).toHaveBeenCalledOnce();
+  it('lists what happened, with the request or the last reply', async () => {
+    await render([done, ask, quiet]);
+    await open();
+    expect(rows().map(row => row.querySelector('.away-item-detail')?.textContent)).toEqual([
+      'Needs permission: approve Bash: ls', 'Possibly waiting', 'Finished: Moved 6 records.',
+    ]);
+    expect(rows()[0].textContent).toContain('4m');
+    expect(lastReply.mock.calls).toEqual([['done']]);
+    act(() => rows()[2].click());
+    expect(props.onActivateSession).toHaveBeenCalledWith('done');
+    expect(list()).toBeNull();
+  });
+
+  it('still says finished when the history cannot be read', async () => {
+    lastReply.mockRejectedValue(new Error('offline'));
+    await render([done]);
+    await open();
+    expect(rows()[0].querySelector('.away-item-detail')?.textContent).toBe('Finished');
+  });
+
+  it('offers to mark finished ones as seen, and closes when nothing is left', async () => {
+    await render([ask]);
+    await open();
+    expect(container.querySelector('.away-list-seen')).toBeNull();
+    await render([done]);
+    act(() => container.querySelector<HTMLButtonElement>('.away-list-seen')!.click());
+    expect(props.onMarkFinishedSeen).toHaveBeenCalledOnce();
+    await render([]);
+    await render([ask]);
+    expect(list()).toBeNull();
+  });
+
+  it('moves with the arrow keys and closes on Escape or a click elsewhere', async () => {
+    await render([ask, done]);
+    await open();
+    const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    expect(document.activeElement).toBe(rows()[0]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(rows()[1]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(rows()[0]);
+    press('Escape');
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(pill());
+    await open();
+    act(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(list()).toBeNull();
   });
 });

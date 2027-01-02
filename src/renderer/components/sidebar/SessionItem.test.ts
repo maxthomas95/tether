@@ -45,7 +45,7 @@ async function key(target: EventTarget, init: KeyboardEventInit) {
 describe('status dot', () => {
   it('shows a quiet Parked label through hook, cadence and permission changes, including off screen', async () => {
     for (const state of ['running', 'starting', 'waiting', 'idle'] as const) {
-      await render({ nested: true, isVisibleInLayout: false,
+      await render({ nested: true, seen: false,
         session: session({ state, parked: true, waitingReason: state === 'waiting' ? 'permission' : undefined }) });
       expect(dot().className).toBe('status-dot status-dot--parked');
       expect(dot().getAttribute('aria-label')).toBe('Status: parked');
@@ -57,24 +57,13 @@ describe('status dot', () => {
     expect(row().textContent).toContain('Parked · Failed');
   });
 
-  it('distinguishes estimated waits from hook signals in grouped rows', async () => {
-    await render({ nested: true, session: session({ state: 'waiting', statusSource: 'estimated' }) });
-    expect(row().textContent).toContain('Possibly waiting');
-    await render({ nested: true, session: session({ state: 'waiting', statusSource: 'hook' }) });
-    expect(row().textContent).toContain('Waiting for you');
-  });
   it.each([
-    [{ state: 'running' }, {}, 'running', 'Status: running', null],
-    [{ state: 'starting' }, {}, 'running', 'Status: running', null],
-    [{ state: 'waiting' }, { isVisibleInLayout: true }, 'waiting', 'Status: waiting for your input', null],
-    [{ state: 'waiting', waitingReason: 'permission' }, { isVisibleInLayout: true }, 'waiting-permission', 'Status: needs permission', 'Needs permission. Switch in to respond.'],
-    [{ state: 'waiting', waitingReason: 'permission', statusDetail: 'approve Bash: ls' }, { isVisibleInLayout: true }, 'waiting-permission', 'Status: needs permission', 'Needs permission: approve Bash: ls'],
-    [{ state: 'waiting', waitingReason: 'question' }, { isVisibleInLayout: true }, 'waiting-permission', 'Status: asks a question', 'Asks a question. Switch in to respond.'],
-    [{ state: 'waiting' }, { isVisibleInLayout: false }, 'waiting-permission', 'Status: waiting (not currently visible)', 'This session is waiting and not currently visible'],
-    [{ state: 'waiting' }, { isVisibleInLayout: false, bangSuppressed: true }, 'waiting', 'Status: waiting for your input', null],
-    [{ state: 'waiting', waitingReason: 'permission' }, { isVisibleInLayout: false, bangSuppressed: true }, 'waiting-permission', 'Status: needs permission', 'Needs permission. Switch in to respond.'],
-    [{ state: 'idle' }, { isVisibleInLayout: false }, 'waiting-permission', 'Status: waiting (not currently visible)', 'This session is waiting and not currently visible'],
-    [{ state: 'idle' }, { isVisibleInLayout: false, bangSuppressed: true }, 'idle', 'Status: idle', null],
+    [{ state: 'running' }, {}, 'running', 'Status: working', null],
+    [{ state: 'starting' }, {}, 'running', 'Status: starting', null],
+    [{ state: 'waiting', waitingReason: 'permission' }, { seen: true }, 'blocked', 'Status: needs permission', 'Needs permission. Switch in to respond.'],
+    [{ state: 'waiting', waitingReason: 'question', statusDetail: 'Which one?' }, { seen: false }, 'question', 'Status: asks a question', 'Asks a question: Which one?'],
+    [{ state: 'waiting', waitingReason: 'done' }, { seen: false }, 'finished', 'Status: finished, not seen yet', null],
+    [{ state: 'waiting', waitingReason: 'done' }, { seen: true }, 'idle', 'Status: idle', null],
     [{ state: 'stopped' }, {}, 'stopped', 'Status: stopped', null],
     [{ state: 'dead' }, {}, 'dead', 'Status: failed (exited with an error)', null],
   ] as Array<[Partial<SessionInfo>, Partial<Props>, string, string, string | null]>)(
@@ -103,11 +92,11 @@ describe('row', () => {
   it('describes its state instead of repeating the path when nested under a repo group', async () => {
     const cases: Array<[Partial<SessionInfo>, string]> = [
       [{ state: 'waiting', waitingReason: 'permission' }, 'Needs permission'],
-      [{ state: 'waiting' }, 'Waiting for you'],
+      [{ state: 'waiting' }, 'Idle'],
       [{ state: 'dead' }, 'Failed'],
       [{ state: 'stopped' }, 'Stopped'],
       [{ state: 'starting' }, 'Starting'],
-      [{ state: 'running' }, 'Running'],
+      [{ state: 'running' }, 'Working'],
       [{ state: 'idle' }, 'Idle'],
     ];
     for (const [state, expected] of cases) {
@@ -115,6 +104,15 @@ describe('row', () => {
       expect(view.container.querySelector('.session-path-text')?.textContent, JSON.stringify(state)).toBe(expected);
     }
     expect(row().className).toContain('session-item--nested');
+  });
+
+  it('shows how long the status has lasted when nested, and stands out while something happens', async () => {
+    await render({ session: session({ state: 'running', statusSince: Date.now() - 9 * 60_000 }), nested: true });
+    expect(view.container.querySelector('.status-age')?.textContent).toBe('9m');
+    expect(row().className).toContain('session-item--lively');
+    await render({ session: session({ state: 'waiting', waitingReason: 'done' }), nested: true });
+    expect(view.container.querySelector('.status-age')).toBeNull();
+    expect(row().className).not.toContain('session-item--lively');
   });
 
   it.each(['requested', 'fresh'] as const)('does not claim a verified resume for %s history', async resumeOutcome => {

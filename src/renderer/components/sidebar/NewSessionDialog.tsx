@@ -3,6 +3,10 @@ import { ResumeChatDialog } from './ResumeChatDialog';
 import { EnvVarEditor } from '../EnvVarEditor';
 import { HelpAnchor } from '../HelpAnchor';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { projectKey, type ProjectLaunch } from '../../../shared/project-launches';
+import type { RecentProject } from '../../utils/recent-projects';
+import { joinCoderDirectory, splitCoderDirectory } from '../../utils/remote-path';
+import { RemoteFolderPicker } from './RemoteFolderPicker';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EnvironmentInfo, LaunchProfileInfo, GitProviderInfo, GitRepoInfo, CloneProgressInfo, AdoProjectInfo, CoderWorkspace, CoderTemplate, CoderTemplateParam, CliToolId, CreateSessionOptions } from '../../../shared/types';
 import { CLI_TOOL_REGISTRY } from '../../../shared/cli-tools';
@@ -237,6 +241,16 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** Each folder once, in the order given. */
+function uniqueFolders(folders: readonly string[]): string[] {
+  const byKey = new Map<string, string>();
+  for (const folder of folders) {
+    const key = projectKey(null, folder);
+    if (!byKey.has(key)) byKey.set(key, folder);
+  }
+  return [...byKey.values()];
+}
+
 interface NewSessionDialogProps {
   isOpen: boolean;
   environments: EnvironmentInfo[];
@@ -249,11 +263,17 @@ interface NewSessionDialogProps {
   /** Optional environment to preselect when the dialog opens. Used by the welcome pane CTAs. */
   initialEnvId?: string;
   initialDirectory?: string;
+  /** How folders were last started, most recent first. */
+  launches?: readonly ProjectLaunch[];
+  /** Folders used before, most recent first. */
+  recentFolders?: readonly RecentProject[];
+  /** Start a folder again with the settings used there last time. */
+  onStartAgain?: (launch: ProjectLaunch, label: string) => void;
   /** Name of the sidebar group the session will join, as long as the preselected environment is kept. */
   groupName?: string;
 }
 
-export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, alwaysOnNames, initialEnvId, initialDirectory, groupName }: NewSessionDialogProps) {
+export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCreate, onCreateAlwaysOn, alwaysOnNames, initialEnvId, initialDirectory, groupName, launches = [], recentFolders = [], onStartAgain }: NewSessionDialogProps) {
   const formId = useId();
   const [envId, setEnvId] = useState<string>('');
   const initializedOpen = useRef(false);
@@ -403,6 +423,12 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const selectedEnv = environments.find(e => e.id === envId);
   const isSSH = selectedEnv?.type === 'ssh';
   const isCoder = selectedEnv?.type === 'coder';
+  const coderDirectory = splitCoderDirectory(isCoder ? directory : '');
+  const launchesHere = [...launches, ...recentFolders].filter(({ environmentId }) =>
+    environmentId ? environmentId === envId : selectedEnv?.type === 'local');
+  const foldersHere = uniqueFolders(launchesHere.map(({ workingDir }) => workingDir));
+  const lastLaunch = launches.find(launch => (launch.environmentId ? launch.environmentId === envId : selectedEnv?.type === 'local')
+    && projectKey(envId, launch.workingDir) === projectKey(envId, directory));
 
   // New folder mode is local-only; revert to Local tab if env switches to SSH/Coder
   useEffect(() => {
@@ -1226,7 +1252,7 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                     <div className="form-row">
                       <select id={`${formId}-workspace`}
                         className="form-input"
-                        value={directory}
+                        value={coderDirectory.workspace}
                         onChange={e => setDirectory(e.target.value)}
                         disabled={loadingCoder || coderWorkspaces.length === 0}
                       >
@@ -1270,6 +1296,22 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                       </span>
                     )}
                   </div>
+                  {coderDirectory.workspace && !showCreateWorkspace && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor={`${formId}-coder-folder`}>Folder (optional)</label>
+                      <input id={`${formId}-coder-folder`}
+                        className="form-input"
+                        value={coderDirectory.folder}
+                        onChange={e => setDirectory(joinCoderDirectory(coderDirectory.workspace, e.target.value))}
+                        placeholder="Home folder of the workspace"
+                      />
+                      <RemoteFolderPicker
+                        environmentId={envId} workspace={coderDirectory.workspace} autoConnect={false}
+                        value={coderDirectory.folder} onChange={folder => setDirectory(joinCoderDirectory(coderDirectory.workspace, folder))}
+                        recent={foldersHere.map(splitCoderDirectory).filter(row => row.workspace === coderDirectory.workspace && row.folder).map(row => row.folder)}
+                      />
+                    </div>
+                  )}
                   {showCreateWorkspace && (
                     <CoderCreateInline
                       templates={coderTemplates}
@@ -1312,6 +1354,21 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                       on {String(selectedEnv.config.username || 'root')}@{String(selectedEnv.config.host)}
                     </span>
                   )}
+                  {isSSH && (
+                    <RemoteFolderPicker
+                      environmentId={envId} value={directory} onChange={setDirectory} recent={foldersHere}
+                      runsAsRoot={selectedEnv?.config?.useSudo === true}
+                      // A machine that was never used may ask to trust its key first, so wait for a click there.
+                      autoConnect={foldersHere.length > 0}
+                    />
+                  )}
+                </div>
+              )}
+
+              {lastLaunch && onStartAgain && !alwaysOn && !createWorktree && (
+                <div className="start-again">
+                  <span>{lastLaunch.customCliBinary ?? CLI_TOOL_REGISTRY[lastLaunch.cliTool].displayName}, same settings as last time</span>
+                  <button type="button" className="form-btn" disabled={creatingSession} onClick={() => { onStartAgain(lastLaunch, label.trim()); resetAndClose(); }}>Start</button>
                 </div>
               )}
 

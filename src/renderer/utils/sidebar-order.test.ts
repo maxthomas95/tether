@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../shared/types';
 import { namedGroupKey } from '../../shared/session-groups';
-import { groupSessions, moveEnvironmentId, namedGroupsFor, withKnownGroups, orderEnvironments, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
+import { groupSessions, isHomeGroup, moveEnvironmentId, namedGroupsFor, withKnownGroups, orderEnvironments, reorderRepoPrefs, repoGroupKey, sessionsForEnvironment, sidebarSessionOrder, sortRepoGroupEntries, sortSessionsByPref, visibleSidebarSessions, visibleSessionAt, toggleSetMember } from './sidebar-order';
 
 function session(id: string, workingDir: string, environmentId?: string, createdAt = id): SessionInfo {
   return { id, label: id, workingDir, environmentId: environmentId ?? null, state: 'running', createdAt } as SessionInfo;
@@ -161,5 +161,32 @@ describe('environment order', () => {
     const environments = ['a', 'b', 'c', 'd'].map(id => ({ id }));
     expect(orderEnvironments(environments, ['c', 'a']).map(env => env.id)).toEqual(['c', 'a', 'b', 'd']);
     expect(environments.map(env => env.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('home folder', () => {
+  const homeDir = String.raw`C:\Users\me`;
+  const named = [{ environmentId: 'env-ssh', workingDir: '~', pinned: false, displayName: 'Errands' }];
+
+  it.each([
+    ['~', 'ssh', true], ['~/', 'ssh', true], ['', 'ssh', true], ['~/work', 'ssh', false], ['/home/me', 'ssh', false],
+    [String.raw`c:\users\me\ `.trim(), 'local', true], [String.raw`C:\Users\me\app`, 'local', false], [homeDir, 'ssh', false],
+    ['~', 'coder', false], [namedGroupKey('x'), 'local', false],
+  ] as const)('recognizes %j on %s: %s', (key, type, expected) => {
+    expect(isHomeGroup(key, [], { type, homeDir })).toBe(expected);
+  });
+
+  it('keeps its heading once the user has named it', () => {
+    expect(isHomeGroup('~', named, { type: 'ssh', homeDir })).toBe(false);
+  });
+
+  it('comes first, before pinned folders, and cannot stay collapsed', () => {
+    const prefs = [{ environmentId: 'env-ssh', workingDir: '/a', pinned: true }];
+    const inputs = {
+      environments: [ssh], sessions: [session('pinned', '/a', 'env-ssh'), session('home', '~', 'env-ssh')],
+      repoGroupPrefs: prefs, sessionOrderPrefs: [], collapsedEnvironmentIds: new Set<string>(),
+      collapsedRepoGroupKeys: new Set([repoGroupKey('env-ssh', '~')]), homeDir,
+    };
+    expect([0, 1, 2].map(index => visibleSessionAt(inputs, index)?.id)).toEqual(['home', 'pinned', undefined]);
   });
 });

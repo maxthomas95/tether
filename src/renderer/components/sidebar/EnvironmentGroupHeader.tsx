@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import type { EnvironmentInfo } from '../../../shared/types';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
+import { EnvironmentMark } from '../EnvironmentMark';
 import { Icon } from '../Icon';
 
 /** Drag payload type, so environment drags never mix with session or repo-group drags. */
@@ -8,8 +9,16 @@ export const ENVIRONMENT_DRAG_TYPE = 'application/tether-environment';
 
 type DropPosition = 'above' | 'below';
 
+/** An action on every session in the home folder, which has no heading of its own to offer them. */
+export interface HomeFolderAction {
+  label: string;
+  disabled?: boolean;
+  danger?: boolean;
+  onSelect: () => void;
+}
+
 interface EnvironmentGroupHeaderProps {
-  environment: Pick<EnvironmentInfo, 'id' | 'name'>;
+  environment: Pick<EnvironmentInfo, 'id' | 'name' | 'color'>;
   collapsed: boolean;
   runningCount: number;
   menuOpen: boolean;
@@ -26,6 +35,7 @@ interface EnvironmentGroupHeaderProps {
   onDelete: () => void;
   onMove: (direction: 'up' | 'down') => void;
   onDropEnvironment: (sourceId: string, targetId: string, position: DropPosition) => void;
+  homeFolderActions?: readonly HomeFolderAction[];
 }
 
 function dropPositionFor(event: DragEvent<HTMLElement>): DropPosition {
@@ -50,6 +60,7 @@ export function EnvironmentGroupHeader({
   onDelete,
   onMove,
   onDropEnvironment,
+  homeFolderActions = [],
 }: Readonly<EnvironmentGroupHeaderProps>) {
   const [dropPosition, setDropPosition] = useState<DropPosition | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -122,6 +133,7 @@ export function EnvironmentGroupHeader({
     >
       <span className="env-group-label">
         <Icon name="chevron" size={14} style={{ transform: collapsed ? undefined : 'rotate(90deg)' }} />
+        <EnvironmentMark color={environment.color} />
         <span className="env-group-name" title={environment.name}>{environment.name}</span>
         {runningCount > 0 && (
           <span className="env-group-active"> {runningCount} active</span>
@@ -181,6 +193,22 @@ export function EnvironmentGroupHeader({
               >
                 Move down
               </div>
+              <div className="context-menu-separator" role="separator" />
+            </>
+          )}
+          {homeFolderActions.length > 0 && (
+            <>
+              <div className="context-menu-heading" role="presentation">Sessions in the home folder</div>
+              {homeFolderActions.map(({ label, disabled, danger, onSelect }) => {
+                const select = disabled ? () => { /* shown, but not available */ } : run(onSelect);
+                return (
+                  <div key={label} role="menuitem" tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined}
+                    className={['context-menu-item', danger && 'context-menu-item--danger', disabled && 'context-menu-item--disabled'].filter(Boolean).join(' ')}
+                    onClick={select} onKeyDown={onKeyActivate(select)}>
+                    {label}
+                  </div>
+                );
+              })}
               <div className="context-menu-separator" role="separator" />
             </>
           )}

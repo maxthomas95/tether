@@ -14,3 +14,13 @@ export function nextDuplicateLabel(sourceLabel: string, existingLabels: Iterable
     if (!taken.has(candidate)) return candidate;
   }
 }
+
+/** The name itself while it is free, then "name 2", "name 3" and so on. */
+export function nextNumberedLabel(name: string, existingLabels: Iterable<string>): string {
+  const taken = new Set(existingLabels);
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) {
+    const candidate = `${name} ${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}

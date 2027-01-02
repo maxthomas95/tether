@@ -6,7 +6,7 @@ import { saveCanvas, visibleCanvasPanels } from './lib/canvas-layout';
 import { createPaneShortcuts } from './lib/pane-shortcuts';
 import { captureSplit, restoreRecipeSplit } from './lib/workspace-recipes';
 import { RepoGroup } from './components/sidebar/RepoGroup';
-import { EnvironmentGroupHeader } from './components/sidebar/EnvironmentGroupHeader';
+import { EnvironmentGroupHeader, type HomeFolderAction } from './components/sidebar/EnvironmentGroupHeader';
 import { NewSessionDialog } from './components/sidebar/NewSessionDialog';
 import { AlwaysOnSection } from './components/sidebar/AlwaysOnSection';
 import { useAlwaysOn } from './hooks/useAlwaysOn';
@@ -23,7 +23,7 @@ import { CliMaintenanceDialog } from './components/CliMaintenanceDialog';
 import { WorkspaceRecipesDialog } from './components/WorkspaceRecipesDialog';
 import { MenuBar } from './components/MenuBar';
 import { KeyboardShortcutsDialog } from './components/KeyboardShortcutsDialog';
-import { SessionSearchDialog } from './components/SessionSearchDialog';
+import { Launcher } from './components/Launcher';
 import { UsageHistoryDialog } from './components/UsageHistoryDialog';
 import { AboutDialog } from './components/AboutDialog';
 import { HostKeyVerifyDialog } from './components/HostKeyVerifyDialog';
@@ -60,14 +60,17 @@ import type { PaneLocation } from './lib/layout-tree';
 import { CLI_TOOL_REGISTRY, toolSupportsHistory } from '../shared/cli-tools';
 import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
 import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
-import { nextDuplicateLabel } from './utils/duplicate-label';
+import { nextDuplicateLabel, nextNumberedLabel } from './utils/duplicate-label';
+import type { RecentProject } from './utils/recent-projects';
 import { buildSessionRestartOptions } from './utils/session-restart';
-import { needsAttention, selectNextWaiting } from './utils/attention-queue';
+import { attentionQueue, nextInQueue } from './utils/attention-queue';
 import { isSessionActive, isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
-import { groupSessions, namedGroupsFor, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt, withKnownGroups } from './utils/sidebar-order';
+import { groupSessions, isHomeGroup, namedGroupsFor, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt, withKnownGroups } from './utils/sidebar-order';
 import { namedGroupId, sidebarGroupKey } from '../shared/session-groups';
 import { useSessionGroups } from './hooks/useSessionGroups';
+import { useSeenSessions } from './hooks/useSeenSessions';
+import { useSavedFlag } from './hooks/useSavedFlag';
 import { MoveToGroupDialog } from './components/sidebar/MoveToGroupDialog';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
@@ -90,6 +93,9 @@ import type { MenuDef } from './components/MenuBar';
 import { WelcomePane } from './components/WelcomePane';
 import { Icon } from './components/Icon';
 import { useRecentProjects } from './hooks/useRecentProjects';
+import { useProjectLaunches } from './hooks/useProjectLaunches';
+import { projectKey, type ProjectLaunch } from '../shared/project-launches';
+import { commandItems, folderName, projectItems, sessionItems } from './utils/launcher';
 import { useChildAgents } from './hooks/useChildAgents';
 import { useChildAgentViewer } from './hooks/useChildAgentViewer';
 import { countRunningChildren } from './utils/child-agents';
@@ -99,15 +105,6 @@ import { GifPanel } from './components/sidebar/GifPanel';
 import { useGifPanelSettings } from './hooks/useGifPanelSettings';
 import { PipPanel } from './components/sidebar/PipPanel';
 import { usePipSettings } from './hooks/usePipSettings';
-
-/**
- * Delay before dropping a waiting-ack when a session transitions back to
- * `running`. Must be > the status detector's WAITING_TIMEOUT (3000ms in
- * src/main/status/status-detector.ts) so the silence-fallback re-asserting
- * `waiting` after a micro-output blip (CLI cleanup, anti-idle, render
- * twitch) can't sneak through as "real" activity and re-bang the user.
- */
-const ACK_DROP_DELAY_MS = 5000;
 
 /** How long a remove or clear can be undone from its toast. */
 const UNDO_TOAST_TTL_MS = 8000;
@@ -139,26 +136,14 @@ export function App() {
   const [settingsInitialSection, setSettingsInitialSection] = useState<'pip' | undefined>();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [collapsedRepoGroupKeys, setCollapsedRepoGroupKeys] = useState<Set<string>>(new Set());
-  /**
-   * Sessions whose current waiting cycle the user has already acknowledged
-   * by viewing. Used to suppress the amber-with-bang affordance once the
-   * user has SEEN that the session is waiting — going away again shouldn't
-   * re-fire the alert until something new happens (next state transition
-   * back into waiting). Permission prompts override this and always bang.
-   *
-   * Lifecycle:
-   *   - state transition INTO 'waiting'  → remove id  (un-acknowledge — new wait)
-   *   - state transition OUT OF 'waiting' → remove id  (no-op for ack purposes,
-   *     but keeps the set tidy)
-   *   - session enters visibleSessionIds while waiting → add id  (user saw it)
-   */
-  const [acknowledgedWaitingIds, setAcknowledgedWaitingIds] = useState<Set<string>>(new Set());
   const [sidebarWidth, setSidebarWidth] = useState(() => defaultSidebarWidth('comfortable'));
   const customSidebarWidthRef = useRef(false);
   const [uiDensity, setUiDensity] = useState('comfortable');
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [usageExpanded, toggleUsageExpanded] = useSavedFlag('sidebarUsageExpanded');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const closeLauncher = useCallback(() => setSearchOpen(false), []);
   const [welcomeInitialDirectory, setWelcomeInitialDirectory] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
@@ -256,17 +241,6 @@ export function App() {
     });
   const [vaultPrompt, setVaultPrompt] = useState<{ reason?: string; onDone: (loggedIn: boolean) => void } | null>(null);
   const expectedSessionExitIds = useRef<Set<string>>(new Set());
-  // Pending ack-drop timers, keyed by session id. When a session transitions
-  // out of {waiting,idle} into `running`, we delay dropping the ack until
-  // the session has stayed in `running` for ACK_DROP_DELAY_MS — otherwise
-  // a silence-fallback re-asserting `waiting` re-bangs an already-acked
-  // session. See setAcknowledgedWaitingIds usage below.
-  const pendingAckDropTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  // Timestamp (ms) each session most recently transitioned into `waiting`,
-  // keyed by session id. Feeds selectNextWaiting's oldest-first FIFO order;
-  // maintained in the state-change subscription below and pruned wherever
-  // sessions are removed.
-  const waitingSinceRef = useRef<Map<string, number>>(new Map());
   const sessionsRef = useRef<SessionInfo[]>([]);
   // Gate the persist effect until the restore effect has finished reading the
   // saved workspace. Otherwise the initial-mount persist (with sessions=[])
@@ -301,24 +275,6 @@ export function App() {
     globalThis.setTimeout(() => {
       expectedSessionExitIds.current.delete(sessionId);
     }, 30_000);
-  }, []);
-
-  const clearPendingAckDrop = useCallback((sessionId: string) => {
-    const handle = pendingAckDropTimers.current.get(sessionId);
-    if (handle !== undefined) {
-      globalThis.clearTimeout(handle);
-      pendingAckDropTimers.current.delete(sessionId);
-    }
-  }, []);
-
-  // Ensure any pending ack-drop timers are released on App unmount so they
-  // don't fire after the renderer is torn down.
-  useEffect(() => {
-    const timers = pendingAckDropTimers.current;
-    return () => {
-      for (const handle of timers.values()) globalThis.clearTimeout(handle);
-      timers.clear();
-    };
   }, []);
 
   useEffect(() => {
@@ -356,7 +312,7 @@ export function App() {
   // session state change.
   const sidebarPositionInputs = {
     environments, sessions: sidebarSessions, repoGroupPrefs, sessionOrderPrefs,
-    collapsedEnvironmentIds: collapsedGroups, collapsedRepoGroupKeys,
+    collapsedEnvironmentIds: collapsedGroups, collapsedRepoGroupKeys, homeDir: globalThis.electronAPI.homeDir,
   };
   const sidebarOrderInputsRef = useRef(sidebarPositionInputs);
   sidebarOrderInputsRef.current = sidebarPositionInputs;
@@ -376,41 +332,19 @@ export function App() {
     workspaceSessions, activeSessionId, savedCanvas, workspaceReady, { notify, confirm: confirmDialog }, savedSplit,
   );
   // Sessions currently mounted AND visible (maximize hides everything else).
-  // Used by the sidebar to decide which sessions get the amber-with-bang
-  // "needs attention" affordance — sessions you can't see should call out
-  // when they enter waiting state, sessions you're looking at should not.
   const visibleSessionIds = useMemo(
     () => canvasEnabled ? new Set(visibleCanvasPanels(canvasState).map(p => p.sessionId))
       : collectVisibleSessionIds(layoutState.root, layoutState.maximizedPaneId),
     [canvasEnabled, canvasState, layoutState.root, layoutState.maximizedPaneId],
   );
-  // When a session becomes visible while in a needs-attention state
-  // (waiting OR idle), the user has effectively acknowledged the wait —
-  // record it so the bang doesn't re-fire when they navigate away again
-  // (Discord/Slack-style: see-once-then-quiet). Idle is included so a
-  // long-dormant session that fades to grey doesn't escape acknowledgment
-  // — the bang persists until the user actually views.
-  useEffect(() => {
-    setAcknowledgedWaitingIds(prev => {
-      let changed = false;
-      const next = new Set(prev);
-      for (const id of visibleSessionIds) {
-        const s = sessionsRef.current.find(s => s.id === id);
-        if ((s?.state === 'waiting' || s?.state === 'idle') && !next.has(id)) {
-          next.add(id);
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [visibleSessionIds, sessions]);
-
-  // Pre-compute which sessions are currently bang-suppressed so the SessionItem
-  // doesn't have to re-derive it. A session is suppressed when the user has
-  // already acknowledged its current waiting cycle.
-  const bangSuppressedIds = acknowledgedWaitingIds;
+  const { seenIds: seenSessionIds, markSeen } = useSeenSessions(sessions, visibleSessionIds);
   const environmentById = useMemo(() => new Map(environments.map(env => [env.id, env])), [environments]);
   const { recentProjects, dismissProject, recordSession } = useRecentProjects(workspaceSessions, environments);
+  const { launches: projectLaunches, rememberLaunch, forgetLaunch } = useProjectLaunches();
+  const handleDismissProject = useCallback((project: RecentProject) => {
+    dismissProject(project);
+    forgetLaunch(project.environmentId, project.workingDir);
+  }, [dismissProject, forgetLaunch]);
   const childAgents = useChildAgents(sessions, environmentById);
   const childAgentViewer = useChildAgentViewer(
     childAgents.lists,
@@ -696,69 +630,8 @@ export function App() {
     const removeData = window.electronAPI.session.onData((sid, data) => {
       termManager.writeData(sid, data);
     });
-    const removeState = window.electronAPI.session.onStateChange((sid, state: SessionState, waitingReason, statusDetail) => {
-      setSessions(prev => {
-        const old = prev.find(s => s.id === sid);
-        // Only drop the ack when the session leaves the needs-attention
-        // bucket entirely — back to running (new turn), or it dies. The
-        // byte-level waiting→idle transition (30s silence) is purely a
-        // detector reclassification of the same dormant state and shouldn't
-        // re-alarm the user.
-        //
-        // For the running case we defer the drop by ACK_DROP_DELAY_MS:
-        // the status detector's silence-fallback can re-assert `waiting`
-        // ~3s after a micro PTY output flips us briefly to `running`, and
-        // dropping the ack immediately would let that fallback re-bang an
-        // already-acked session. Stopped/dead drop immediately since the
-        // session is no longer awaiting the user.
-        const wasNeedsAttention = old?.state === 'waiting' || old?.state === 'idle';
-        const isNeedsAttention = state === 'waiting' || state === 'idle';
-        const dropAckNow = () => {
-          setAcknowledgedWaitingIds(prevAck => {
-            if (!prevAck.has(sid)) return prevAck;
-            const next = new Set(prevAck);
-            next.delete(sid);
-            return next;
-          });
-        };
-        const cancelPendingAckDrop = () => {
-          const existing = pendingAckDropTimers.current.get(sid);
-          if (existing !== undefined) {
-            globalThis.clearTimeout(existing);
-            pendingAckDropTimers.current.delete(sid);
-          }
-        };
-        if (wasNeedsAttention && !isNeedsAttention && old && old.state !== state) {
-          if (state === 'running') {
-            cancelPendingAckDrop();
-            const handle = globalThis.setTimeout(() => {
-              pendingAckDropTimers.current.delete(sid);
-              dropAckNow();
-            }, ACK_DROP_DELAY_MS);
-            pendingAckDropTimers.current.set(sid, handle);
-          } else {
-            // stopped / dead / anything else terminal — drop immediately.
-            cancelPendingAckDrop();
-            dropAckNow();
-          }
-        } else if (isNeedsAttention) {
-          // Bounced back into waiting/idle (the silence-fallback case, or
-          // a real new turn). Cancel any pending drop so the existing ack
-          // stays put; the INTO-`waiting` handler elsewhere governs whether
-          // a fresh ack is needed.
-          cancelPendingAckDrop();
-        }
-        // Attention queue: stamp the moment a session enters `waiting` so
-        // selectNextWaiting can FIFO-order the queue. Persists across
-        // waitingReason changes while state stays `waiting`; cleared the
-        // instant it leaves waiting for any other state.
-        if (state === 'waiting') {
-          if (old?.state !== 'waiting') waitingSinceRef.current.set(sid, Date.now());
-        } else {
-          waitingSinceRef.current.delete(sid);
-        }
-        return prev.map(s => s.id === sid ? { ...s, state, waitingReason, statusDetail } : s);
-      });
+    const removeState = window.electronAPI.session.onStateChange((sid, state: SessionState, waitingReason, statusDetail, statusSince) => {
+      setSessions(prev => prev.map(s => s.id === sid ? { ...s, state, waitingReason, statusDetail, statusSince } : s));
     });
     const removeExit = globalThis.electronAPI.session.onExited((sid, exitInfo) => {
       termManager.writeData(sid, '\r\n\x1b[90m[Session ended]\x1b[0m\r\n');
@@ -819,12 +692,17 @@ export function App() {
     }
   }, [termManager, recordSession, ensureVaultLogin]);
 
+  const showLaunchedSession = useCallback((session: SessionInfo) => {
+    setSessions(prev => [...prev, session]);
+    openCreatedSession(session.id);
+    rememberLaunch(session.id);
+  }, [openCreatedSession, rememberLaunch]);
+
   const handleCreateSession = useCallback(async (request: CreateSessionOptions): Promise<boolean> => {
     const createOpts = withLegacyClaudeResume(request);
     const outcome = await createSessionFromOptions(createOpts);
     if (outcome.status === 'created') {
-      setSessions(prev => [...prev, outcome.session]);
-      openCreatedSession(outcome.session.id);
+      showLaunchedSession(outcome.session);
       return true;
     } else if (outcome.status === 'failed') {
       console.error('Failed to create session:', outcome.error);
@@ -832,7 +710,33 @@ export function App() {
     }
     // 'cancelled': the user declined the Vault login — silent abort.
     return false;
-  }, [createSessionFromOptions, notifyError, openCreatedSession]);
+  }, [createSessionFromOptions, notifyError, showLaunchedSession]);
+
+  const openNewSessionIn = useCallback((environmentId: string, workingDir: string) => {
+    setWelcomeInitialEnvId(environmentId);
+    setWelcomeInitialDirectory(workingDir);
+    setSessionDialogOpen(true);
+  }, []);
+
+  /** Start a folder the way it was last started, without asking anything. */
+  const handleStartProject = useCallback(async (launch: ProjectLaunch, { label, groupId }: { label?: string; groupId?: string } = {}) => {
+    const environment = launch.environmentId ? environmentById.get(launch.environmentId) : environments.find(env => env.type === 'local');
+    if (!environment) return;
+    const key = projectKey(environment.id, launch.workingDir);
+    const siblings = sessions.filter(s => projectKey(s.environmentId ?? environment.id, s.workingDir) === key).map(s => s.label);
+    const name = folderName(launch.workingDir, environment.type, globalThis.electronAPI.homeDir);
+    const outcome = await createSessionFromOptions(relaunchRequest(
+      { ...launch, environmentId: environment.id, groupId },
+      { label: label || nextNumberedLabel(name, siblings) },
+    ));
+    if (outcome.status === 'created') {
+      showLaunchedSession(outcome.session);
+    } else if (outcome.status === 'failed') {
+      notifyError(`Could not start a session in ${name}`, outcome.error);
+      // The saved settings are gone, for example because their profile was deleted.
+      if (String(outcome.error).includes('Saved launch')) openNewSessionIn(environment.id, launch.workingDir);
+    }
+  }, [environmentById, environments, sessions, createSessionFromOptions, showLaunchedSession, notifyError, openNewSessionIn]);
 
   const registerRecipeSession = useCallback((session: SessionInfo) => {
     recordSession(session.id);
@@ -862,9 +766,7 @@ export function App() {
     termManager.remove(sessionId);
     layoutDispatch({ type: 'REMOVE_SESSION', sessionId });
     setSessions(prev => prev.filter(s => s.id !== sessionId));
-    clearPendingAckDrop(sessionId);
-    waitingSinceRef.current.delete(sessionId);
-  }, [termManager, layoutDispatch, clearPendingAckDrop]);
+  }, [termManager, layoutDispatch]);
 
   const adoptAlwaysOnSession = useCallback((session: SessionInfo, replacedId?: string) => {
     termManager.getOrCreate(session.id);
@@ -872,9 +774,7 @@ export function App() {
     if (!replacedId) return;
     layoutDispatch({ type: 'REPLACE_SESSION_ID', fromSessionId: replacedId, toSessionId: session.id });
     termManager.remove(replacedId);
-    clearPendingAckDrop(replacedId);
-    waitingSinceRef.current.delete(replacedId);
-  }, [termManager, layoutDispatch, clearPendingAckDrop]);
+  }, [termManager, layoutDispatch]);
 
   const relabelSession = useCallback((sessionId: string, label: string) => {
     setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, label } : s));
@@ -911,8 +811,6 @@ export function App() {
         await window.electronAPI.session.remove(s.id);
         termManager.remove(s.id);
         layoutDispatch({ type: 'REMOVE_SESSION', sessionId: s.id });
-        clearPendingAckDrop(s.id);
-        waitingSinceRef.current.delete(s.id);
       }
       await window.electronAPI.environment.delete(env.id);
       setEnvironments(prev => prev.filter(e => e.id !== env.id));
@@ -921,7 +819,7 @@ export function App() {
       console.error('Failed to delete environment:', err);
       notifyError('Failed to delete environment', err);
     }
-  }, [sessions, alwaysOn.rows, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit, clearPendingAckDrop]);
+  }, [sessions, alwaysOn.rows, termManager, layoutDispatch, notifyError, confirmDialog, markExpectedSessionExit]);
 
   // Close env context menu on outside click
   useEffect(() => {
@@ -1041,8 +939,6 @@ export function App() {
       termManager.remove(id);
       layoutDispatch({ type: 'REMOVE_SESSION', sessionId: id });
       setSessions(prev => prev.filter(s => s.id !== id));
-      clearPendingAckDrop(id);
-      waitingSinceRef.current.delete(id);
     } catch (err) {
       expectedSessionExitIds.current.delete(id);
       notifyError('Failed to remove session', err);
@@ -1091,7 +987,7 @@ export function App() {
         }
       }
     }
-  }, [sessions, alwaysOn.remove, termManager, layoutDispatch, confirmDialog, notify, notifyError, markExpectedSessionExit, clearPendingAckDrop, restoreSnapshots]);
+  }, [sessions, alwaysOn.remove, termManager, layoutDispatch, confirmDialog, notify, notifyError, markExpectedSessionExit, restoreSnapshots]);
 
   /**
    * Per-session opt-out for desktop notifications. Optimistic update on the
@@ -1144,6 +1040,11 @@ export function App() {
       : request,
   ), [handleCreateSession, newSessionGroup]);
 
+  const handleStartAgain = useCallback((launch: ProjectLaunch, label: string) => {
+    const groupId = newSessionGroup && newSessionGroup.environmentId === launch.environmentId ? newSessionGroup.groupId : undefined;
+    void handleStartProject(launch, { label, groupId });
+  }, [handleStartProject, newSessionGroup]);
+
   const groupActionTargets = useCallback((environmentId: string, groupKey: string): SessionInfo[] => {
     const env = environments.find(e => e.id === environmentId);
     if (!env) return [];
@@ -1157,15 +1058,13 @@ export function App() {
         await window.electronAPI.session.remove(s.id);
         termManager.remove(s.id);
         layoutDispatch({ type: 'REMOVE_SESSION', sessionId: s.id });
-        clearPendingAckDrop(s.id);
-        waitingSinceRef.current.delete(s.id);
       } catch (err) {
         expectedSessionExitIds.current.delete(s.id);
         notifyError(`Failed to remove ${s.label}`, err);
       }
     }
     setSessions(prev => prev.filter(s => !targets.some(t => t.id === s.id)));
-  }, [termManager, layoutDispatch, markExpectedSessionExit, notifyError, clearPendingAckDrop]);
+  }, [termManager, layoutDispatch, markExpectedSessionExit, notifyError]);
 
   /**
    * Restart one session without a gap: start its replacement first, hand it
@@ -1191,10 +1090,8 @@ export function App() {
       return { status: 'done' };
     }
     termManager.remove(old.id);
-    clearPendingAckDrop(old.id);
-    waitingSinceRef.current.delete(old.id);
     return { status: 'done' };
-  }, [createSessionFromOptions, layoutDispatch, markExpectedSessionExit, termManager, clearPendingAckDrop, notifyError]);
+  }, [createSessionFromOptions, layoutDispatch, markExpectedSessionExit, termManager, notifyError]);
 
   const handleStopAllInGroup = useCallback(async (environmentId: string, workingDir: string) => {
     const targets = groupActionTargets(environmentId, workingDir).filter(
@@ -1320,7 +1217,7 @@ export function App() {
   }, [layoutState.root, layoutState.focusedPaneId, layoutDispatch, termManager, canvasEnabled, canvasState.panels, canvasDispatch]);
 
   /**
-   * Activate a session chosen from the Ctrl+P quick switcher. Deliberately
+   * Activate a session chosen from the Ctrl+P launcher. Deliberately
    * reuses the sidebar's selection path (handleSelectSession) so search and
    * click behave identically — including replacing the focused/empty pane when
    * the session isn't already mounted. The only addition is the pane-location
@@ -1340,14 +1237,16 @@ export function App() {
     handleSelectSession(sessionId);
   }, [layoutState.root, layoutState.maximizedPaneId, layoutDispatch, handleSelectSession]);
 
-  // Attention queue: count of sessions currently blocked on the user, and the
-  // jump handler shared by the keyboard shortcut, the sidebar pill, and the
-  // Session menu item.
-  const waitingCount = useMemo(() => sessions.filter(needsAttention).length, [sessions]);
+  // Sessions that ask for the user, for the sidebar pill, its list, the
+  // keyboard shortcut and the Session menu item.
+  const attention = useMemo(() => attentionQueue(sessions, seenSessionIds), [sessions, seenSessionIds]);
   const handleJumpToNextWaiting = useCallback(() => {
-    const nextId = selectNextWaiting(sessions, waitingSinceRef.current, activeSessionId);
+    const nextId = nextInQueue(attention, activeSessionId);
     if (nextId) handleActivateFromSearch(nextId);
-  }, [sessions, activeSessionId, handleActivateFromSearch]);
+  }, [attention, activeSessionId, handleActivateFromSearch]);
+  const handleMarkFinishedSeen = useCallback(() => {
+    markSeen(new Set(attention.filter(item => item.kind === 'finished').map(item => item.session.id)));
+  }, [attention, markSeen]);
 
   const toggleGroup = useCallback((envId: string) => {
     setCollapsedGroups(prev => {
@@ -1384,12 +1283,13 @@ export function App() {
   }, []);
 
   // Repo group pin/reorder helpers
+  const { homeDir } = globalThis.electronAPI;
   const sortRepoGroups = useCallback((
     entries: [string, SessionInfo[]][],
-    envId: string,
-  ): [string, SessionInfo[]][] => {
-    return sortRepoGroupEntries(entries, repoGroupPrefs.filter(p => p.environmentId === envId));
-  }, [repoGroupPrefs]);
+    env: Pick<EnvironmentInfo, 'id' | 'type'>,
+  ): [string, SessionInfo[]][] => sortRepoGroupEntries(
+    entries, repoGroupPrefs.filter(p => p.environmentId === env.id), { type: env.type, homeDir },
+  ), [repoGroupPrefs, homeDir]);
 
   const handleRenameGroup = useCallback(async (environmentId: string, workingDir: string, name: string) => {
     const prefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
@@ -1485,7 +1385,7 @@ export function App() {
     const env = environments.find(e => e.id === environmentId);
     if (!env) return;
     const envPrefs = repoGroupPrefs.filter(p => p.environmentId === environmentId);
-    const sorted = sortRepoGroups(groupSessions(sessionsForEnvironment(env, sidebarSessions), envPrefs), environmentId)
+    const sorted = sortRepoGroups(groupSessions(sessionsForEnvironment(env, sidebarSessions), envPrefs), env)
       .map(([key]) => key);
     // Remove source, insert at target position
     const without = sorted.filter(d => d !== sourceDir);
@@ -1504,6 +1404,21 @@ export function App() {
       notifyError('Failed to reorder repo groups', err);
     }
   }, [sidebarSessions, environments, repoGroupPrefs, sortRepoGroups, notifyError]);
+
+  /** The home folder has no heading, so its group actions live in the environment's menu. */
+  const homeFolderActions = useCallback((environmentId: string, homeGroups: [string, SessionInfo[]][]): HomeFolderAction[] => {
+    const members = homeGroups.flatMap(([, group]) => group).filter(s => !s.parked);
+    if (members.length === 0) return [];
+    const active = members.filter(isSessionActive).length;
+    const forEachGroup = (action: (environmentId: string, key: string) => Promise<void>) => () => {
+      void (async () => { for (const [key] of homeGroups) await action(environmentId, key); })();
+    };
+    return [
+      { label: active > 0 ? `Stop all (${active})` : 'Stop all', disabled: active === 0, onSelect: forEachGroup(handleStopAllInGroup) },
+      { label: 'Restart all', onSelect: forEachGroup(handleRestartAllInGroup) },
+      { label: 'Clear all', danger: true, onSelect: forEachGroup(handleClearAllInGroup) },
+    ];
+  }, [handleStopAllInGroup, handleRestartAllInGroup, handleClearAllInGroup]);
 
   // Drag handler for pane header drags
   const handlePaneDragStateChange = useCallback((dragging: boolean, sourcePaneId?: string) => {
@@ -1749,7 +1664,6 @@ export function App() {
       layoutDispatch({ type: 'REPLACE_SESSION', paneId, sessionId: fresh.id });
       layoutDispatch({ type: 'SET_FOCUS', paneId });
       termManager.remove(deadSessionId);
-      clearPendingAckDrop(deadSessionId);
       try {
         await window.electronAPI.session.remove(deadSessionId);
       } catch {
@@ -1758,7 +1672,7 @@ export function App() {
     } catch (err) {
       notifyError('Failed to restart session', err);
     }
-  }, [sessions, alwaysOn.start, termManager, layoutDispatch, notifyError, clearPendingAckDrop]);
+  }, [sessions, alwaysOn.start, termManager, layoutDispatch, notifyError]);
 
   const handleCheckForUpdates = useCallback(async () => {
     try {
@@ -1862,9 +1776,9 @@ export function App() {
     {
       label: 'Session',
       items: [
-        { label: 'Find Session...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true), disabled: sessions.length === 0 },
+        { label: 'Go to Session, Project or Command...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true) },
         { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !(canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId) },
-        { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: waitingCount === 0 },
+        { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: attention.length === 0 },
         { separator: true },
         { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
@@ -1909,25 +1823,51 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, waitingCount, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+
+  const handlePaneLimitChange = useCallback((limit: number | 'canvas') => {
+    if (limit === 'canvas') { handleCanvasMode(true); return; }
+    void (async () => {
+      try {
+        await window.electronAPI.config.set('maxPanes', String(limit));
+        await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
+        setMaxPanes(limit);
+        handleCanvasMode(false);
+      } catch (error) {
+        notifyError('Could not update the pane layout', error);
+      }
+    })();
+  }, [handleCanvasMode, setMaxPanes, notifyError]);
+
+  const launcherItems = useMemo(() => {
+    if (!searchOpen) return [];
+    const { homeDir } = globalThis.electronAPI;
+    const resume = () => {
+      if (activeSession && canResumePrevious(activeSession)) handleOpenResumePicker(activeSession.id);
+      else handleWelcomeResume();
+    };
+    const panes = (name: string, limit: number | 'canvas') => ({ name: `Panes: ${name}`, run: () => handlePaneLimitChange(limit) });
+    return [
+      ...sessionItems(sessions, environments, homeDir, handleActivateFromSearch),
+      ...projectItems(projectLaunches, recentProjects, environments, homeDir, {
+        start: launch => { void handleStartProject(launch); }, openDialog: openNewSessionIn,
+      }),
+      ...commandItems(menus, [
+        { name: 'Resume a previous conversation', keywords: 'history transcript chat', featured: true, run: resume },
+        { name: 'Show usage history', keywords: 'cost spend tokens price', featured: true, run: () => setUsageHistoryOpen(true) },
+        { name: 'Change the number of panes', keywords: 'split layout canvas', featured: true, narrowTo: 'Panes: ' },
+        { name: 'Change theme', keywords: 'color dark light', featured: true, narrowTo: 'Theme: ' },
+        panes('single', 1), panes('up to 2', 2), panes('up to 4', 4), panes('canvas', 'canvas'),
+      ], new Set(themeList.map(theme => theme.label))),
+    ];
+  }, [searchOpen, sessions, environments, handleActivateFromSearch, projectLaunches, recentProjects, handleStartProject, openNewSessionIn,
+    menus, activeSession, canResumePrevious, handleOpenResumePicker, handleWelcomeResume, handlePaneLimitChange, themeList]);
 
   return (
     <div className="app-layout" data-density={uiDensity}>
       <MenuBar menus={menus} onSearch={() => setSearchOpen(true)} searchShortcut={formatChord(resolvedBindings['search.open'])}
         paneLimit={canvasEnabled ? 'canvas' : effectiveMaxPanes} layoutReady={workspaceReady}
-        onPaneLimitChange={limit => {
-          if (limit === 'canvas') { handleCanvasMode(true); return; }
-          void (async () => {
-            try {
-              await window.electronAPI.config.set('maxPanes', String(limit));
-              await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
-              setMaxPanes(limit);
-              handleCanvasMode(false);
-            } catch (error) {
-              notifyError('Could not update the pane layout', error);
-            }
-          })();
-        }} />
+        onPaneLimitChange={handlePaneLimitChange} />
       <div className="app-body">
       <aside
         className="sidebar"
@@ -1951,7 +1891,9 @@ export function App() {
         <div className="sidebar-content">
           {environments.map((env, envIndex) => {
             const envSessions = sessionsForEnvironment(env, sidebarSessions);
-            const groupEntries = groupSessions(envSessions, repoGroupPrefs.filter(p => p.environmentId === env.id));
+            const envPrefs = repoGroupPrefs.filter(p => p.environmentId === env.id);
+            const groupEntries = groupSessions(envSessions, envPrefs);
+            const isHome = (dir: string) => isHomeGroup(dir, envPrefs, { type: env.type, homeDir });
             const isCollapsed = collapsedGroups.has(env.id);
             const alwaysOnRows = sessionsForEnvironment(env, alwaysOn.rows);
             const runningCount = envSessions.filter(isSessionActive).length + alwaysOnRows.filter(row => row.status === 'running').length;
@@ -1975,6 +1917,7 @@ export function App() {
                   onDelete={() => handleDeleteEnvironment(env)}
                   onMove={direction => handleMoveEnvironment(env.id, direction)}
                   onDropEnvironment={handleDropEnvironment}
+                  homeFolderActions={homeFolderActions(env.id, groupEntries.filter(([dir]) => isHome(dir)))}
                 />
                 {!isCollapsed && (
                   <AlwaysOnSection
@@ -1982,7 +1925,6 @@ export function App() {
                     rows={alwaysOnRows}
                     sessions={sessions}
                     activeSessionId={activeSessionId}
-                    visibleSessionIds={visibleSessionIds}
                     paneLocations={paneLocations}
                     hiddenPaneIds={hiddenPaneIds}
                     onSelectSession={handleSelectSession}
@@ -2000,7 +1942,7 @@ export function App() {
                 )}
                 {!isCollapsed && groupEntries.length > 0 && (
                   (() => {
-                    const sortedEntries = sortRepoGroups(groupEntries, env.id);
+                    const sortedEntries = sortRepoGroups(groupEntries, env);
                     return sortedEntries.map(([dir, dirSessions], idx) => (
                       <RepoGroup
                         key={repoGroupKey(env.id, dir)}
@@ -2012,8 +1954,8 @@ export function App() {
                         collapsed={collapsedRepoGroupKeys.has(repoGroupKey(env.id, dir))}
                         onToggleCollapsed={() => toggleRepoGroup(env.id, dir)}
                         activeSessionId={activeSessionId}
-                        visibleSessionIds={visibleSessionIds}
-                        bangSuppressedIds={bangSuppressedIds}
+                        seenSessionIds={seenSessionIds}
+                        showHeading={!isHome(dir)}
                         pinned={repoGroupPrefs.find(p => p.environmentId === env.id && p.workingDir === dir)?.pinned ?? false}
                         displayName={repoGroupPrefs.find(p => p.environmentId === env.id && p.workingDir === dir)?.displayName}
                         onRenameGroup={handleRenameGroup}
@@ -2069,18 +2011,21 @@ export function App() {
         {sidebarVisible && pip.settings?.enabled && <PipPanel settings={pip.settings} sessions={sessions} childCounts={runningChildCounts} updateVersion={availableUpdate}
           activeSessionId={activeSessionId} busy={pip.busy} onSettingsChange={pip.update}
           onOpenSettings={() => { setSettingsInitialSection('pip'); setSettingsOpen(true); }} onActivateSession={handleActivateFromSearch} />}
+        <QuotaFooter expanded={usageExpanded} onToggleExpanded={toggleUsageExpanded}
+          onQuotaLow={notifyCodexQuotaLow} confirm={confirmDialog} onCodexReset={notifyCodexReset} />
         <GlobalUsageFooter
+          expanded={usageExpanded}
           environments={environments}
           onOpenHistory={() => setUsageHistoryOpen(true)}
           onBudgetCrossed={notifyBudgetCrossed}
         />
-        <QuotaFooter onQuotaLow={notifyCodexQuotaLow} confirm={confirmDialog} onCodexReset={notifyCodexReset} />
         <VaultStatusPill onAuthError={notifyVaultAuthError} />
         <SidebarUtilities
-          waitingCount={waitingCount}
+          queue={attention}
           nextWaitingShortcut={formatChord(resolvedBindings['session.nextWaiting'])}
           onOpenSettings={() => setSettingsOpen(true)}
-          onJumpToNextWaiting={handleJumpToNextWaiting}
+          onActivateSession={handleActivateFromSearch}
+          onMarkFinishedSeen={handleMarkFinishedSeen}
         />
       </aside>
       {sidebarVisible && <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} onResizeEnd={handleSidebarResizeEnd} />}
@@ -2141,12 +2086,8 @@ export function App() {
               environments={environments}
               enableResumePicker={enableResumePicker}
               recentProjects={recentProjects}
-              onDismissProject={dismissProject}
-              onOpenProject={project => {
-                setWelcomeInitialEnvId(project.environmentId);
-                setWelcomeInitialDirectory(project.workingDir);
-                setSessionDialogOpen(true);
-              }}
+              onDismissProject={handleDismissProject}
+              onOpenProject={project => openNewSessionIn(project.environmentId, project.workingDir)}
               onNewLocalSession={handleWelcomeNewLocal}
               onConnectSsh={handleWelcomeConnectSsh}
               onOpenCoder={handleWelcomeOpenCoder}
@@ -2186,6 +2127,9 @@ export function App() {
         onCreate={handleCreateFromDialog}
         onCreateAlwaysOn={alwaysOn.create}
         alwaysOnNames={alwaysOn.rows.map(row => row.name)}
+        launches={projectLaunches}
+        recentFolders={recentProjects}
+        onStartAgain={handleStartAgain}
       />
       {moveTarget && movingSession && <MoveToGroupDialog
         session={movingSession}
@@ -2235,13 +2179,7 @@ export function App() {
         initialSessionId={maintenanceTarget.sessionId}
         onClose={() => setMaintenanceTarget(null)}
       />}
-      <SessionSearchDialog
-        isOpen={searchOpen}
-        sessions={sessions}
-        environments={environments}
-        onClose={() => setSearchOpen(false)}
-        onActivate={handleActivateFromSearch}
-      />
+      <Launcher isOpen={searchOpen} items={launcherItems} onClose={closeLauncher} />
       <UsageHistoryDialog
         isOpen={usageHistoryOpen}
         onClose={() => setUsageHistoryOpen(false)}

@@ -9,6 +9,9 @@ import type { RepoGroupPref, SessionOrderPref, SavedWorkspace } from '../../shar
 import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { WorkspaceRecipe } from '../../shared/workspace-recipes';
 import { normalizeWorkspaceRecipes } from '../workspace-recipes/normalize';
+import type { ProjectLaunch } from '../../shared/project-launches';
+import type { EnvironmentColor } from '../../shared/environment-colors';
+import { normalizeProjectLaunches } from '../session/project-launches-normalize';
 import type { AlwaysOnSession } from '../../shared/always-on';
 import { normalizeAlwaysOnSessions } from '../always-on/normalize';
 import { isNextVersion } from '../../shared/update-channel';
@@ -77,6 +80,8 @@ export interface DbData {
   launchSnapshots: Record<string, LaunchSnapshotRow>;
   workspaceRecipes: WorkspaceRecipe[];
   alwaysOnSessions: AlwaysOnSession[];
+  /** How each recent folder was last started. Most recent first. */
+  projectLaunches: ProjectLaunch[];
   keybindings?: Partial<Record<KeybindingAction, Chord | null>>;
 }
 
@@ -179,6 +184,8 @@ export interface EnvironmentRow {
   type: 'local' | 'ssh' | 'coder';
   config: string;
   env_vars: string; // JSON-encoded Record<string, string>
+  /** Absent in rows saved before colors existed; filled in at startup. */
+  color?: EnvironmentColor;
   auth_mode: string | null;
   model: string | null;
   small_model: string | null;
@@ -315,6 +322,7 @@ function emptyDbData(): DbData {
     launchSnapshots: {},
     workspaceRecipes: [],
     alwaysOnSessions: [],
+    projectLaunches: [],
     keybindings: {},
   };
 }
@@ -364,6 +372,7 @@ function migrateLoadedDb(loaded: Record<string, unknown>): DbData {
     launchSnapshots: normalizeLaunchSnapshots(loaded.launchSnapshots),
     workspaceRecipes: normalizeWorkspaceRecipes(loaded.workspaceRecipes),
     alwaysOnSessions: normalizeAlwaysOnSessions(loaded.alwaysOnSessions),
+    projectLaunches: normalizeProjectLaunches(loaded.projectLaunches),
     keybindings,
   };
 }

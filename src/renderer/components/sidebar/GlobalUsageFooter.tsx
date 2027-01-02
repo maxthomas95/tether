@@ -47,6 +47,8 @@ function sumWindow(days: DailyUsage[]): { cost: number; tokens: number; sessions
 }
 
 interface GlobalUsageFooterProps {
+  /** Show the seven-day chart and the split by CLI instead of one line. */
+  expanded?: boolean;
   onOpenHistory?: () => void;
   onBudgetCrossed?: (alert: UsageBudgetAlert) => void;
   /**
@@ -111,7 +113,7 @@ function computeTodayByCliTool(todayUsage: DailyUsage | undefined): CliToolToday
   return out;
 }
 
-export function GlobalUsageFooter({ onOpenHistory, onBudgetCrossed, environments }: GlobalUsageFooterProps = {}) {
+export function GlobalUsageFooter({ expanded = true, onOpenHistory, onBudgetCrossed, environments }: GlobalUsageFooterProps = {}) {
   const { usage, enabled, cliToolBreakdownEnabled, budgetThresholds } = useUsage();
   const inFlightAlerts = useRef<Set<string>>(new Set());
   const announcedAlerts = useRef<Set<string>>(new Set());
@@ -252,8 +254,12 @@ export function GlobalUsageFooter({ onOpenHistory, onBudgetCrossed, environments
       <div className="global-usage-row">
         <span className="global-usage-label">Today</span>
         <span className="global-usage-value">{formatCost(todayData.totalCost)}</span>
+        {!expanded && <>
+          <span className="global-usage-label global-usage-week">7 days</span>
+          <span className="global-usage-value">{formatCost(week.cost)}</span>
+        </>}
       </div>
-      {showTodayByCliTool && (
+      {expanded && showTodayByCliTool && (
         <div className="global-usage-row global-usage-row--breakdown">
           <span className="global-usage-breakdown">
             {todayByCliTool.map((r, i) => (
@@ -271,7 +277,7 @@ export function GlobalUsageFooter({ onOpenHistory, onBudgetCrossed, environments
           </span>
         </div>
       )}
-      <div className="global-usage-row">
+      {expanded && <div className="global-usage-row">
         <span className="global-usage-label">7d</span>
         <div className="global-usage-sparkline">
           {last7.map((d, i) => {
@@ -287,7 +293,7 @@ export function GlobalUsageFooter({ onOpenHistory, onBudgetCrossed, environments
           })}
         </div>
         <span className="global-usage-value">{formatCost(week.cost)}</span>
-      </div>
+      </div>}
     </button>
   );
 }

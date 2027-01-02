@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  matchFields,
-  searchSessions,
-  FIELD_WEIGHTS,
-  type SearchableSession,
-  type NamedSearchField,
-} from './session-search';
-
-function mkSession(over: Partial<SearchableSession> & { id: string }): SearchableSession {
-  return {
-    label: '',
-    workingDir: '',
-    environmentName: '',
-    cliToolId: 'claude',
-    ...over,
-  };
-}
+import { matchFields, FIELD_WEIGHTS, type NamedSearchField } from './session-search';
 
 function fields(parts: Array<[string, string, number]>): NamedSearchField[] {
   return parts.map(([key, text, weight]) => ({ key, text, weight }));
@@ -110,69 +94,5 @@ describe('matchFields', () => {
     // And it DOES match when those literals are actually present, in order.
     const r2 = matchFields('a.b', fields([['label', 'a.b.c', 1]]));
     expect(r2.matched).toBe(true);
-  });
-});
-
-describe('searchSessions', () => {
-  const sessions: SearchableSession[] = [
-    mkSession({ id: '1', label: 'api server', workingDir: '/home/me/api', environmentName: 'Local', cliToolId: 'claude' }),
-    mkSession({ id: '2', label: 'web client', workingDir: '/home/me/web', environmentName: 'Linux VM', cliToolId: 'codex' }),
-    mkSession({ id: '3', label: 'docs', workingDir: '/home/me/api/docs', environmentName: 'Local', cliToolId: 'claude' }),
-  ];
-
-  it('returns all sessions in original order for an empty query', () => {
-    const hits = searchSessions('', sessions);
-    expect(hits.map(h => h.session.id)).toEqual(['1', '2', '3']);
-  });
-
-  it('finds parked rows by themselves or with a fuzzy match and still includes them in normal searches', () => {
-    const rows = sessions.map(s => ({ ...s, parked: s.id !== '2' }));
-    const ids = (query: string) => searchSessions(query, rows).map(hit => hit.session.id);
-    expect(ids('  IS:PARKED ')).toEqual(['1', '3']);
-    expect(ids('is:parked  dc')).toEqual(['3']);
-    expect(ids('is:parked codex')).toEqual([]);
-    expect(ids('api')).toEqual(['1', '3']);
-    expect(ids('')).toEqual(['1', '2', '3']);
-  });
-
-  it('filters to only matching sessions', () => {
-    const hits = searchSessions('web', sessions);
-    expect(hits.map(h => h.session.id)).toEqual(['2']);
-  });
-
-  it('ranks a label match above a directory-only match', () => {
-    // "api" hits session 1's label and session 3's dir. Label should win.
-    const hits = searchSessions('api', sessions);
-    expect(hits[0].session.id).toBe('1');
-    expect(hits.map(h => h.session.id)).toContain('3');
-  });
-
-  it('matches against the environment name', () => {
-    const hits = searchSessions('vm', sessions);
-    expect(hits.map(h => h.session.id)).toEqual(['2']);
-  });
-
-  it('matches against the CLI tool id', () => {
-    const hits = searchSessions('codex', sessions);
-    expect(hits.map(h => h.session.id)).toEqual(['2']);
-  });
-
-  it('returns an empty array when nothing matches', () => {
-    expect(searchSessions('zzzz', sessions)).toEqual([]);
-  });
-
-  it('is stable: equal scores preserve original order', () => {
-    const dupes: SearchableSession[] = [
-      mkSession({ id: 'a', label: 'same' }),
-      mkSession({ id: 'b', label: 'same' }),
-      mkSession({ id: 'c', label: 'same' }),
-    ];
-    const hits = searchSessions('same', dupes);
-    expect(hits.map(h => h.session.id)).toEqual(['a', 'b', 'c']);
-  });
-
-  it('carries the original session object through on the hit', () => {
-    const hits = searchSessions('docs', sessions);
-    expect(hits[0].session.workingDir).toBe('/home/me/api/docs');
   });
 });

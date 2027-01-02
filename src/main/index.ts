@@ -12,7 +12,7 @@ import { usageService } from './usage/usage-service';
 import { loadPrices } from './usage/model-pricing';
 import { refreshPricesInBackground } from './usage/pricing-fetcher';
 import { getDb, closeDb, saveDb } from './db/database';
-import { ensureDefaultLocalEnvironment } from './db/environment-repo';
+import { ensureDefaultLocalEnvironment, ensureEnvironmentColors } from './db/environment-repo';
 import { startHookService, stopHookService } from './cli-config/hook-service';
 import { stopRemoteHookService, hasLiveRemoteAgents } from './cli-config/remote/remote-hook-service';
 import { createNotificationService, readPrefsFromConfig } from './notifications/notification-service';
@@ -200,6 +200,7 @@ const createWindow = () => {
     log.info('Pruned unreferenced launch snapshots', { count: prunedLaunchSnapshots });
   }
   ensureDefaultLocalEnvironment();
+  ensureEnvironmentColors();
 
   // Read the saved theme synchronously so we can paint the window chrome
   // and the inline boot loader in the right palette before the renderer

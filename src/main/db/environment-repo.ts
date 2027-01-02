@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, saveDb } from './database';
 import type { EnvironmentRow } from './database';
+import { isEnvironmentColor, nextEnvironmentColor, type EnvironmentColor } from '../../shared/environment-colors';
 import { decryptEnvVarsJson, encryptEnvVarsRecord } from './secret-storage';
 
 export type { EnvironmentRow };
@@ -10,6 +11,8 @@ export interface CreateEnvironmentInput {
   type: 'local' | 'ssh' | 'coder';
   config?: Record<string, unknown>;
   envVars?: Record<string, string>;
+  /** Chosen automatically when absent. */
+  color?: EnvironmentColor;
   auth_mode?: string;
   model?: string;
   small_model?: string;
@@ -44,6 +47,7 @@ export function createEnvironment(input: CreateEnvironmentInput): EnvironmentRow
     type: input.type,
     config: JSON.stringify(input.config || {}),
     env_vars: JSON.stringify(encryptEnvVarsRecord(input.envVars || {})),
+    color: isEnvironmentColor(input.color) ? input.color : nextEnvironmentColor(input.type, getDb().environments.map(e => e.color)),
     auth_mode: input.auth_mode || null,
     model: input.model || null,
     small_model: input.small_model || null,
@@ -64,6 +68,7 @@ export function updateEnvironment(id: string, updates: Partial<CreateEnvironment
   if (updates.type !== undefined) env.type = updates.type;
   if (updates.config !== undefined) env.config = JSON.stringify(updates.config);
   if (updates.envVars !== undefined) env.env_vars = JSON.stringify(encryptEnvVarsRecord(updates.envVars));
+  if (isEnvironmentColor(updates.color)) env.color = updates.color;
   if (updates.auth_mode !== undefined) env.auth_mode = updates.auth_mode;
   if (updates.model !== undefined) env.model = updates.model;
   if (updates.small_model !== undefined) env.small_model = updates.small_model;
@@ -89,6 +94,17 @@ export function reorderEnvironments(orderedIds: readonly string[]): void {
 export function deleteEnvironment(id: string): void {
   const db = getDb();
   db.environments = db.environments.filter(e => e.id !== id);
+  saveDb();
+}
+
+/** Give every environment without a valid color one that no other has yet, in display order. */
+export function ensureEnvironmentColors(): void {
+  const rows = getDb().environments.toSorted(compareDisplayOrder);
+  const missing = rows.filter(row => !isEnvironmentColor(row.color));
+  if (missing.length === 0) return;
+  for (const row of missing) {
+    row.color = nextEnvironmentColor(row.type, rows.filter(other => other !== row && isEnvironmentColor(other.color)).map(other => other.color));
+  }
   saveDb();
 }
 

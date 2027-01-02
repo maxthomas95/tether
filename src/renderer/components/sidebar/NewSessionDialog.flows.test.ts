@@ -2,6 +2,8 @@
 import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { CoderWorkspace, CreateSessionOptions, EnvironmentInfo, GitProviderInfo, GitRepoInfo, LaunchProfileInfo } from '../../../shared/types';
+import type { ProjectLaunch } from '../../../shared/project-launches';
+import type { RecentProject } from '../../utils/recent-projects';
 import { button, change, click, createView, deferred } from '../visibility.test-helper';
 import { NewSessionDialog } from './NewSessionDialog';
 
@@ -89,6 +91,9 @@ interface RenderOptions {
   initialDirectory?: string;
   onCreate?: Mock<(request: CreateSessionOptions) => Promise<boolean>>;
   isOpen?: boolean;
+  launches?: ProjectLaunch[];
+  recentFolders?: RecentProject[];
+  onStartAgain?: (launch: ProjectLaunch, label: string) => void;
 }
 
 async function render(options: RenderOptions = {}) {
@@ -104,6 +109,9 @@ async function render(options: RenderOptions = {}) {
     onCreateAlwaysOn,
     initialEnvId: options.initialEnvId,
     initialDirectory: options.initialDirectory,
+    launches: options.launches,
+    recentFolders: options.recentFolders,
+    onStartAgain: options.onStartAgain,
   }));
   return { onCreate, onCreateAlwaysOn, onClose };
 }
@@ -377,6 +385,41 @@ describe('environments', () => {
     expect([...view.container.querySelectorAll('button')].some(b => b.textContent === 'Browse')).toBe(false);
     await click(primary());
     expect(onCreate.mock.calls[0][0]).toMatchObject({ environmentId: 'ssh', workingDir: '~/repos' });
+  });
+
+  it('browses a used SSH machine at once and offers to start the folder like last time', async () => {
+    const list = vi.fn(async (_environment: string, _workspace: string, folder: string) => folder === '~/repos'
+      ? { home: '/home/me', path: '/home/me/repos', folders: [{ name: 'app', isRepo: true }] } : null);
+    vi.stubGlobal('electronAPI', { ...api, homeDir: '/', remoteFolders: { list } });
+    const launch = { environmentId: 'ssh', workingDir: '~/repos/app', cliTool: 'codex' as const, launchSnapshotId: 'snap', lastUsedAt: '' };
+    const onStartAgain = vi.fn();
+    const { onClose, onCreate } = await render({
+      environments: [LOCAL, SSH], initialEnvId: 'ssh', launches: [launch], recentFolders: [{ environmentId: 'local', workingDir: '/elsewhere' }], onStartAgain,
+    });
+    await vi.waitFor(() => expect(view.container.querySelectorAll('.folder-picker-row')).toHaveLength(2));
+    expect(view.container.querySelector('.folder-picker-recent')?.textContent).toBe('Recent hereapp');
+    expect(view.container.querySelector('.start-again')).toBeNull();
+
+    await click(view.container.querySelectorAll<HTMLButtonElement>('.folder-picker-row')[1]);
+    expect(view.container.querySelector<HTMLInputElement>('#new-session-directory')!.value).toBe('~/repos/app');
+    expect(view.container.querySelector('.start-again')?.textContent).toBe('Codex CLI, same settings as last timeStart');
+    await click(button(view.container, 'Start'));
+    expect(onStartAgain).toHaveBeenCalledWith(launch, '');
+    expect(onClose).toHaveBeenCalled();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('starts in a folder of a Coder workspace without waking it up to look', async () => {
+    const list = vi.fn();
+    vi.stubGlobal('electronAPI', { ...api, homeDir: '/', remoteFolders: { list } });
+    const { onCreate } = await render({ environments: [CODER], recentFolders: [{ environmentId: 'coder', workingDir: 'ws1::~/app' }, { environmentId: 'coder', workingDir: 'ws2::~/x' }] });
+    await change(view.container.querySelector<HTMLSelectElement>('select[id$="-workspace"]')!, 'ws1');
+    expect(view.container.querySelector('.folder-picker-recent')?.textContent).toBe('Recent hereapp');
+    await click(button(view.container, 'app'));
+    expect(list).not.toHaveBeenCalled();
+    expect(view.container.querySelector<HTMLSelectElement>('select[id$="-workspace"]')!.value).toBe('ws1');
+    await click(button(view.container, 'Create session'));
+    expect(onCreate.mock.calls[0][0]).toMatchObject({ workingDir: 'ws1::~/app', environmentId: 'coder' });
   });
 
   it('honours the requested initial environment', async () => {

@@ -212,7 +212,7 @@ export function CanvasLayout({ state, dispatch, termManager, sessions, environme
           >
             <TerminalPane
               paneId={panel.id} sessionId={panel.sessionId} session={session}
-              environment={environments.find(env => env.id === session?.environmentId)}
+              environment={environments.find(env => env.id === session?.environmentId) ?? (session && !session.environmentId ? environments.find(env => env.type === 'local') : undefined)}
               canvas isFocused={state.focusedPaneId === panel.id} isMaximized={maximized}
               onChooseSession={onChooseSession} isDragging={false} draggingPaneId={null}
               onDragStateChange={noop} layoutDispatch={paneDispatch} termManager={termManager}

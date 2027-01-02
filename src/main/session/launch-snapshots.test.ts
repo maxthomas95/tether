@@ -152,6 +152,18 @@ describe('launch snapshots', () => {
     expect(Object.keys(getDb().launchSnapshots)).toEqual(['recipe']);
   });
 
+  it('keeps snapshots of recently started projects', () => {
+    getDb().launchSnapshots = {
+      project: { id: 'project', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+      orphan: { id: 'orphan', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },
+    };
+    getDb().projectLaunches = [{ workingDir: '/repo', cliTool: 'claude', launchSnapshotId: 'project', lastUsedAt: '' }];
+
+    expect(pruneLaunchSnapshots()).toBe(1);
+    expect(Object.keys(getDb().launchSnapshots)).toEqual(['project']);
+    getDb().projectLaunches = [];
+  });
+
   it('removes all orphaned snapshots', () => {
     getDb().launchSnapshots = {
       first: { id: 'first', version: 1, encryptedIntent: 'encrypted', createdAt: '', updatedAt: '' },

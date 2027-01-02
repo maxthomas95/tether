@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuota } from '../../hooks/useQuota';
-import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
+import { summarizeQuota, type QuotaSummary } from '../../utils/quota-summary';
 import { codexQuotaWarnings, highestCodexUsedPercent, quotaWindowLabel } from '../../utils/codex-quota';
 import type { ConfirmOptions } from '../ConfirmDialog';
 import type { CodexResetOutcome } from '../../../shared/codex-types';
@@ -59,14 +59,37 @@ function QuotaBar({ label, used, resetsAt }: Readonly<QuotaBarProps>) {
   );
 }
 
+function SummaryRow({ summary }: Readonly<{ summary: QuotaSummary }>) {
+  const { provider, used, resetsAt, window, error } = summary;
+  if (used === null) {
+    return (
+      <span className="quota-summary-row" title={error ?? undefined}>
+        <span className="quota-summary-provider">{provider}</span><span className="quota-summary-text">Unavailable</span>
+      </span>
+    );
+  }
+  const remaining = Math.max(0, Math.round(100 - used));
+  const reset = resetsAt ? formatResetTime(resetsAt) : '';
+  return (
+    <span className="quota-summary-row" title={`${window}: ${remaining}% left${reset && `, resets in ${reset}`}${error ? `. ${error}` : ''}`}>
+      <span className="quota-summary-provider">{provider}</span>
+      <span className="quota-bar-track"><span className={`quota-bar-fill ${remainingBarClass(remaining)}`} style={{ width: `${remaining}%` }} /></span>
+      <span className="quota-summary-text">{remaining}% left{reset && <span className="quota-summary-reset"> · {reset}</span>}</span>
+    </span>
+  );
+}
+
 interface QuotaFooterProps {
+  /** Show every limit instead of one line per provider. */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
   onQuotaLow?: (message: string) => void;
   /** Enables the "Use reset" action; the redemption is always confirmed first. */
   confirm?: (options: ConfirmOptions) => Promise<{ confirmed: boolean }>;
   onCodexReset?: (outcome: CodexResetOutcome) => void;
 }
 
-export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterProps = {}) {
+export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, confirm, onCodexReset }: QuotaFooterProps = {}) {
   const { quota, refresh, enabled } = useQuota();
   const [redeeming, setRedeeming] = useState(false);
   const [warningThreshold, setWarningThreshold] = useState(0);
@@ -112,9 +135,7 @@ export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterPr
 
   const resetCredits = quota.codex?.resetCredits ?? null;
 
-  const redeemCodexReset = async (event: React.SyntheticEvent) => {
-    // The footer itself refreshes on click; keep that out of this action.
-    event.stopPropagation();
+  const redeemCodexReset = async () => {
     if (!confirm || redeeming || !resetCredits?.availableCount) return;
     const count = resetCredits.availableCount;
     const highest = highestCodexUsedPercent(quota.codex);
@@ -149,7 +170,14 @@ export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterPr
   if (!showClaude && !showCodex) return null;
 
   return (
-    <div className="sidebar-footer quota-footer" onClick={refresh} onKeyDown={onKeyActivate(refresh)} role="button" tabIndex={0} title="Click to refresh quota">
+    <div className="quota-footer">
+      {onToggleExpanded && (
+        <button type="button" className="quota-summary" aria-expanded={expanded} aria-label={expanded ? 'Hide usage limits' : 'Show all usage limits'}
+          onClick={() => { if (!expanded) refresh(); onToggleExpanded(); }}>
+          {summarizeQuota(quota).map(summary => <SummaryRow key={summary.provider} summary={summary} />)}
+        </button>
+      )}
+      {expanded && <div className="quota-details">
       {/* Claude quota */}
       {showClaude && (
         <div className="quota-section">
@@ -207,7 +235,6 @@ export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterPr
                   className="quota-reset-btn"
                   disabled={redeeming}
                   onClick={redeemCodexReset}
-                  onKeyDown={stopPropagationOnKey}
                 >
                   {redeeming ? 'Resetting…' : 'Use reset'}
                 </button>
@@ -220,6 +247,8 @@ export function QuotaFooter({ onQuotaLow, confirm, onCodexReset }: QuotaFooterPr
           {quota.codex.error && <div className="quota-error">{quota.codex.error}</div>}
         </div>
       )}
+      <button type="button" className="quota-refresh" onClick={refresh}>Refresh</button>
+      </div>}
     </div>
   );
 }

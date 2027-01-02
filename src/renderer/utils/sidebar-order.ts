@@ -40,13 +40,31 @@ export function orderEnvironments<T extends Pick<EnvironmentInfo, 'id'>>(environ
   return environments.toSorted((a, b) => rankOf(a) - rankOf(b));
 }
 
-/** Groups inside one environment: pinned first, then the saved order, then by path (or name, for named groups). */
+/** What the sidebar needs to know to recognize the home folder of an environment. */
+export type HomeContext = { type: EnvironmentInfo['type']; homeDir: string };
+
+/**
+ * Sessions in the home folder are listed directly under their environment,
+ * before its folders. A heading would only repeat where they are, unless the
+ * user gave that group a name. A Coder folder always names its workspace.
+ */
+export function isHomeGroup(groupKey: string, prefs: readonly RepoGroupPref[], { type, homeDir }: HomeContext): boolean {
+  if (type === 'coder' || prefs.find(pref => pref.workingDir === groupKey)?.displayName) return false;
+  const trim = (dir: string) => dir.replaceAll('\\', '/').replace(/(?<=.)\/$/, '');
+  const folder = trim(groupKey);
+  return folder === '~' || folder === '' || (type === 'local' && folder.toLowerCase() === trim(homeDir).toLowerCase());
+}
+
+/** Groups inside one environment: the home folder first, then pinned, then the saved order, then by path (or name, for named groups). */
 export function sortRepoGroupEntries(
   entries: [string, SessionInfo[]][],
   envPrefs: RepoGroupPref[],
+  home?: HomeContext,
 ): [string, SessionInfo[]][] {
   const prefMap = new Map(envPrefs.map(pref => [pref.workingDir, pref]));
+  const isHome = (key: string) => home !== undefined && isHomeGroup(key, envPrefs, home);
   return [...entries].sort((a, b) => {
+    if (isHome(a[0]) !== isHome(b[0])) return isHome(a[0]) ? -1 : 1;
     const prefA = prefMap.get(a[0]);
     const prefB = prefMap.get(b[0]);
     const pinnedA = prefA?.pinned ?? false;
@@ -147,6 +165,7 @@ export function sidebarSessionOrder(
   sessions: SessionInfo[],
   repoGroupPrefs: RepoGroupPref[],
   sessionOrderPrefs: SessionOrderPref[],
+  homeDir = '',
 ): SessionInfo[] {
   const ordered: SessionInfo[] = [];
   const seen = new Set<string>();
@@ -154,6 +173,7 @@ export function sidebarSessionOrder(
     const groups = sortRepoGroupEntries(
       groupSessions(sessionsForEnvironment(env, sessions)),
       repoGroupPrefs.filter(pref => pref.environmentId === env.id),
+      { type: env.type, homeDir },
     );
     for (const [groupKey, members] of groups) {
       const pref = sessionOrderPrefs.find(p => p.environmentId === env.id && p.workingDir === groupKey);
@@ -176,12 +196,14 @@ export function visibleSidebarSessions(
   environments: Pick<EnvironmentInfo, 'id' | 'type'>[],
   collapsedEnvironmentIds: ReadonlySet<string>,
   collapsedRepoGroupKeys: ReadonlySet<string>,
+  isHome: (environmentId: string, groupKey: string) => boolean = () => false,
 ): SessionInfo[] {
   const localEnvironment = environments.find(environment => environment.type === 'local');
   return orderedSessions.filter(session => {
     const environmentId = session.environmentId ?? localEnvironment?.id;
     if (!environmentId || collapsedEnvironmentIds.has(environmentId)) return false;
-    return !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, sidebarGroupKey(session)));
+    const groupKey = sidebarGroupKey(session);
+    return isHome(environmentId, groupKey) || !collapsedRepoGroupKeys.has(repoGroupKey(environmentId, groupKey));
   });
 }
 
@@ -200,10 +222,17 @@ export interface SidebarPositionInputs {
   sessionOrderPrefs: SessionOrderPref[];
   collapsedEnvironmentIds: ReadonlySet<string>;
   collapsedRepoGroupKeys: ReadonlySet<string>;
+  homeDir?: string;
 }
 
 /** The session at a visible sidebar position (Ctrl+1..9), skipping collapsed groups. */
 export function visibleSessionAt(inputs: SidebarPositionInputs, index: number): SessionInfo | undefined {
-  const ordered = sidebarSessionOrder(inputs.environments, inputs.sessions, inputs.repoGroupPrefs, inputs.sessionOrderPrefs);
-  return visibleSidebarSessions(ordered, inputs.environments, inputs.collapsedEnvironmentIds, inputs.collapsedRepoGroupKeys)[index];
+  const { environments, repoGroupPrefs, homeDir = '' } = inputs;
+  const ordered = sidebarSessionOrder(environments, inputs.sessions, repoGroupPrefs, inputs.sessionOrderPrefs, homeDir);
+  const isHome = (environmentId: string, groupKey: string) => {
+    const env = environments.find(candidate => candidate.id === environmentId);
+    return env !== undefined
+      && isHomeGroup(groupKey, repoGroupPrefs.filter(pref => pref.environmentId === environmentId), { type: env.type, homeDir });
+  };
+  return visibleSidebarSessions(ordered, environments, inputs.collapsedEnvironmentIds, inputs.collapsedRepoGroupKeys, isHome)[index];
 }
