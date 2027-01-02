@@ -6,11 +6,13 @@ vi.mock('../db/environment-repo', () => ({ getEnvironment: mocks.environment }))
 vi.mock('../db/secret-storage', () => ({ decryptEnvVarsRecord: (value: unknown) => value }));
 vi.mock('../vault/vault-resolver', () => ({ resolveAll: mocks.resolve }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: mocks.sshConfig }));
+vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../session/session-manager', () => ({ sessionManager: { getSession: mocks.session } }));
 vi.mock('../transport/local-transport', () => ({ LocalTransport: class { constructor() { mocks.local(); } } }));
 vi.mock('../transport/ssh-transport', () => ({ SSHTransport: class { constructor(config: unknown) { mocks.ssh(config); } } }));
 vi.mock('../transport/coder-transport', () => ({ CoderTransport: class { constructor(config: unknown) { mocks.coder(config); } } }));
 import { maintenanceTarget } from './maintenance-target';
+import { refreshWindowsPath } from '../cli/windows-path';
 import type { CliMaintenanceRequest } from '../../shared/cli-maintenance';
 const request: CliMaintenanceRequest = { id: '11111111-1111-4111-a111-111111111111', tool: 'claude', action: 'check', method: 'native' };
 
@@ -34,6 +36,13 @@ describe('maintenance environment selection', () => {
     expect(await target.env()).toEqual({ PATH: '/profile/bin', CLAUDE_CONFIG_DIR: '/custom', TOKEN: 'runtime-only' });
     expect(mocks.resolve).not.toHaveBeenCalled();
     expect(mocks.environment).toHaveBeenCalledWith('remote');
+  });
+  it('updates PATH before a local check, but not for SSH', async () => {
+    await maintenanceTarget(request).env();
+    expect(refreshWindowsPath).toHaveBeenCalledOnce();
+    mocks.environment.mockReturnValue({ type: 'ssh', config: '{}', env_vars: '{}' });
+    await maintenanceTarget({ ...request, environmentId: 'remote' }).env();
+    expect(refreshWindowsPath).toHaveBeenCalledOnce();
   });
   it('requires a Coder workspace and never falls back to a local CLI for a deleted target', async () => {
     expect(() => maintenanceTarget({ ...request, environmentId: 'deleted' })).toThrow('no longer available');

@@ -83,6 +83,8 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
 
+You can install a CLI while Tether is open. On Windows, Tether checks for folders newly added to your PATH each time it starts a local or Coder session, so the next session finds it without a restart.
+
 ## Session States
 
 Each session has a state, shown by the colored dot in the sidebar:
