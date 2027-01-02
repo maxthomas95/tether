@@ -110,7 +110,9 @@ export async function connectSshControl(sshConfig: SSHConfig, signal?: AbortSign
       return;
     }
     client.once('ready', () => resolve());
-    client.once('error', (err: Error) => {
+    // Stays attached: a failed handshake can raise a second error after the first,
+    // and ssh2 throws an error nobody listens for as an uncaught exception.
+    client.on('error', (err: Error) => {
       client.destroy();
       reject(new Error(verifyError || err.message));
     });
