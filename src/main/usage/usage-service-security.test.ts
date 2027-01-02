@@ -68,7 +68,7 @@ describe('usage-service path validation', () => {
     const watch = vi.spyOn(fs, 'watchFile').mockImplementation(() => undefined as never);
     usageService.trackSession(sessionId, cwd);
     expect(watch).toHaveBeenCalledWith(transcriptPath(cwd, sessionId), expect.any(Object), expect.any(Function));
-    expect(parseJsonlFile).toHaveBeenCalledWith(transcriptPath(cwd, sessionId), 0);
+    expect(parseJsonlFile).toHaveBeenCalledWith(transcriptPath(cwd, sessionId), 0, null);
   });
 
 });

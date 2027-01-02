@@ -2,7 +2,7 @@
 
 Tether reads local CLI metadata and sanitized Claude Code/Codex usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code and Codex costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
 
-For API-equivalent estimates, a listed table price is **exact**. Tether labels a newer version priced from its newest listed family member, a prefix fallback, or a default fallback as **approximate**. Claude's zero-token synthetic records count as exact (their price is zero). The pane cost label says `API equivalent (approx. pricing)` when a session includes an approximate or unpriced model; the inspector lists those model IDs, and the usage ledger marks them beside the model name. CLI-reported costs do not receive a pricing label because Tether did not price them. Usage recorded before Tether 0.8 has no pricing label until the session records new usage.
+For API-equivalent estimates, a listed table price is **exact**. Tether labels a newer version priced from its newest listed family member, a prefix fallback, or a default fallback as **approximate**. Claude's zero-token synthetic records count as exact (their price is zero). The pane cost label says `API equivalent (approx. pricing)` when a session includes an approximate or unpriced model; the inspector lists those model IDs, and the usage ledger marks them beside the model name. CLI-reported costs do not receive a pricing label because Tether did not price them. When a listed price arrives for a model that had only an approximate one, Tether works out the saved cost again. If the price list has not been updated for a week, the usage history says so. Usage recorded before Tether 0.8 has no pricing label until the session records new usage.
 
 ## How It Works
 
@@ -17,6 +17,8 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 
 Backfill runs at startup and filesystem watchers update local Claude Code and Codex usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one resident reader, so an elevated host authenticates when it starts rather than for every poll, and Coder usage does not start a command per poll. Child agents use a separate resident reader.
+
+Claude Code writes one API message as several transcript lines, and each line repeats the usage of the whole message. Tether counts each message once. Versions released before 2027 counted every line, so their Claude tokens and costs were too high, often two to three times. Tether recounts those sessions when their transcript is available. Claude Code deletes old transcripts, so some sessions cannot be recounted: they keep their old numbers and are marked **too high** in the usage history and `repeated_counts` in the CSV export.
 
 Codex uses per-request usage records when available, including compaction requests that may be absent from context token events. A separate request checkpoint prevents repeated records from being counted twice across app restarts. Older transcripts continue to use cumulative token events. A subagent's local rollout is counted separately from its parent's copied history. Reasoning tokens are part of output tokens; the reasoning breakdown is not added to output or billed again. Cached input and reported cache writes are separated from uncached input for cost calculations.
 
@@ -152,6 +154,6 @@ sidebar** stops both reads.
 Tether persists summaries and read positions, never conversation text or resolved
 passwords. No usage data is uploaded to a third-party analytics service.
 
-Its pricing table may refresh once a day from `raw.githubusercontent.com`. Optional quota refreshes contact providers; Codex requests use the installed CLI. Explicit account/configuration inspection may also contact provider services through Codex. Tether does not send prompts through these read-only requests or copy Codex credentials into its renderer, files or logs.
+Its pricing table refreshes about once a day from `raw.githubusercontent.com`. Optional quota refreshes contact providers; Codex requests use the installed CLI. Explicit account/configuration inspection may also contact provider services through Codex. Tether does not send prompts through these read-only requests or copy Codex credentials into its renderer, files or logs.
 
 The configuration inspector exposes only selected settings, source categories, native profile names and integration names. Commands, URLs, environment values and authentication payloads are omitted. Exports include project paths and IDs, so choose their destination accordingly.

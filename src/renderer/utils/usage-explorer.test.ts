@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CliToolId, SessionUsage, UsageInfo } from '../../shared/types';
-import { buildUsageExplorer, cacheReadRatio, createDefaultUsageExplorerFilters, projectDisplayName, type UsageExplorerFilters } from './usage-explorer';
+import { buildUsageExplorer, cacheReadRatio, createDefaultUsageExplorerFilters, projectDisplayName, stalePricesDate, type UsageExplorerFilters } from './usage-explorer';
 
 function model(model: string, inputTokens: number, outputTokens: number, cost: number, cacheReadTokens = 0, reasoningTokens = 0, cacheCreationTokens = 0) {
   return {
@@ -28,6 +28,7 @@ function session(overrides: Partial<SessionUsage> & { sessionId: string }): Sess
     models: overrides.models ?? [],
     daily: overrides.daily,
     dayTiming: overrides.dayTiming,
+    repeatedCounts: overrides.repeatedCounts,
     workingDir: overrides.workingDir,
     contextUsedTokens: overrides.contextUsedTokens,
     contextWindowTokens: overrides.contextWindowTokens,
@@ -68,7 +69,26 @@ function build(input: UsageInfo, filterOverrides: Partial<UsageExplorerFilters> 
   });
 }
 
+describe('stalePricesDate', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z');
+
+  it('names the day only once the price list is a week old', () => {
+    expect(stalePricesDate('2026-11-30T23:12:00.000Z', now)).toBe('2026-11-30');
+    expect(stalePricesDate('2026-12-31T00:00:00.000Z', now)).toBeNull();
+    expect(stalePricesDate(null, now)).toBeNull();
+  });
+});
+
 describe('buildUsageExplorer', () => {
+  it('marks sessions whose saved totals were counted more than once', () => {
+    const result = build(usage([
+      session({ sessionId: 'old', repeatedCounts: true, dayTiming: 'legacy' }),
+      session({ sessionId: 'new', dayTiming: 'legacy' }),
+    ]), { datePreset: 'all' });
+
+    expect(Object.fromEntries(result.sessions.map(row => [row.sessionId, row.repeatedCounts]))).toEqual({ old: true, new: false });
+  });
+
   it('names projects by folder and adds the parent only where two folders share a name', () => {
     const result = build(usage([
       session({ sessionId: 'a', workingDir: 'C:\\repo\\tether' }),

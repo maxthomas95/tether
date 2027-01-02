@@ -139,6 +139,10 @@ export interface PersistedSessionUsage {
     }>;
   }>;
   usageSchemaVersion?: number;
+  /** See SessionUsage.repeatedCounts. */
+  repeatedCounts?: boolean;
+  /** Last Claude message counted, so its remaining transcript lines are not counted again. */
+  claudeLastMessage?: import('../usage/jsonl-parser').ClaudeMessageCheckpoint | null;
   dayTiming?: 'event' | 'snapshot' | 'legacy';
   contextUsedTokens?: number | null;
   observedAt?: string | null;
