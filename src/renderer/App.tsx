@@ -69,6 +69,7 @@ import { groupSessions, isHomeGroup, namedGroupsFor, repoGroupKey, reorderRepoPr
 import { namedGroupId, sidebarGroupKey } from '../shared/session-groups';
 import { useSessionGroups } from './hooks/useSessionGroups';
 import { useSeenSessions } from './hooks/useSeenSessions';
+import { useSavedFlag } from './hooks/useSavedFlag';
 import { MoveToGroupDialog } from './components/sidebar/MoveToGroupDialog';
 import {
   SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_CONFIG_KEY, defaultSidebarWidth, parseSavedSidebarWidth,
@@ -135,6 +136,7 @@ export function App() {
   const customSidebarWidthRef = useRef(false);
   const [uiDensity, setUiDensity] = useState('comfortable');
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [usageExpanded, toggleUsageExpanded] = useSavedFlag('sidebarUsageExpanded');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [welcomeInitialDirectory, setWelcomeInitialDirectory] = useState<string | undefined>();
@@ -1937,12 +1939,14 @@ export function App() {
         {sidebarVisible && pip.settings?.enabled && <PipPanel settings={pip.settings} sessions={sessions} childCounts={runningChildCounts} updateVersion={availableUpdate}
           activeSessionId={activeSessionId} busy={pip.busy} onSettingsChange={pip.update}
           onOpenSettings={() => { setSettingsInitialSection('pip'); setSettingsOpen(true); }} onActivateSession={handleActivateFromSearch} />}
+        <QuotaFooter expanded={usageExpanded} onToggleExpanded={toggleUsageExpanded}
+          onQuotaLow={notifyCodexQuotaLow} confirm={confirmDialog} onCodexReset={notifyCodexReset} />
         <GlobalUsageFooter
+          expanded={usageExpanded}
           environments={environments}
           onOpenHistory={() => setUsageHistoryOpen(true)}
           onBudgetCrossed={notifyBudgetCrossed}
         />
-        <QuotaFooter onQuotaLow={notifyCodexQuotaLow} confirm={confirmDialog} onCodexReset={notifyCodexReset} />
         <VaultStatusPill onAuthError={notifyVaultAuthError} />
         <SidebarUtilities
           queue={attention}
