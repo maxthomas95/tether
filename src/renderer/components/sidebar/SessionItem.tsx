@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import type { SessionInfo } from '../../../shared/types';
+import { CLI_TOOL_REGISTRY } from '../../../shared/cli-tools';
 import { CliToolBadge } from '../CliToolBadge';
 import { PaneLocationBadge } from './PaneLocationBadge';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
@@ -399,7 +400,7 @@ export function SessionItem({
               Resume previous conversation...
             </div>
           )}
-          {onCliMaintenance && ['claude', 'codex', 'opencode'].includes(session.cliTool ?? 'claude') && (
+          {onCliMaintenance && CLI_TOOL_REGISTRY[session.cliTool ?? 'claude'].maintenance && (
             <div className="context-menu-item" role="menuitem" tabIndex={0}
               onClick={() => { setShowMenu(false); onCliMaintenance(); }}
               onKeyDown={onKeyActivate(() => { setShowMenu(false); onCliMaintenance(); })}>

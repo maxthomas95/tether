@@ -1,7 +1,7 @@
 import type { CliToolId, CreateLaunchProfileOptions } from '../../shared/types';
 
 /** CLI tools that have definable flags (exclude 'custom' which has no known flags). */
-export const FLAG_TOOLS = (['claude', 'codex', 'copilot', 'opencode'] as const) satisfies readonly CliToolId[];
+export const FLAG_TOOLS = (['claude', 'codex', 'copilot', 'opencode', 'grok'] as const) satisfies readonly CliToolId[];
 
 export function compactFlagsPerTool(flags: Partial<Record<CliToolId, string[]>>): Partial<Record<CliToolId, string[]>> {
   const result: Partial<Record<CliToolId, string[]>> = {};

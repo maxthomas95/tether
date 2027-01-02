@@ -182,6 +182,10 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
       const { listOpencodeTranscripts } = await import('../opencode/transcripts');
       return listOpencodeTranscripts(workingDir);
     }
+    if (cliTool === 'grok') {
+      const { listGrokTranscripts } = await import('../grok/transcripts');
+      return listGrokTranscripts(workingDir);
+    }
     const { listTranscripts } = await import('../claude/transcripts');
     return listTranscripts(workingDir);
   });

@@ -5,6 +5,8 @@ const harness = vi.hoisted(() => ({
   claudeInstall: vi.fn(async () => true),
   codexInstall: vi.fn(async () => true),
   lifecycleInstall: vi.fn(async () => true),
+  grokInstall: vi.fn(async () => true),
+  grokUninstall: vi.fn(),
   bridgeDispose: vi.fn(async () => undefined),
   claudeUninstall: vi.fn(),
   codexUninstall: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock('./hook-bridge', () => ({
 vi.mock('./claude-settings-overlay', () => ({ installClaudeHooks: harness.claudeInstall, uninstallClaudeHooks: harness.claudeUninstall }));
 vi.mock('./codex-config-overlay', () => ({ installCodexHooks: harness.codexInstall, uninstallCodexHooks: harness.codexUninstall }));
 vi.mock('./codex-lifecycle-overlay', () => ({ installCodexLifecycleHooks: harness.lifecycleInstall, uninstallCodexLifecycleHooks: harness.lifecycleUninstall }));
+vi.mock('./grok-hooks-overlay', () => ({ installGrokHooks: harness.grokInstall, uninstallGrokHooks: harness.grokUninstall }));
 vi.mock('./node-runtime', () => ({ resolveHookNodePath: harness.nodePath }));
 
 import { envForSession, isHookServiceActive, startHookService, stopHookService } from './hook-service';
@@ -34,6 +37,8 @@ beforeEach(() => {
   harness.claudeInstall.mockReset().mockResolvedValue(true);
   harness.codexInstall.mockReset().mockResolvedValue(true);
   harness.lifecycleInstall.mockReset().mockResolvedValue(true);
+  harness.grokInstall.mockReset().mockResolvedValue(true);
+  harness.grokUninstall.mockReset();
   harness.claudeUninstall.mockReset();
   harness.codexUninstall.mockReset();
   harness.lifecycleUninstall.mockReset();
@@ -67,7 +72,7 @@ describe('per-CLI hook wiring', () => {
     await stopHookService();
     harness.config.codexLifecycleHooksEnabled = 'true';
     await startHookService();
-    for (const installer of [harness.claudeInstall, harness.codexInstall, harness.lifecycleInstall]) {
+    for (const installer of [harness.claudeInstall, harness.codexInstall, harness.lifecycleInstall, harness.grokInstall]) {
       expect(installer).toHaveBeenCalledWith(expect.objectContaining({ nodePath: 'verified-node' }));
     }
     expect(envForSession('claude-1', 'claude')).toHaveProperty('TETHER_SESSION_ID');
@@ -80,6 +85,18 @@ describe('per-CLI hook wiring', () => {
     expect(harness.nodePath).not.toHaveBeenCalled();
     expect(harness.warning).not.toHaveBeenCalled();
     expect(harness.claudeUninstall).toHaveBeenCalledOnce();
+  });
+
+  it('wires Grok only when its hook file was written, and removes it on shutdown', async () => {
+    harness.grokInstall.mockResolvedValueOnce(false);
+    await startHookService();
+    expect(envForSession('grok-1', 'grok')).toEqual({});
+    await stopHookService();
+    await startHookService();
+    expect(envForSession('grok-1', 'grok')).toHaveProperty('TETHER_SESSION_ID', 'grok-1');
+    harness.grokUninstall.mockClear();
+    await stopHookService();
+    expect(harness.grokUninstall).toHaveBeenCalledOnce();
   });
 
   it('does not wire Codex when its notify slot belongs to another integration', async () => {

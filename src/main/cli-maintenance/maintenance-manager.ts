@@ -24,7 +24,7 @@ export function validateMaintenanceRequest(value: unknown): CliMaintenanceReques
   if (!value || typeof value !== 'object') throw new Error('Choose a CLI and environment.');
   const r = value as CliMaintenanceRequest;
   if (typeof r.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(r.id)) throw new Error('Invalid maintenance request id.');
-  if (!['claude', 'codex', 'opencode'].includes(r.tool)) throw new Error('This CLI does not support updates in Tether.');
+  if (!CLI_TOOL_REGISTRY[r.tool]?.maintenance) throw new Error('This CLI does not support updates in Tether.');
   if (r.action !== 'check' && r.action !== 'update') throw new Error('Invalid maintenance action.');
   if (!CLI_TOOL_REGISTRY[r.tool].maintenance?.methods.some(m => m.id === r.method)) throw new Error('Choose a supported update method.');
   for (const key of ['environmentId', 'sessionId', 'workspace'] as const) {

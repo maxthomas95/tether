@@ -55,7 +55,7 @@ import {
   removeSessionFromTree,
 } from './lib/layout-tree';
 import type { PaneLocation } from './lib/layout-tree';
-import { toolSupportsHistory } from '../shared/cli-tools';
+import { CLI_TOOL_REGISTRY, toolSupportsHistory } from '../shared/cli-tools';
 import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
 import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
 import { nextDuplicateLabel } from './utils/duplicate-label';
@@ -1899,7 +1899,7 @@ export function App() {
         { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
         { label: 'Duplicate Session', onClick: () => { if (activeSessionId) handleDuplicate(activeSessionId); }, disabled: !activeSession || !!activeSession.alwaysOnId },
-        { label: 'Check / Update CLI...', onClick: () => { if (activeSessionId) setMaintenanceTarget({ sessionId: activeSessionId }); }, disabled: !activeSession || !['claude', 'codex', 'opencode'].includes(activeSession.cliTool ?? 'claude') },
+        { label: 'Check / Update CLI...', onClick: () => { if (activeSessionId) setMaintenanceTarget({ sessionId: activeSessionId }); }, disabled: !activeSession || !CLI_TOOL_REGISTRY[activeSession.cliTool ?? 'claude'].maintenance },
         { separator: true },
         { label: 'Next Pane', shortcut: formatChord(resolvedBindings['session.next']) || undefined, onClick: shortcutActions.onNextSession, disabled: !layoutState.root || getLeaves(layoutState.root).length < 2 },
         { label: 'Previous Pane', shortcut: formatChord(resolvedBindings['session.prev']) || undefined, onClick: shortcutActions.onPrevSession, disabled: !layoutState.root || getLeaves(layoutState.root).length < 2 },

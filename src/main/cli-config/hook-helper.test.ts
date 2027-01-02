@@ -32,9 +32,10 @@ function runHelper(args: {
   socket: string;
   token: string;
   sessionId: string;
-  mode: '--claude' | '--codex' | '--codex-hook';
+  mode: '--claude' | '--codex' | '--codex-hook' | '--grok';
   payload: unknown;
   events: HookEvent[];
+  env?: Record<string, string>;
 }): Promise<HelperResult> {
   // NOSONAR(typescript:S4036)
   const child = spawn(process.execPath, [helperPath, args.mode, ...(args.mode === '--codex' ? [JSON.stringify(args.payload)] : [])], {
@@ -43,10 +44,11 @@ function runHelper(args: {
       TETHER_HOOK_SOCKET: args.socket,
       TETHER_HOOK_TOKEN: args.token,
       TETHER_SESSION_ID: args.sessionId,
+      ...args.env,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  if (args.mode === '--claude' || args.mode === '--codex-hook') {
+  if (args.mode !== '--codex') {
     child.stdin.write(JSON.stringify(args.payload));
     child.stdin.end();
   } else {
@@ -80,6 +82,43 @@ describe('tether-cli-hook helper (end-to-end against the bridge)', () => {
       expect(JSON.stringify(result.events)).not.toContain('SECRET');
     },
   );
+
+  it.each([
+    [{ hook_event_name: 'SessionStart', source: 'new' }, 'session_start'],
+    [{ hook_event_name: 'UserPromptSubmit', prompt: 'SECRET' }, 'turn_start'],
+    [{ hook_event_name: 'PostToolUse', tool_response: 'SECRET' }, 'tool_complete'],
+    [{ hook_event_name: 'PermissionDenied' }, 'tool_complete'],
+    [{ hook_event_name: 'Stop', reason: 'end_turn', last_assistant_message: 'SECRET' }, 'turn_complete'],
+    [{ hook_event_name: 'StopFailure', error_details: 'SECRET' }, 'turn_complete'],
+    [{ hook_event_name: 'StopCancelled', reason: 'user_interrupt' }, 'turn_interrupted'],
+    [{ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'SECRET' }, 'permission_prompt'],
+    [{ hook_event_name: 'Notification', notificationType: 'idle_prompt' }, 'idle_prompt'],
+    [{ hook_event_name: 'Notification', notification_type: 'task_complete' }, null],
+    [{ hook_event_name: 'SessionEnd' }, null],
+  ])('maps the Grok event %j to %s without forwarding its content', async (payload, type) => {
+    const events: HookEvent[] = [];
+    const bridge = await createHookBridge((e) => events.push(e));
+    handles.push(bridge);
+    const result = await runHelper({
+      socket: bridge.socketPath, token: bridge.token, sessionId: 'grok-1', mode: '--grok', events,
+      payload: { ...payload, session_id: 'grok-uuid' },
+    });
+    expect(result).toMatchObject({ exitCode: 0, output: '' });
+    expect(result.events.map(e => e.type)).toEqual(type ? [type] : []);
+    if (type) expect(result.events[0]).toMatchObject({ source: 'grok', payload: { session_id: 'grok-uuid' } });
+    expect(JSON.stringify(result.events)).not.toContain('SECRET');
+  });
+
+  it('ignores Tether’s Claude hooks when Grok is the one running them', async () => {
+    const events: HookEvent[] = [];
+    const bridge = await createHookBridge((e) => events.push(e));
+    handles.push(bridge);
+    const result = await runHelper({
+      socket: bridge.socketPath, token: bridge.token, sessionId: 'grok-1', mode: '--claude', events,
+      payload: { hook_event_name: 'Stop', session_id: 'grok-uuid' }, env: { GROK_HOOK_EVENT: 'stop' },
+    });
+    expect(result).toMatchObject({ exitCode: 0, events: [], output: '' });
+  });
 
   it('classifies Claude Notification(permission_prompt) and posts it', async () => {
     const events: HookEvent[] = [];

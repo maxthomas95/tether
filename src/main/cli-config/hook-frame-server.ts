@@ -45,7 +45,7 @@ export interface HookEvent {
   tetherSessionId: string;
   type: HookEventType;
   /** Source CLI tool that emitted the event. Used for logging/diagnostics. */
-  source: 'claude' | 'codex' | 'unknown';
+  source: 'claude' | 'codex' | 'grok' | 'unknown';
   /** Raw payload from the CLI, preserved for downstream consumers if needed. */
   payload?: Record<string, unknown>;
 }
@@ -237,7 +237,7 @@ export function handleConnection(
       writeFrame({ id, error: { code: -32602, message: 'unknown hook event type' } });
       return;
     }
-    const source = req.source === 'claude' || req.source === 'codex' ? req.source : 'unknown';
+    const source = req.source === 'claude' || req.source === 'codex' || req.source === 'grok' ? req.source : 'unknown';
     const payload = typeof req.payload === 'object' && req.payload !== null
       ? req.payload as Record<string, unknown>
       : undefined;

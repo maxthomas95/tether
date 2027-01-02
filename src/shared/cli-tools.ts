@@ -1,6 +1,6 @@
-export type CliToolId = 'claude' | 'codex' | 'copilot' | 'opencode' | 'custom';
+export type CliToolId = 'claude' | 'codex' | 'copilot' | 'opencode' | 'grok' | 'custom';
 
-export type MaintainableCliTool = 'claude' | 'codex' | 'opencode';
+export type MaintainableCliTool = 'claude' | 'codex' | 'opencode' | 'grok';
 export type CliUpdateMethod = 'native' | 'npm' | 'brew' | 'brew-latest' | 'winget';
 export interface CliMaintenanceMethod {
   id: CliUpdateMethod;
@@ -14,7 +14,7 @@ export interface CliToolDef {
   displayName: string;
   binaryName: string;
   supportsSessionResume: boolean;
-  historyProvider?: 'claude' | 'codex' | 'copilot' | 'opencode';
+  historyProvider?: 'claude' | 'codex' | 'copilot' | 'opencode' | 'grok';
   commonFlags: Array<{ flag: string; label: string }>;
   launchOptions?: CliLaunchOption[];
   maintenance?: { methods: CliMaintenanceMethod[] };
@@ -118,6 +118,25 @@ export const CLI_TOOL_REGISTRY: Record<CliToolId, CliToolDef> = {
       { flag: '--print-logs', label: 'Print logs to stderr' },
     ],
   },
+  grok: {
+    id: 'grok',
+    displayName: 'Grok Build',
+    binaryName: 'grok',
+    launchOptions: [
+      { flag: '--model', shortFlag: '-m', label: 'Model', placeholder: 'CLI default', hint: 'Enter a model ID from `grok models`. Leave empty to use Grok’s configured default.' },
+    ],
+    maintenance: { methods: [
+      { id: 'native', label: 'Grok updater', file: 'grok', args: ['update'] },
+    ] },
+    supportsSessionResume: true,
+    historyProvider: 'grok',
+    commonFlags: [
+      { flag: '--always-approve', label: 'Approve all tool use' },
+      { flag: '--permission-mode plan', label: 'Plan mode' },
+      { flag: '--no-alt-screen', label: 'Disable alternate screen' },
+      { flag: '--no-subagents', label: 'Disable subagents' },
+    ],
+  },
   custom: {
     id: 'custom',
     displayName: 'Custom',
@@ -196,7 +215,8 @@ export function buildCliArgsForTool(
     resumeToolSessionId?: string | null;
   } = {},
 ): string[] {
-  if (cliTool === 'claude') {
+  // Grok takes Claude's flags: --session-id names a new conversation, --resume reopens one.
+  if (cliTool === 'claude' || cliTool === 'grok') {
     const args = [...cliArgs];
     if (options.resumeToolSessionId) {
       args.push('--resume', options.resumeToolSessionId);

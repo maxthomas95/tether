@@ -6,6 +6,7 @@ const BADGE_LABELS: Record<CliToolId, string> = {
   codex: 'Codex',
   copilot: 'Copilot',
   opencode: 'OpenCode',
+  grok: 'Grok',
   custom: 'Custom',
 };
 

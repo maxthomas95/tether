@@ -57,7 +57,11 @@ const INTERRUPT_KEYS: ReadonlySet<string> = new Set([String.fromCodePoint(0x1b),
 // environment without hooks — is NOT hookCapable
 // and falls back to cadence inference, so it never gets stuck "running" for
 // the full TURN_SAFETY_TIMEOUT.
-const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex']);
+const HOOK_ENABLED_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'codex', 'grok']);
+
+// CLIs that redraw a spinner for as long as a turn runs, so a long silence
+// means a lost completion hook.
+const SPINNER_CLIS: ReadonlySet<CliToolId> = new Set<CliToolId>(['claude', 'grok']);
 
 // OSC sequences that AI CLIs (notably Claude Code) emit at end-of-turn.
 //   ESC ] 9 ; <text> BEL          — desktop notification
@@ -575,11 +579,12 @@ export class StatusDetector {
   }
 
   /**
-   * A hook-confirmed Claude turn is in progress, no subagent is reported
+   * A hook-confirmed Claude or Grok turn is in progress, no subagent is reported
    * running, and no inferred-turn safety timer already covers it.
    */
   private isWatchdogEligible(sessionId: string): boolean {
-    return this.cliTools.get(sessionId) === 'claude'
+    const cli = this.cliTools.get(sessionId);
+    return !!cli && SPINNER_CLIS.has(cli)
       && this.states.get(sessionId) === 'running'
       && this.isHookCapable(sessionId)
       && this.hookStatusObserved.has(sessionId)

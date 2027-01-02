@@ -13,6 +13,7 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 | OpenCode | Native local SQLite database | Completed `step-finish` records with provider/model, input, output, cache and reasoning tokens, and CLI-reported cost. |
 | Legacy Crush | Local `crush.db` | Session snapshots with CLI-reported cost; exact event-day timing may be unavailable. |
 | Copilot CLI | Not available | Its supported history source does not report token usage. |
+| Grok Build | Not available yet | Use `/usage` inside Grok. |
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 

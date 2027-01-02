@@ -15,6 +15,7 @@ import { codexTranscriptExists } from '../codex/transcripts';
 import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
 import { copilotTranscriptExists } from '../copilot/transcripts';
 import { detectNewCopilotSession, releaseCopilotSessionClaim } from '../copilot/session-watcher';
+import { getGrokHome, grokTranscriptExists } from '../grok/transcripts';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../opencode/session-watcher';
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
@@ -35,7 +36,7 @@ import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareL
 import type { LaunchSnapshotRow } from '../db/database';
 
 const log = createLogger('session');
-const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'copilot', 'opencode', 'custom'];
+const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'copilot', 'opencode', 'grok', 'custom'];
 
 function parseStringArray(value: string | undefined): string[] {
   if (!value) return [];
@@ -532,6 +533,10 @@ export class SessionManager {
     const event: HookEvent = typeof eventOrSessionId === 'string'
       ? { tetherSessionId: eventOrSessionId, type: maybeType as HookEvent['type'], source: 'unknown' }
       : eventOrSessionId;
+    if (event.source === 'grok') {
+      this.handleGrokEvent(event);
+      return;
+    }
     const { tetherSessionId, type } = event;
     const session = this.sessions.get(tetherSessionId);
     if (!session || session.state === 'stopped' || session.state === 'dead') return;
@@ -552,6 +557,72 @@ export class SessionManager {
       return;
     }
     // auth_success and any future event types fall through silently.
+  }
+
+  /**
+   * Grok's hooks are matched to a pane by conversation id. Tether pins that id
+   * at launch, and Grok can serve several windows from one background process
+   * (`features.shared_daemon`), whose inherited Tether env names only the pane
+   * that started it.
+   */
+  private handleGrokEvent(event: HookEvent): void {
+    const nativeId = event.payload?.session_id;
+    if (typeof nativeId !== 'string') return;
+    const fromSubagent = Boolean(boundedMetadataString(event.payload?.agent_type, 64));
+    const session = this.findGrokSession(event, nativeId, fromSubagent);
+    if (!session) return;
+    const { id } = session;
+    if (fromSubagent) {
+      // A subagent's own turns are not the pane's. Its permission prompt is
+      // the exception: it waits on the user in this pane.
+      if (event.type === 'permission_prompt') statusDetector.markPermissionWaiting(id);
+      else if (event.type === 'tool_complete' && statusDetector.getWaitingReason(id) === 'permission') statusDetector.markTurnStarted(id);
+      return;
+    }
+    switch (event.type) {
+      case 'permission_prompt':
+        statusDetector.markPermissionWaiting(id);
+        break;
+      case 'turn_start':
+      case 'tool_complete':
+        statusDetector.markTurnStarted(id);
+        break;
+      case 'session_start':
+      case 'turn_complete':
+      case 'turn_interrupted':
+      case 'idle_prompt':
+        statusDetector.markTurnComplete(id);
+        break;
+    }
+  }
+
+  private findGrokSession(event: HookEvent, nativeId: string, fromSubagent: boolean): Session | null {
+    const isLiveGrok = (s: Session | undefined): s is Session =>
+      s?.cliTool === 'grok' && s.state !== 'stopped' && s.state !== 'dead';
+    const origin = this.sessions.get(event.tetherSessionId);
+    const pane = isLiveGrok(origin) ? origin : null;
+    if (pane?.toolSessionId === nativeId) return pane;
+    const owner = [...this.sessions.values()].find(s => isLiveGrok(s) && s.toolSessionId === nativeId);
+    if (owner) return owner;
+    if (!pane || fromSubagent) return pane;
+    return this.adoptGrokConversation(pane, nativeId, event) ? pane : null;
+  }
+
+  /**
+   * `/clear` and an in-pane `/resume` move the pane to another conversation,
+   * and Grok reports only the new one starting. A nested `grok -p` looks the
+   * same, but it can only run while this pane's own turn is in progress.
+   */
+  private adoptGrokConversation(session: Session, nativeId: string, event: HookEvent): boolean {
+    if (event.type !== 'session_start' && event.type !== 'turn_start') return false;
+    if (!NATIVE_SESSION_ID_RE.test(nativeId)) return false;
+    const inTurn = statusDetector.isHookDriven(session.id)
+      && (statusDetector.getState(session.id) === 'running' || statusDetector.getWaitingReason(session.id) === 'permission');
+    if (inTurn) return false;
+    session.toolSessionId = nativeId;
+    log.info('Grok conversation switched in pane', { id: session.id });
+    this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
+    return true;
   }
 
   private handleCodexStatusEvent(session: Session, event: HookEvent): boolean {
@@ -957,12 +1028,20 @@ export class SessionManager {
         toolSessionId = requestedResumeId;
         session.resumed = true;
       }
+      if (cliTool === 'grok') {
+        if (requestedResumeId && grokTranscriptExists(opts.workingDir, requestedResumeId, getGrokHome(resolvedEnv))) {
+          resumeId = requestedResumeId;
+          session.resumed = true;
+        }
+        // Like Claude, a fresh Grok conversation takes an id we choose.
+        toolSessionId = resumeId ?? uuidv4();
+      }
       if (requestedResumeId && !resumeId) session.resumeOutcome = 'fresh';
       session.toolSessionId = toolSessionId || null;
     }
 
     const remote = !(transport instanceof LocalTransport);
-    if (remote && (cliTool === 'claude' || cliTool === 'codex' || cliTool === 'opencode')) {
+    if (remote && (cliTool === 'claude' || cliTool === 'codex' || cliTool === 'opencode' || cliTool === 'grok')) {
       // Remote history belongs to the remote CLI, not this machine. Pass the
       // exact saved id through and let the CLI report missing history rather
       // than silently opening an unrelated conversation.
@@ -971,7 +1050,7 @@ export class SessionManager {
         toolSessionId = requestedResumeId;
         // Remote CLIs can start fresh even with a saved id. Never claim success from the request alone.
         session.resumeOutcome = 'requested';
-      } else if (cliTool === 'claude') {
+      } else if (cliTool === 'claude' || cliTool === 'grok') {
         toolSessionId = uuidv4();
       }
       session.toolSessionId = toolSessionId || null;

@@ -175,7 +175,7 @@ describe('loading and saving', () => {
     });
     expect(api.quota.setEnabled).toHaveBeenCalledWith(false);
     expect(api.config.setDefaultEnvVars).toHaveBeenCalledWith({ A: '1' });
-    expect(api.config.setDefaultCliFlagsForTool).toHaveBeenCalledTimes(4);
+    expect(api.config.setDefaultCliFlagsForTool).toHaveBeenCalledTimes(5);
     expect(api.vault.setConfig).toHaveBeenCalled();
     expect(api.notifications.setPrefs).toHaveBeenCalledWith(DEFAULT_NOTIFICATION_PREFS);
     expect(settingsChanged).toHaveBeenCalledTimes(1);

@@ -6,6 +6,7 @@
 //   node index.js --claude        # reads Claude hook payload from stdin
 //   node index.js --codex <json>  # Codex notify passes payload as argv[1]
 //   node index.js --codex-hook    # reads Codex lifecycle hook payload from stdin
+//   node index.js --grok          # reads Grok Build hook payload from stdin
 //
 // Environment (set by Tether at CLI spawn time, inherited through the CLI
 // process to this helper):
@@ -86,12 +87,20 @@ if (!SOCKET || !TOKEN || !SESSION_ID) {
 }
 
 const mode = process.argv[2];
-if (mode !== '--claude' && mode !== '--codex' && mode !== '--codex-hook') {
+if (mode !== '--claude' && mode !== '--codex' && mode !== '--codex-hook' && mode !== '--grok') {
   dbg('exit-bad-mode');
   process.exit(0);
 }
 
-const source = mode === '--claude' ? 'claude' : 'codex';
+// Grok also runs the hooks in Claude's settings.json, including ours. It has
+// its own entries for the same events, so drop this copy.
+if (mode === '--claude' && process.env.GROK_HOOK_EVENT) {
+  dbg('exit-claude-hook-run-by-grok');
+  process.exit(0);
+}
+
+const SOURCES = { '--claude': 'claude', '--codex': 'codex', '--codex-hook': 'codex', '--grok': 'grok' };
+const source = SOURCES[mode];
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -167,6 +176,36 @@ function classifyCodexHook(payload) {
   return CODEX_HOOK_EVENTS[payload.hook_event_name] || null;
 }
 
+const GROK_HOOK_EVENTS = {
+  SessionStart: 'session_start',
+  UserPromptSubmit: 'turn_start',
+  PostToolUse: 'tool_complete',
+  PostToolUseFailure: 'tool_complete',
+  PermissionDenied: 'tool_complete',
+  Stop: 'turn_complete',
+  // Like Claude, Grok runs these INSTEAD of Stop: an API error, or a turn cut
+  // short by Ctrl+C or a declined permission prompt.
+  StopFailure: 'turn_complete',
+  StopCancelled: 'turn_interrupted',
+};
+
+function classifyGrok(payload) {
+  if (payload.hook_event_name !== 'Notification') return GROK_HOOK_EVENTS[payload.hook_event_name] || null;
+  const notificationType = payload.notification_type || payload.notificationType;
+  return notificationType === 'permission_prompt' || notificationType === 'idle_prompt' ? notificationType : null;
+}
+
+function grokHookMetadata(payload) {
+  // Identifiers and enum-like fields only; prompts, tool input and replies stay out.
+  return {
+    session_id: cappedString(payload.session_id, 256),
+    hook_event_name: cappedString(payload.hook_event_name, 128),
+    agent_type: cappedString(payload.agent_type || payload.subagentType, 64),
+    source: cappedString(payload.source, 64),
+    reason: cappedString(payload.reason, 64),
+  };
+}
+
 function cappedString(value, max) {
   if (typeof value !== 'string') return undefined;
   return value.length > max ? value.slice(0, max) : value;
@@ -209,12 +248,19 @@ function claudeHookMetadata(payload) {
   };
 }
 
+const HANDLERS = {
+  '--claude': { classify: classifyClaude, metadata: claudeHookMetadata },
+  '--codex': { classify: classifyCodex, metadata: codexNotifyMetadata },
+  '--codex-hook': { classify: classifyCodexHook, metadata: codexHookMetadata },
+  '--grok': { classify: classifyGrok, metadata: grokHookMetadata },
+};
+
 async function main() {
   let payloadText = '';
-  if (mode === '--claude' || mode === '--codex-hook') {
-    payloadText = await readStdin();
-  } else {
+  if (mode === '--codex') {
     payloadText = process.argv[3] || '';
+  } else {
+    payloadText = await readStdin();
   }
 
   let payload;
@@ -222,11 +268,8 @@ async function main() {
   catch { dbg('exit-bad-json', { rawLen: payloadText.length }); process.exit(0); }
   if (!payload || typeof payload !== 'object') { dbg('exit-payload-not-object'); process.exit(0); }
 
-  const type = source === 'claude'
-    ? classifyClaude(payload)
-    : mode === '--codex-hook'
-      ? classifyCodexHook(payload)
-      : classifyCodex(payload);
+  const { classify, metadata } = HANDLERS[mode];
+  const type = classify(payload);
   if (!type) {
     dbg('exit-unclassified', {
       hookEventName: payload.hook_event_name,
@@ -235,11 +278,7 @@ async function main() {
     });
     process.exit(0);
   }
-  const forwardedPayload = source === 'codex'
-    ? mode === '--codex-hook'
-      ? codexHookMetadata(payload)
-      : codexNotifyMetadata(payload)
-    : claudeHookMetadata(payload);
+  const forwardedPayload = metadata(payload);
   dbg('classified', { type });
 
   // Connect, auth, send, exit. Hard 1s timeout on the whole round-trip —

@@ -133,6 +133,11 @@ vi.mock('../copilot/session-watcher', () => ({
   releaseCopilotSessionClaim: vi.fn(),
 }));
 
+vi.mock('../grok/transcripts', () => ({
+  getGrokHome: (env: Record<string, string>) => env.GROK_HOME ?? '/home/.grok',
+  grokTranscriptExists: vi.fn(() => false),
+}));
+
 vi.mock('../opencode/transcripts', () => ({
   opencodeTranscriptExists: vi.fn(async () => false),
 }));
@@ -156,6 +161,7 @@ import { SessionManager, findVaultRefInSession } from './session-manager';
 import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
 import { detectNewCopilotSession } from '../copilot/session-watcher';
 import { detectNewOpencodeSession } from '../opencode/session-watcher';
+import { grokTranscriptExists } from '../grok/transcripts';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
@@ -215,6 +221,112 @@ describe('SessionManager', () => {
 
   afterEach(() => {
     manager.dispose();
+  });
+
+  describe('Grok Build', () => {
+    const SAVED = '11111111-2222-4333-8444-555555555555';
+    const CLEARED = '22222222-2222-4333-8444-555555555555';
+    const startOptions = () => transportHarness.state.startImpl.mock.lastCall?.[0] as TransportStartOptions;
+    const status = (id: string) => [statusDetector.getState(id), statusDetector.getWaitingReason(id)];
+
+    async function launch(cb = callbacks()) {
+      const session = await manager.createSession({ workingDir: '/work', cliTool: 'grok' }, cb);
+      statusDetector.setHookCapable(session.id, true);
+      const nativeId = session.toolSessionId!;
+      const send = (type: string, sessionId = nativeId, extra: { pane?: string; agent_type?: string } = {}) => manager.handleHookEvent({
+        tetherSessionId: extra.pane ?? session.id, source: 'grok', type: type as 'turn_start',
+        payload: { session_id: sessionId, ...(extra.agent_type ? { agent_type: extra.agent_type } : {}) },
+      });
+      send('session_start');
+      return { session, nativeId, send, cb };
+    }
+
+    it('pins an id for a fresh conversation and resumes a saved one', async () => {
+      const fresh = await manager.createSession({ workingDir: '/work', cliTool: 'grok' }, callbacks());
+      expect(startOptions()).toMatchObject({ binaryName: 'grok', toolSessionId: fresh.toolSessionId, resumeToolSessionId: undefined });
+      expect(fresh.claudeSessionId).toBeNull();
+
+      vi.mocked(grokTranscriptExists).mockReturnValueOnce(true);
+      await manager.createSession({ workingDir: '/work', cliTool: 'grok', resumeToolSessionId: SAVED, env: { GROK_HOME: '/other' } }, callbacks());
+      expect(grokTranscriptExists).toHaveBeenLastCalledWith('/work', SAVED, '/other');
+      expect(startOptions()).toMatchObject({ toolSessionId: SAVED, resumeToolSessionId: SAVED });
+    });
+
+    it('starts fresh under a new id when the saved conversation is gone', async () => {
+      const session = await manager.createSession({ workingDir: '/work', cliTool: 'grok', resumeToolSessionId: SAVED }, callbacks());
+      expect(startOptions().resumeToolSessionId).toBeUndefined();
+      expect(session.toolSessionId).not.toBe(SAVED);
+      expect(session.resumeOutcome).toBe('fresh');
+    });
+
+    it.each(['ssh', 'coder'])('passes a saved id to a %s host and pins a fresh one', async type => {
+      envState.type = type;
+      await manager.createSession({ environmentId: 'env', workingDir: 'ws::/work', cliTool: 'grok', resumeToolSessionId: SAVED }, callbacks());
+      expect(startOptions().resumeToolSessionId).toBe(SAVED);
+      await manager.createSession({ environmentId: 'env', workingDir: 'ws::/work', cliTool: 'grok' }, callbacks());
+      expect(startOptions().toolSessionId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(remoteUsageService.start).not.toHaveBeenCalled();
+    });
+
+    it('follows a turn through permission, completion and interruption', async () => {
+      const { session, send } = await launch();
+      expect(status(session.id)).toEqual(['waiting', 'idle']);
+      send('turn_start');
+      expect(status(session.id)).toEqual(['running', undefined]);
+      send('permission_prompt');
+      expect(status(session.id)).toEqual(['waiting', 'permission']);
+      send('tool_complete');
+      expect(status(session.id)).toEqual(['running', undefined]);
+      send('turn_complete');
+      expect(status(session.id)).toEqual(['waiting', 'idle']);
+      send('turn_start');
+      send('turn_interrupted');
+      expect(status(session.id)).toEqual(['waiting', 'idle']);
+    });
+
+    it('follows /clear to the new conversation, and ignores the old one after that', async () => {
+      const { session, nativeId, send, cb } = await launch();
+      send('session_start', CLEARED);
+      expect(session.toolSessionId).toBe(CLEARED);
+      expect(cb.onUpdate).toHaveBeenLastCalledWith(session.id, expect.objectContaining({ toolSessionId: CLEARED }));
+      send('turn_start', CLEARED);
+      send('turn_complete', nativeId);
+      expect(status(session.id)).toEqual(['running', undefined]);
+    });
+
+    it.each(['turn_start', 'permission_prompt'])('ignores a nested grok started during the pane’s own turn (%s)', async before => {
+      const { session, nativeId, send } = await launch();
+      send('turn_start');
+      send(before);
+      const during = status(session.id);
+      for (const type of ['session_start', 'turn_start', 'turn_complete']) send(type, CLEARED);
+      expect(session.toolSessionId).toBe(nativeId);
+      expect(status(session.id)).toEqual(during);
+    });
+
+    it('matches events by conversation when a shared process carries another pane’s env', async () => {
+      const a = await launch();
+      const b = await launch();
+      b.send('turn_start', b.nativeId, { pane: a.session.id });
+      expect(status(b.session.id)).toEqual(['running', undefined]);
+      expect(status(a.session.id)).toEqual(['waiting', 'idle']);
+      expect(a.session.toolSessionId).toBe(a.nativeId);
+    });
+
+    it('lets a subagent ask for permission but not end or move the turn', async () => {
+      const { session, nativeId, send } = await launch();
+      const child = (type: string) => send(type, CLEARED, { agent_type: 'explore' });
+      child('turn_start');
+      expect(status(session.id)).toEqual(['waiting', 'idle']);
+      send('turn_start');
+      child('turn_complete');
+      expect(status(session.id)).toEqual(['running', undefined]);
+      child('permission_prompt');
+      expect(status(session.id)).toEqual(['waiting', 'permission']);
+      child('tool_complete');
+      expect(status(session.id)).toEqual(['running', undefined]);
+      expect(session.toolSessionId).toBe(nativeId);
+    });
   });
 
   describe('session creation cancellation', () => {

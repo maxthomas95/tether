@@ -24,7 +24,7 @@ during shutdown.
 Other fields:
 
 - **Environment** — Local, SSH, or Coder (see [Environments](environments.md))
-- **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), [OpenCode](#multi-cli-support), or a [Custom](#multi-cli-support) binary
+- **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), [OpenCode](#multi-cli-support), [Grok Build](#multi-cli-support), or a [Custom](#multi-cli-support) binary
 - **Label** — optional display name (defaults to the directory name)
 - **Always on** — keep this session running whenever Tether is open (see [Always-on sessions](#always-on-sessions))
 - **Launch profile** — preset env vars and CLI flags (see [Settings](settings.md#launch-profiles))
@@ -56,7 +56,7 @@ read failure ends that watcher without interrupting the running CLI.
 
 With [CLI hooks](settings.md#cli-hooks) on, Tether follows a Claude Code pane when you run `/clear` or switch conversations with `/resume` inside it: status, usage, subagent rows and the conversation that restart or workspace restore reopens all move to the new conversation. Without hooks (including Coder sessions), the pane stays tied to the conversation it was launched with.
 
-For local Claude Code, Codex CLI, GitHub Copilot CLI, and OpenCode sessions, use **Resume conversation** in the launcher to choose history for the working directory. Tether uses `claude --resume <id>`, `codex resume <id>`, `copilot --resume <id>`, or `opencode --session <id>`. The conversation picker is local-only.
+For local Claude Code, Codex CLI, GitHub Copilot CLI, OpenCode, and Grok Build sessions, use **Resume conversation** in the launcher to choose history for the working directory. Tether uses `claude --resume <id>`, `codex resume <id>`, `copilot --resume <id>`, `opencode --session <id>`, or `grok --resume <id>`. The conversation picker is local-only.
 
 A local session's right-click menu also has **Resume previous conversation...**. It opens the chosen conversation as a new session in the same directory and environment, keeping the original session's launch profile and its session-specific environment and CLI flag overrides, as **Duplicate** does.
 
@@ -106,7 +106,7 @@ Choose **Copy handoff instructions** from its menu in the sidebar and paste the 
 
 - The folder must already be trusted by Claude Code. The session opens once when you create it so you can answer that prompt.
 - Claude Code decides what a message may do. With permission prompts on, the session stops and asks as it would for you. A session that skips permission prompts may hold a message until you approve it.
-- Codex CLI, GitHub Copilot CLI and OpenCode can be always on, but have no equivalent messaging.
+- Codex CLI, GitHub Copilot CLI, OpenCode and Grok Build can be always on, but have no equivalent messaging.
 
 ## Multi-CLI Support
 
@@ -118,7 +118,18 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures the conversation ID once the first prompt is sent, hooks-based status detection. |
 | **GitHub Copilot CLI** | Resume support, transcript browsing. |
 | **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
+| **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions. No usage or quota tracking yet. See [Grok Build](#grok-build). |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
+
+### Grok Build
+
+Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview), then restart Tether so it finds the command. The first session opens your browser to sign in.
+
+- **Folder trust:** Grok asks once per folder whether you trust it. Your hooks, including Tether's status hooks, run only in folders you trust. With **CLI hooks** on, Grok may ask in folders where it otherwise would not.
+- **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
+- **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
+- **Clearing:** when hooks are on, Tether follows `/clear` to the new conversation, so a restart resumes that one.
+- **Remote sessions:** SSH and Coder sessions resume their saved conversation ID. If it no longer exists there, Grok opens its own session picker.
 
 ## Session States
 
@@ -240,7 +251,7 @@ Missing measurements appear as **Unknown**. Press **Esc** or click outside to cl
 
 ### Checking and updating a session's CLI
 
-Choose **Check / update CLI…** from a Codex, Claude Code, or OpenCode session's menu.
+Choose **Check / update CLI…** from a Codex, Claude Code, OpenCode, or Grok Build session's menu.
 The maintenance terminal uses that session's machine or Coder workspace and its
 launch environment. Check the executable path and version before updating, and
 choose the update method matching your installation. Existing conversations keep
