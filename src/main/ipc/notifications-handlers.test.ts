@@ -5,6 +5,9 @@ const registry = vi.hoisted<IpcRegistry>(() => ({ handlers: new Map(), listeners
 vi.mock('electron', () => ({
   ...makeElectronMockBase(registry),
   Notification: { isSupported: () => true },
+  nativeImage: {
+    createFromBuffer: vi.fn((buf: Buffer) => buf),
+  },
   safeStorage: {
     isEncryptionAvailable: () => true,
     encryptString: (value: string) => Buffer.from('enc:' + value),
@@ -82,6 +85,9 @@ describe('notifications-handlers', () => {
         onError: false,
         onBell: true,
         suppressWhenFocused: false,
+        taskbarBadge: false,
+        soundOnWaiting: true,
+        soundOnFinished: true,
         webhook: {
           url: ' https://example.test/hook ',
           token: 'webhook-secret',
@@ -96,6 +102,9 @@ describe('notifications-handlers', () => {
       expect(dbState.config['notifications.onError']).toBe('false');
       expect(dbState.config['notifications.onBell']).toBe('true');
       expect(dbState.config['notifications.suppressWhenFocused']).toBe('false');
+      expect(dbState.config['notifications.taskbarBadge']).toBe('false');
+      expect(dbState.config['notifications.soundOnWaiting']).toBe('true');
+      expect(dbState.config['notifications.soundOnFinished']).toBe('true');
       expect(dbState.config['notifications.webhook.url']).toBe('https://example.test/hook');
       expect(dbState.config['notifications.webhook.token']).toBe('tether-safe:v1:ZW5jOndlYmhvb2stc2VjcmV0');
       expect(dbState.config['notifications.webhook.onWaiting']).toBe('true');
@@ -128,6 +137,14 @@ describe('notifications-handlers', () => {
         { id: 'sess-1', muted: true },
         { id: 'sess-2', muted: false },
       ]);
+    });
+  });
+
+  describe('TASKBAR_SET_BADGE', () => {
+    it('registers the taskbar badge listener without throwing on valid or invalid payloads', () => {
+      expect(() => harness.emit(IPC.TASKBAR_SET_BADGE, { kind: 'blocked', count: 2 })).not.toThrow();
+      expect(() => harness.emit(IPC.TASKBAR_SET_BADGE, { kind: 'none', count: 0 })).not.toThrow();
+      expect(() => harness.emit(IPC.TASKBAR_SET_BADGE, null)).not.toThrow();
     });
   });
 });

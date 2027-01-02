@@ -28,6 +28,7 @@ import type {
   DisplayRepairResult,
   WaitingReason,
   NotificationPrefs,
+  TaskbarBadgeState,
 } from '../shared/types';
 
 const api: TetherAPI = {
@@ -338,6 +339,8 @@ const api: TetherAPI = {
       ipcRenderer.invoke(IPC.USAGE_GET_ALL),
     refresh: (sessionId?: string): Promise<UsageInfo> =>
       ipcRenderer.invoke(IPC.USAGE_REFRESH, sessionId),
+    refreshPrices: (): Promise<UsageInfo> =>
+      ipcRenderer.invoke(IPC.USAGE_REFRESH_PRICES),
     export: (format: UsageExportFormat): Promise<UsageExportResult> =>
       ipcRenderer.invoke(IPC.USAGE_EXPORT, format),
     onUpdate(cb: (info: UsageInfo) => void): () => void {
@@ -387,6 +390,9 @@ const api: TetherAPI = {
     setPrefs: (prefs: NotificationPrefs): Promise<void> => ipcRenderer.invoke(IPC.NOTIFICATIONS_SET_PREFS, prefs),
     setSessionMuted: (sessionId: string, muted: boolean): Promise<void> =>
       ipcRenderer.invoke(IPC.SESSION_SET_NOTIFICATIONS_MUTED, sessionId, muted),
+    setTaskbarBadge: (state: TaskbarBadgeState): void => {
+      ipcRenderer.send(IPC.TASKBAR_SET_BADGE, state);
+    },
     onSessionSelect(cb: (sessionId: string) => void): () => void {
       const h = (_e: Electron.IpcRendererEvent, sessionId: string) => cb(sessionId);
       ipcRenderer.on(IPC.NOTIFICATION_SESSION_SELECT, h);

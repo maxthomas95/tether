@@ -512,7 +512,17 @@ describe('CLI tools section', () => {
 describe('notifications and shortcuts', () => {
   it('saves desktop and webhook notification choices', async () => {
     await render({ initialSection: 'notifications' });
-    for (const label of ['needs you', 'session finishes', 'goes idle', 'exits unexpectedly', 'Notify on terminal bell', 'Suppress notifications']) {
+    for (const label of [
+      'Notify when a session needs you',
+      'Notify when a session finishes',
+      'goes idle',
+      'exits unexpectedly',
+      'Notify on terminal bell',
+      'Suppress notifications',
+      'Show attention badge',
+      'soft chime when a session needs you',
+      'soft chime when a session finishes',
+    ]) {
       await click(checkbox(label));
     }
     await change(byId('-webhook-url'), 'https://hooks.invalid/x');
@@ -522,7 +532,15 @@ describe('notifications and shortcuts', () => {
     }
     await click(footer('Save'));
     expect(api.notifications.setPrefs).toHaveBeenCalledWith({
-      onWaiting: false, onFinished: false, onIdle: true, onError: true, onBell: true, suppressWhenFocused: false,
+      onWaiting: false,
+      onFinished: false,
+      onIdle: true,
+      onError: true,
+      onBell: true,
+      suppressWhenFocused: false,
+      taskbarBadge: false,
+      soundOnWaiting: true,
+      soundOnFinished: true,
       webhook: { url: 'https://hooks.invalid/x', token: 'secret', onWaiting: false, onIdle: true, onDead: true, onBell: true },
     });
   });

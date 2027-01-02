@@ -4,6 +4,7 @@ import type { CliToolUsage, DailyUsage, EnvironmentInfo, EnvironmentUsage } from
 import { CLI_TOOL_REGISTRY } from '../../../shared/cli-tools';
 import type { CliToolId } from '../../../shared/cli-tools';
 import { formatCost, formatTokens } from '../../utils/usage-format';
+import { describePricingHealth } from '../../utils/usage-explorer';
 import {
   computeUsageBudgetStatus,
   usageBudgetAlertsDue,
@@ -214,6 +215,7 @@ export function GlobalUsageFooter({ expanded = true, onOpenHistory, onBudgetCros
     cliToolBreakdownEnabled
     && todayByCliTool.filter(r => r.cost > 0 || r.tokens > 0).length >= 2;
 
+  const pricingNotice = describePricingHealth(usage.pricingHealth, usage.pricesCheckedAt, Date.now());
   const tooltip = [
     `Today:    ${formatCost(todayData.totalCost)}  (${todayData.sessionCount} sessions)`,
     `7 days:   ${formatCost(week.cost)}  (${week.sessions} sessions, ${formatTokens(week.tokens)} tokens)`,
@@ -231,6 +233,7 @@ export function GlobalUsageFooter({ expanded = true, onOpenHistory, onBudgetCros
             : []),
         ]
       : []),
+    ...(pricingNotice ? ['', pricingNotice.message] : []),
     '',
     'Last 7 days:',
     dayList,
@@ -252,7 +255,12 @@ export function GlobalUsageFooter({ expanded = true, onOpenHistory, onBudgetCros
       disabled={!onOpenHistory}
     >
       <div className="global-usage-row">
-        <span className="global-usage-label">Today</span>
+        <span className="global-usage-label">
+          Today
+          {pricingNotice?.severity === 'error' && (
+            <span className="global-usage-health-dot" aria-hidden="true" />
+          )}
+        </span>
         <span className="global-usage-value">{formatCost(todayData.totalCost)}</span>
         {!expanded && <>
           <span className="global-usage-label global-usage-week">7 days</span>

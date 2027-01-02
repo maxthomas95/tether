@@ -17,6 +17,7 @@ export interface ShortcutActions {
   onNextSession: () => boolean;
   onPrevSession: () => boolean;
   onNextWaiting: () => void;
+  onPreviousSession: () => void;
   onToggleSidebar: () => void;
   onStopSession: () => void;
   onOpenSettings: () => void;
@@ -40,40 +41,43 @@ function hasOpenModal(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
+const ACTION_DISPATCH: Record<KeybindingAction, (actions: ShortcutActions) => boolean | void> = {
+  'session.new': actions => actions.onNewSession(),
+  'session.stop': actions => actions.onStopSession(),
+  'search.open': actions => actions.onOpenSearch(),
+  'terminal.find': actions => actions.onFindInTerminal(),
+  'sidebar.toggle': actions => actions.onToggleSidebar(),
+  'settings.open': actions => actions.onOpenSettings(),
+  'shortcuts.show': actions => actions.onShowShortcuts(),
+  'session.next': actions => actions.onNextSession(),
+  'session.prev': actions => actions.onPrevSession(),
+  'session.nextWaiting': actions => actions.onNextWaiting(),
+  'session.lastFocused': actions => actions.onPreviousSession(),
+  'session.switch.1': actions => actions.onSwitchSession(0),
+  'session.switch.2': actions => actions.onSwitchSession(1),
+  'session.switch.3': actions => actions.onSwitchSession(2),
+  'session.switch.4': actions => actions.onSwitchSession(3),
+  'session.switch.5': actions => actions.onSwitchSession(4),
+  'session.switch.6': actions => actions.onSwitchSession(5),
+  'session.switch.7': actions => actions.onSwitchSession(6),
+  'session.switch.8': actions => actions.onSwitchSession(7),
+  'session.switch.9': actions => actions.onSwitchSession(8),
+  'zoom.in': actions => actions.onZoomIn(),
+  'zoom.out': actions => actions.onZoomOut(),
+  'zoom.reset': actions => actions.onZoomReset(),
+  'pane.focus.left': actions => actions.onFocusPaneDirection('left'),
+  'pane.focus.right': actions => actions.onFocusPaneDirection('right'),
+  'pane.focus.up': actions => actions.onFocusPaneDirection('up'),
+  'pane.focus.down': actions => actions.onFocusPaneDirection('down'),
+  'pane.swap.left': actions => actions.onSwapPaneDirection('left'),
+  'pane.swap.right': actions => actions.onSwapPaneDirection('right'),
+  'pane.swap.up': actions => actions.onSwapPaneDirection('up'),
+  'pane.swap.down': actions => actions.onSwapPaneDirection('down'),
+};
+
 /** Runs the action. Returns false when it had nothing to do and the key should pass through. */
 function dispatch(action: KeybindingAction, actions: ShortcutActions): boolean | void {
-  switch (action) {
-    case 'session.new': actions.onNewSession(); return;
-    case 'session.stop': actions.onStopSession(); return;
-    case 'search.open': actions.onOpenSearch(); return;
-    case 'terminal.find': actions.onFindInTerminal(); return;
-    case 'sidebar.toggle': actions.onToggleSidebar(); return;
-    case 'settings.open': actions.onOpenSettings(); return;
-    case 'shortcuts.show': actions.onShowShortcuts(); return;
-    case 'session.next': return actions.onNextSession();
-    case 'session.prev': return actions.onPrevSession();
-    case 'session.nextWaiting': actions.onNextWaiting(); return;
-    case 'session.switch.1': actions.onSwitchSession(0); return;
-    case 'session.switch.2': actions.onSwitchSession(1); return;
-    case 'session.switch.3': actions.onSwitchSession(2); return;
-    case 'session.switch.4': actions.onSwitchSession(3); return;
-    case 'session.switch.5': actions.onSwitchSession(4); return;
-    case 'session.switch.6': actions.onSwitchSession(5); return;
-    case 'session.switch.7': actions.onSwitchSession(6); return;
-    case 'session.switch.8': actions.onSwitchSession(7); return;
-    case 'session.switch.9': actions.onSwitchSession(8); return;
-    case 'zoom.in': actions.onZoomIn(); return;
-    case 'zoom.out': actions.onZoomOut(); return;
-    case 'zoom.reset': actions.onZoomReset(); return;
-    case 'pane.focus.left': return actions.onFocusPaneDirection('left');
-    case 'pane.focus.right': return actions.onFocusPaneDirection('right');
-    case 'pane.focus.up': return actions.onFocusPaneDirection('up');
-    case 'pane.focus.down': return actions.onFocusPaneDirection('down');
-    case 'pane.swap.left': return actions.onSwapPaneDirection('left');
-    case 'pane.swap.right': return actions.onSwapPaneDirection('right');
-    case 'pane.swap.up': return actions.onSwapPaneDirection('up');
-    case 'pane.swap.down': return actions.onSwapPaneDirection('down');
-  }
+  return ACTION_DISPATCH[action](actions);
 }
 
 export function useKeyboardShortcuts(
@@ -99,6 +103,7 @@ export function useKeyboardShortcuts(
       const action = chordLookup.get(chord);
       if (!action) return;
       if (action === 'terminal.find' && (isEditableTarget(e.target) || hasOpenModal())) return;
+      if (action === 'session.lastFocused' && hasOpenModal()) return;
       // Arrow-key chords must not hijack native arrow behavior in
       // non-xterm editable fields (inline rename, dialog inputs).
       if (chord.includes('arrow') && isEditableTarget(e.target)) return;

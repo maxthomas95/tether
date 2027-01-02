@@ -18,7 +18,13 @@ vi.mock('../logger', () => ({
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: mocks.warn, error: vi.fn() }),
 }));
 
-import { getCachedPricingPath, getPricesCheckedAt, refreshPricesInBackground } from './pricing-fetcher';
+import {
+  getCachedPricingPath,
+  getPricesCheckedAt,
+  getPricingHealth,
+  refreshPricesInBackground,
+  resetPricingHealthForTests,
+} from './pricing-fetcher';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TABLE = JSON.stringify({ 'gpt-4o': { input_cost_per_token: 1, output_cost_per_token: 2 } });
@@ -54,6 +60,7 @@ const requestHeaders = () => (mocks.get.mock.calls[0][1] as { headers: Record<st
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetPricingHealthForTests();
   mocks.userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-pricing-'));
 });
 
@@ -141,6 +148,23 @@ describe('background pricing refresh', () => {
     await expect(refreshPricesInBackground()).resolves.toBe(false);
 
     expect(getPricesCheckedAt()).toBe('2026-11-30T23:12:00.000Z');
+    expect(getPricingHealth()).toMatchObject({
+      checkedAt: '2026-11-30T23:12:00.000Z',
+      lastError: 'HTTP 500',
+    });
+    expect(getPricingHealth().lastErrorAt).toBeTruthy();
+  });
+
+  it('bypasses the throttle when forced and clears a recorded error on success', async () => {
+    fs.writeFileSync(metaPath(), JSON.stringify({ lastFetched: Date.now() - 1000, etag: '"v1"' }));
+    respondWith({ status: 503 });
+    await expect(refreshPricesInBackground({ force: true })).resolves.toBe(false);
+    expect(getPricingHealth().lastError).toBe('HTTP 503');
+
+    respondWith({ status: 304 });
+    await expect(refreshPricesInBackground({ force: true })).resolves.toBe(false);
+    expect(getPricingHealth().lastError).toBeNull();
+    expect(getPricingHealth().lastErrorAt).toBeNull();
   });
 
   it('abandons a response larger than the size cap', async () => {

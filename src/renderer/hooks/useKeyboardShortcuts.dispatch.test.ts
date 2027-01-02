@@ -16,6 +16,7 @@ const EXPECTED: Record<KeybindingAction, [keyof ShortcutActions, ...unknown[]]> 
   'session.next': ['onNextSession'],
   'session.prev': ['onPrevSession'],
   'session.nextWaiting': ['onNextWaiting'],
+  'session.lastFocused': ['onPreviousSession'],
   'session.switch.1': ['onSwitchSession', 0],
   'session.switch.2': ['onSwitchSession', 1],
   'session.switch.3': ['onSwitchSession', 2],

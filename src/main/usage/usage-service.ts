@@ -13,7 +13,7 @@ import { getDb, scheduleSaveDb, type PersistedSessionUsage } from '../db/databas
 import { aggregateByEnvironment } from './env-aggregator';
 import { aggregateByCliTool } from './cli-tool-aggregator';
 import { calculateMessageCost, getModelPricingBasis } from './model-pricing';
-import { getPricesCheckedAt } from './pricing-fetcher';
+import { getPricesCheckedAt, getPricingHealth } from './pricing-fetcher';
 import { mergeUsagePricingBasis } from '../../shared/types';
 import type {
   SessionUsage,
@@ -840,6 +840,7 @@ export class UsageService {
       totalCost,
       lastUpdated: new Date().toISOString(),
       pricesCheckedAt: getPricesCheckedAt(),
+      pricingHealth: getPricingHealth(),
     };
   }
 
@@ -1301,6 +1302,11 @@ export class UsageService {
     }
     if (repriced === 0) return;
     log.info('Repriced usage that had an approximate price', { sessions: repriced });
+    this.notifyUpdate();
+  }
+
+  /** Broadcast updated pricing-health status to listeners after a background or manual check. */
+  notifyPricingStatus(): void {
     this.notifyUpdate();
   }
 

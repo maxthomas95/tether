@@ -21,6 +21,7 @@ const beta = session('beta', { cliTool: 'claude', environmentId: 'remote', worki
 const snapshot: UsageInfo = { sessions: { alpha, beta }, daily: [], byEnvironment: [], byCliTool: [], totalCost: 3, lastUpdated: null };
 let view: ReturnType<typeof createView>;
 let getAll: ReturnType<typeof vi.fn>;
+let refreshPrices: ReturnType<typeof vi.fn>;
 let listSessions: ReturnType<typeof vi.fn>;
 let listEnvironments: ReturnType<typeof vi.fn>;
 let listeners: Set<(info: UsageInfo) => void>;
@@ -32,9 +33,10 @@ beforeEach(() => {
   close = vi.fn();
   listeners = new Set();
   getAll = vi.fn().mockResolvedValue(snapshot);
+  refreshPrices = vi.fn().mockResolvedValue(snapshot);
   listSessions = vi.fn().mockResolvedValue([{ id: 'alpha', label: 'Alpha' }, { id: 'beta', label: 'Beta' }]);
   listEnvironments = vi.fn().mockResolvedValue([{ id: 'local', name: 'Local' }, { id: 'remote', name: 'Remote' }]);
-  window.electronAPI = { usage: { getAll, onUpdate: (fn: (info: UsageInfo) => void) => { listeners.add(fn); return () => listeners.delete(fn); } },
+  window.electronAPI = { usage: { getAll, refreshPrices, onUpdate: (fn: (info: UsageInfo) => void) => { listeners.add(fn); return () => listeners.delete(fn); } },
     session: { list: listSessions }, environment: { list: listEnvironments } } as unknown as typeof window.electronAPI;
 });
 afterEach(async () => { await view.dispose(); vi.useRealTimers(); });
@@ -162,5 +164,22 @@ describe('usage history interactions', () => {
     expect(close).toHaveBeenCalledTimes(2);
     await click(view.container.querySelector<HTMLElement>('.dialog-overlay')!);
     expect(close).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows a pricing health banner on failure and clears it after refreshing prices', async () => {
+    getAll.mockResolvedValueOnce({
+      ...snapshot,
+      pricingHealth: { checkedAt: null, lastErrorAt: '2026-09-08T11:00:00Z', lastError: 'HTTP 503' },
+    });
+    refreshPrices.mockResolvedValueOnce({
+      ...snapshot,
+      pricesCheckedAt: '2026-09-08T12:00:00Z',
+      pricingHealth: { checkedAt: '2026-09-08T12:00:00Z', lastErrorAt: null, lastError: null },
+    });
+    await render();
+    expect(view.container.textContent).toContain('HTTP 503');
+    await click(button(view.container, 'Refresh prices'));
+    expect(refreshPrices).toHaveBeenCalledOnce();
+    expect(view.container.textContent).not.toContain('HTTP 503');
   });
 });

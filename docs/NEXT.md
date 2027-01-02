@@ -10,6 +10,9 @@
 - **Exact status:** Claude Code, Codex and Antigravity now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
 - **Finished or needs you:** the sidebar tells them apart, shows how long each session has been in its state, and keeps quiet sessions quiet. Click the pill beside **Settings** for a **While you were away** list. Sessions in your home folder no longer sit under a `~` heading.
 - **Go anywhere with Ctrl+P:** type a session, a command, or a folder you used before. Pressing Enter on a folder starts a session with the settings you used there last time.
+- **Previous session with Ctrl+Tab:** toggle back and forth between your two most recently focused sessions (remappable in **Settings → Shortcuts** and available in the **Session** menu).
+- **Taskbar badge and soft chimes:** on Windows, Tether's taskbar icon shows an amber **!** when a session needs you or a blue **✓** when unseen work finishes. Optional gentle chimes in **Settings → Notifications** (with **Test** buttons) work even with Windows desktop notifications turned off.
+- **API price-list health and manual refresh:** if fetching updated API pricing fails or the cached table goes stale, **Usage history** and session details show why and offer a **Refresh prices** button to retry right away.
 - **Folders on SSH machines:** New session lists the folders on the machine and the ones you used there before, so you don't have to type the path.
 - **A color per machine:** a small mark in the sidebar and a line on top of each terminal. Change it by editing the environment.
 - **Smaller usage block:** one line per provider at the bottom of the sidebar. Click it for the details.

@@ -21,6 +21,7 @@ function makeActions(): ShortcutActions {
     onNextSession: vi.fn(),
     onPrevSession: vi.fn(),
     onNextWaiting: vi.fn(),
+    onPreviousSession: vi.fn(),
     onToggleSidebar: vi.fn(),
     onStopSession: vi.fn(),
     onOpenSettings: vi.fn(),
@@ -106,6 +107,20 @@ describe('useKeyboardShortcuts', () => {
     const modalEvent = keydown(window, 'F', { ctrlKey: true, shiftKey: true });
     expect(modalEvent.defaultPrevented).toBe(false);
     expect(actions.onFindInTerminal).not.toHaveBeenCalled();
+
+    const modalPrevEvent = keydown(window, 'Tab', { ctrlKey: true });
+    expect(modalPrevEvent.defaultPrevented).toBe(false);
+    expect(actions.onPreviousSession).not.toHaveBeenCalled();
+  });
+
+  it('switches to the previous session on Ctrl+Tab without stealing Shift+Tab', () => {
+    const shiftTab = keydown(window, 'Tab', { shiftKey: true });
+    expect(shiftTab.defaultPrevented).toBe(false);
+    expect(actions.onPreviousSession).not.toHaveBeenCalled();
+
+    const ctrlTab = keydown(window, 'Tab', { ctrlKey: true });
+    expect(ctrlTab.defaultPrevented).toBe(true);
+    expect(actions.onPreviousSession).toHaveBeenCalledOnce();
   });
 
   it('allows xterm helper textareas and blocks pane arrows in ordinary inputs', () => {

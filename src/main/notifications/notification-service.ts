@@ -48,7 +48,7 @@ export type SessionSelectCallback = (sessionId: string) => void;
 export type NotificationKind = 'waiting' | 'finished' | 'idle' | 'error' | 'bell';
 
 /** Maps each notification kind to the prefs flag that gates it. */
-const KIND_TO_PREF: Record<NotificationKind, keyof Omit<NotificationPrefs, 'suppressWhenFocused'>> = {
+const KIND_TO_PREF: Record<NotificationKind, 'onWaiting' | 'onFinished' | 'onIdle' | 'onError' | 'onBell'> = {
   waiting: 'onWaiting',
   finished: 'onFinished',
   idle: 'onIdle',
@@ -263,6 +263,9 @@ export function readPrefsFromConfig(config: Record<string, string | undefined>):
     onError:             readBool(config['notifications.onError'],             DEFAULT_NOTIFICATION_PREFS.onError),
     onBell:              readBool(config['notifications.onBell'],              DEFAULT_NOTIFICATION_PREFS.onBell),
     suppressWhenFocused: readBool(config['notifications.suppressWhenFocused'], DEFAULT_NOTIFICATION_PREFS.suppressWhenFocused),
+    taskbarBadge:        readBool(config['notifications.taskbarBadge'],        DEFAULT_NOTIFICATION_PREFS.taskbarBadge),
+    soundOnWaiting:      readBool(config['notifications.soundOnWaiting'],      DEFAULT_NOTIFICATION_PREFS.soundOnWaiting),
+    soundOnFinished:     readBool(config['notifications.soundOnFinished'],     DEFAULT_NOTIFICATION_PREFS.soundOnFinished),
     webhook: {
       url:       (config['notifications.webhook.url'] ?? DEFAULT_NOTIFICATION_PREFS.webhook.url).trim(),
       token:     decryptConfigValue('notifications.webhook.token', config['notifications.webhook.token'] ?? '').trim(),
@@ -284,6 +287,9 @@ export function writePrefsToConfig(
   config['notifications.onError']             = prefs.onError             ? 'true' : 'false';
   config['notifications.onBell']              = prefs.onBell              ? 'true' : 'false';
   config['notifications.suppressWhenFocused'] = prefs.suppressWhenFocused ? 'true' : 'false';
+  config['notifications.taskbarBadge']        = prefs.taskbarBadge        ? 'true' : 'false';
+  config['notifications.soundOnWaiting']      = prefs.soundOnWaiting      ? 'true' : 'false';
+  config['notifications.soundOnFinished']     = prefs.soundOnFinished     ? 'true' : 'false';
   config['notifications.webhook.url']         = prefs.webhook.url.trim();
   config['notifications.webhook.token']       = encryptConfigValue('notifications.webhook.token', prefs.webhook.token?.trim() ?? '');
   config['notifications.webhook.onWaiting']   = prefs.webhook.onWaiting   ? 'true' : 'false';

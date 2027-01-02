@@ -13,7 +13,7 @@ interface Props {
 }
 
 export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, session, environment }: Readonly<Props>) {
-  const { usage, enabled } = useSessionUsage(sessionId);
+  const { usage, enabled, pricingHealth } = useSessionUsage(sessionId);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [config, setConfig] = useState<InspectorConfig>({
     cliHooksEnabled: false,
@@ -64,6 +64,7 @@ export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, sess
     environment,
     remoteStatus: collectionStatus,
     usage,
+    pricingHealth,
     config,
   });
   let collectionTitle: string | undefined;
@@ -84,6 +85,14 @@ export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, sess
       )}
       {view.usageAvailable && view.collectionUnavailable && (
         <span className="pane-status-strip-item pane-status-strip-stale">Last collected</span>
+      )}
+      {showTotals && !view.collectionUnavailable && view.pricingNotice && (
+        <span
+          className="pane-status-strip-item pane-status-strip-stale"
+          title={view.pricingNotice.message}
+        >
+          {view.pricingNotice.shortLabel}
+        </span>
       )}
       {showTotals && (
         <>

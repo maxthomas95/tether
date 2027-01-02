@@ -1,4 +1,5 @@
-import type { EnvironmentInfo, SessionInfo, SessionUsage } from '../../shared/types';
+import type { EnvironmentInfo, PricingHealth, SessionInfo, SessionUsage } from '../../shared/types';
+import { describePricingHealth, type PricingHealthNotice } from './usage-explorer';
 
 export type CodexActivityPhase =
   | 'running'
@@ -46,6 +47,7 @@ export interface InspectorViewModel {
   messageLabel: string;
   usageAvailable: boolean;
   collectionUnavailable: boolean;
+  pricingNotice: PricingHealthNotice | null;
   sections: Array<{ title: string; rows: InspectorRow[] }>;
 }
 
@@ -138,6 +140,18 @@ function costDescription(usage: SessionUsage | null, cliReported: boolean) {
   return { costSourceLabel: 'API equivalent', costBasis: 'API-equivalent estimate; not a subscription invoice' };
 }
 
+function pricingListRows(
+  pricingNotice: PricingHealthNotice | null,
+  pricingHealth: PricingHealth | undefined,
+  cliReported: boolean,
+): InspectorRow[] {
+  if (pricingNotice) return [{ label: 'API Price List', value: pricingNotice.message }];
+  if (!cliReported && pricingHealth?.checkedAt) {
+    return [{ label: 'API Price List', value: `Current (checked ${pricingHealth.checkedAt.slice(0, 10)})` }];
+  }
+  return [];
+}
+
 function activityRows(activity: CodexSessionActivity | undefined, hookHealth: HookHealthStatus): InspectorRow[] {
   return [
     { label: 'Hook Health', value: hookHealthLabel(hookHealth) },
@@ -156,16 +170,19 @@ export function buildInspectorViewModel(args: {
   environment?: EnvironmentInfo;
   remoteStatus?: NonNullable<SessionInfo['remoteUsageStatus']>;
   usage: SessionUsage | null;
+  pricingHealth?: PricingHealth;
   config: InspectorConfig;
 }): InspectorViewModel {
-  const { nativeSessionId, tetherSessionId, session, environment, config } = args;
+  const { nativeSessionId, tetherSessionId, session, environment, pricingHealth, config } = args;
   const remoteStatus = args.remoteStatus ?? session?.remoteUsageStatus;
   const collectionUnavailable = args.usage?.collectionStatus === 'unavailable' || remoteStatus === 'unavailable';
   const usage = args.usage?.collectionStatus === 'unavailable' && !args.usage.observedAt ? null : args.usage;
   const usageAvailable = usage !== null;
   const messageCount = usage?.messageCount ?? null;
   const costLabel = usageAvailable ? formatCost(usage.totalCost) : 'Unknown';
-  const { costSourceLabel, costBasis } = costDescription(usage, args.usage?.costSource === 'reported');
+  const cliReported = args.usage?.costSource === 'reported';
+  const { costSourceLabel, costBasis } = costDescription(usage, cliReported);
+  const pricingNotice = cliReported ? null : describePricingHealth(pricingHealth, pricingHealth?.checkedAt, Date.now());
   const cliTool = session?.cliTool ?? args.usage?.cliTool ?? 'claude';
   const isCodex = cliTool === 'codex';
   const launchProfile = session?.launchProfileName ?? 'Default';
@@ -205,6 +222,7 @@ export function buildInspectorViewModel(args: {
 
   const totals: InspectorRow[] = [
     { label: 'Usage Tracking', value: usageTrackingLabel(collectionUnavailable, usageAvailable, remoteStatus, environment), muted: !usageAvailable || collectionUnavailable },
+    ...pricingListRows(pricingNotice, pricingHealth, cliReported),
     { label: 'Cost', value: costLabel, muted: !usageAvailable },
     { label: 'Cost Basis', value: costBasis },
     { label: 'Messages', value: messageCount === null ? 'Unknown' : String(messageCount), muted: messageCount === null },
@@ -223,6 +241,7 @@ export function buildInspectorViewModel(args: {
     messageLabel: messageCountLabel(messageCount),
     usageAvailable,
     collectionUnavailable,
+    pricingNotice,
     sections,
   };
 }

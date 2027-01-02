@@ -25,6 +25,7 @@ import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { TerminalCursorStyle } from '../hooks/useTerminalManager';
 import { VaultLoginControls } from './VaultLoginControls';
 import { FLAG_TOOLS, buildLaunchProfileOptions } from '../utils/launch-profile-options';
+import { playNotificationChime } from '../utils/notification-chime';
 
 const CLI_TOOL_IDS = Object.keys(CLI_TOOL_REGISTRY) as CliToolId[];
 const DEFAULT_PROVIDER_URLS: Partial<Record<GitProviderType, string>> = {
@@ -554,7 +555,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     terminal: 'terminal cursor font size scrollback blink',
     sessions: 'profiles environment variables hooks advanced',
     'cli-tools': 'claude codex grok antigravity agy gemini google opencode copilot cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
-    notifications: 'notifications alerts sound waiting idle webhook',
+    notifications: 'notifications alerts sound chime taskbar badge waiting idle webhook',
     shortcuts: 'shortcuts keyboard keybindings remap',
     integrations: 'integrations git github ado gitea vault ssh known hosts',
     usage: 'usage quota tokens cost budget export',
@@ -1437,6 +1438,67 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               <p className="form-hint">
                 If you&rsquo;re already looking at Tether, the OS toast is redundant. Turn this off if
                 you want the alert even when the window has focus.
+              </p>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 20 }}>
+              <div className="form-label settings-subheading">
+                Taskbar badge &amp; sound chimes
+              </div>
+              <p className="form-hint" style={{ marginBottom: 12 }}>
+                Quieter attention cues that still work even when Windows desktop notifications are off.
+              </p>
+
+              <label className="form-radio-label">
+                <input
+                  type="checkbox"
+                  checked={notificationPrefs.taskbarBadge}
+                  onChange={e => setNotificationPrefs(p => ({ ...p, taskbarBadge: e.target.checked }))}
+                />
+                Show attention badge on taskbar icon
+              </label>
+              <p className="form-hint">
+                Adds an amber <strong>!</strong> badge when a session needs you, or a blue <strong>✓</strong> badge when
+                unseen work finishes (Windows).
+              </p>
+
+              <div className="form-row" style={{ marginTop: 10, justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="form-radio-label">
+                  <input
+                    type="checkbox"
+                    checked={notificationPrefs.soundOnWaiting}
+                    onChange={e => setNotificationPrefs(p => ({ ...p, soundOnWaiting: e.target.checked }))}
+                  />
+                  Play a soft chime when a session needs you
+                </label>
+                <button
+                  type="button"
+                  className="form-btn"
+                  onClick={() => playNotificationChime('waiting')}
+                >
+                  Test
+                </button>
+              </div>
+
+              <div className="form-row" style={{ marginTop: 8, justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="form-radio-label">
+                  <input
+                    type="checkbox"
+                    checked={notificationPrefs.soundOnFinished}
+                    onChange={e => setNotificationPrefs(p => ({ ...p, soundOnFinished: e.target.checked }))}
+                  />
+                  Play a soft chime when a session finishes
+                </label>
+                <button
+                  type="button"
+                  className="form-btn"
+                  onClick={() => playNotificationChime('finished')}
+                >
+                  Test
+                </button>
+              </div>
+              <p className="form-hint">
+                Respects per-session mute, parked sessions, and focus suppression above.
               </p>
             </div>
 

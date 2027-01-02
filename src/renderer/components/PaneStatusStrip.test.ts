@@ -147,4 +147,23 @@ describe.each(['claude', 'codex', 'opencode'] as const)('%s usage strip availabi
     expect(container.textContent).toBe('Usage unavailable');
     expect(container.textContent).not.toContain('$');
   });
+
+  it('surfaces a failed API price check for estimated sessions but not CLI-reported ones', async () => {
+    await renderUsage(usage);
+    await act(async () => {
+      for (const callback of listeners) {
+        callback({
+          sessions: { [usage.sessionId]: { ...usage, cliTool } },
+          daily: [],
+          byEnvironment: [],
+          byCliTool: [],
+          totalCost: 0.25,
+          lastUpdated: '',
+          pricingHealth: { checkedAt: null, lastErrorAt: '2027-01-01T12:00:00Z', lastError: 'HTTP 503' },
+        });
+      }
+    });
+    expect(container.textContent).toContain('Price check failed');
+    expect(await inspectorValue('API Price List')).toContain('HTTP 503');
+  });
 });

@@ -288,6 +288,12 @@ export interface NotificationPrefs {
   onBell: boolean;
   /** When true, suppress notifications while the main window is focused. */
   suppressWhenFocused: boolean;
+  /** Show an overlay badge on the Windows taskbar icon when sessions need attention. */
+  taskbarBadge: boolean;
+  /** Play a gentle chime when a session needs you (permission, question, sign-in, error). */
+  soundOnWaiting: boolean;
+  /** Play a gentle chime when a session finishes its turn. */
+  soundOnFinished: boolean;
   /** Generic outbound webhook for session state/event notifications. Blank URL disables posting. */
   webhook: {
     url: string;
@@ -307,6 +313,9 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   onError: false,
   onBell: false,
   suppressWhenFocused: true,
+  taskbarBadge: true,
+  soundOnWaiting: false,
+  soundOnFinished: false,
   webhook: {
     token: '',
     url: '',
@@ -594,6 +603,15 @@ export interface DailyUsage {
   byCliTool?: DailyCliToolUsage[];
 }
 
+export interface PricingHealth {
+  /** ISO timestamp of the last confirmed-current price check, or null if never fetched. */
+  checkedAt: string | null;
+  /** ISO timestamp of the last failed refresh attempt (cleared on success), or null. */
+  lastErrorAt: string | null;
+  /** Short safe description of the last failed refresh, or null. */
+  lastError: string | null;
+}
+
 export interface UsageInfo {
   sessions: Record<string, SessionUsage>;
   daily: DailyUsage[];
@@ -605,6 +623,8 @@ export interface UsageInfo {
   lastUpdated: string | null;
   /** When the API price list was last confirmed current. */
   pricesCheckedAt?: string | null;
+  /** Health of the background LiteLLM API price-list refresh. */
+  pricingHealth?: PricingHealth;
 }
 
 export type UsageExportFormat = 'csv' | 'json';
@@ -660,6 +680,13 @@ export interface HostVerifyRequest {
   username?: string;
   /** OpenSSH SHA256 fingerprint body, displayed as `SHA256:<value>`. */
   keyHash: string;
+}
+
+export type TaskbarBadgeKind = 'none' | 'blocked' | 'finished';
+
+export interface TaskbarBadgeState {
+  kind: TaskbarBadgeKind;
+  count: number;
 }
 
 export interface DiagnosticsExportResult {
@@ -889,6 +916,7 @@ export interface TetherAPI {
     getSession(sessionId: string): Promise<SessionUsage | null>;
     getAll(): Promise<UsageInfo>;
     refresh(sessionId?: string): Promise<UsageInfo>;
+    refreshPrices(): Promise<UsageInfo>;
     export(format: UsageExportFormat): Promise<UsageExportResult>;
     onUpdate(cb: (info: UsageInfo) => void): () => void;
   };
@@ -922,6 +950,7 @@ export interface TetherAPI {
     getPrefs(): Promise<NotificationPrefs>;
     setPrefs(prefs: NotificationPrefs): Promise<void>;
     setSessionMuted(sessionId: string, muted: boolean): Promise<void>;
+    setTaskbarBadge(state: TaskbarBadgeState): void;
     /**
      * Fires when the user clicks a desktop notification. Renderer should
      * focus the corresponding session (and un-maximize its pane if needed).

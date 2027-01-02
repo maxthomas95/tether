@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { SessionUsage } from '../../shared/types';
+import type { PricingHealth, SessionUsage } from '../../shared/types';
 
 /**
  * Subscribes to per-session usage updates filtered by sessionId.
@@ -9,8 +9,10 @@ import type { SessionUsage } from '../../shared/types';
 export function useSessionUsage(sessionId: string | undefined): {
   usage: SessionUsage | null;
   enabled: boolean;
+  pricingHealth?: PricingHealth;
 } {
   const [usage, setUsage] = useState<SessionUsage | null>(null);
+  const [pricingHealth, setPricingHealth] = useState<PricingHealth | undefined>(undefined);
   const [enabled, setEnabled] = useState(true);
   const settingsGenerationRef = useRef(0);
   const usageGenerationRef = useRef(0);
@@ -55,6 +57,7 @@ export function useSessionUsage(sessionId: string | undefined): {
       updated = true;
       const sessionUsage = info.sessions[sessionId] ?? null;
       setUsage(sessionUsage);
+      if (info.pricingHealth !== undefined) setPricingHealth(info.pricingHealth);
     });
 
     return () => {
@@ -63,5 +66,5 @@ export function useSessionUsage(sessionId: string | undefined): {
     };
   }, [sessionId, enabled]);
 
-  return { usage, enabled };
+  return { usage, enabled, pricingHealth };
 }

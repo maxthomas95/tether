@@ -20,6 +20,7 @@ A shortcut that Tether uses is not also sent to the CLI. For example, **Ctrl+B**
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+1** through **Ctrl+9** | Switch to the first through ninth visible session in sidebar order; sessions in collapsed groups are skipped |
+| **Ctrl+Tab** | Switch back to the previously focused session (press again to toggle between your two most recent sessions) |
 | **Ctrl+Shift+A** | Jump to the next session that needs you or has finished, in the [attention queue](sessions.md#attention-queue), skipping parked sessions. |
 
 ## Split Panes

@@ -65,12 +65,14 @@ import { nextDuplicateLabel, nextNumberedLabel } from './utils/duplicate-label';
 import type { RecentProject } from './utils/recent-projects';
 import { buildSessionRestartOptions } from './utils/session-restart';
 import { attentionQueue, nextInQueue } from './utils/attention-queue';
+import { previousFocusedSession, pruneSessionHistory, recordSessionFocus } from './utils/session-history';
 import { isSessionActive, isSessionWorking } from './utils/session-status';
 import { runBatch, summarizeBatch, type BatchStepResult } from './utils/session-batch';
 import { groupSessions, isHomeGroup, namedGroupsFor, repoGroupKey, reorderRepoPrefs, sessionsForEnvironment, sortRepoGroupEntries, sortSessionsByPref, toggleSetMember, visibleSessionAt, withKnownGroups } from './utils/sidebar-order';
 import { namedGroupId, sidebarGroupKey } from '../shared/session-groups';
 import { useSessionGroups } from './hooks/useSessionGroups';
 import { useSeenSessions } from './hooks/useSeenSessions';
+import { useAttentionAlerts } from './hooks/useAttentionAlerts';
 import { useSavedFlag } from './hooks/useSavedFlag';
 import { MoveToGroupDialog } from './components/sidebar/MoveToGroupDialog';
 import {
@@ -323,6 +325,18 @@ export function App() {
     ? findLeaf(layoutState.root, layoutState.focusedPaneId)
     : null;
   const activeSessionId = focusedLeaf?.sessionId ?? null;
+  const [focusHistory, setFocusHistory] = useState<readonly string[]>([]);
+  const openSessionIds = useMemo(() => new Set(sessions.map(s => s.id)), [sessions]);
+  useEffect(() => {
+    setFocusHistory(prev => pruneSessionHistory(prev, openSessionIds));
+  }, [openSessionIds]);
+  useEffect(() => {
+    setFocusHistory(prev => recordSessionFocus(prev, activeSessionId));
+  }, [activeSessionId]);
+  const previousSessionId = useMemo(
+    () => previousFocusedSession(focusHistory, activeSessionId, openSessionIds),
+    [focusHistory, activeSessionId, openSessionIds],
+  );
   const savedSplit = useMemo(() => {
     const root = sessions.reduce<LayoutNode | null>(
       (node, s) => s.alwaysOnId ? removeSessionFromTree(node, s.id) : node, splitLayoutState.root,
@@ -1254,10 +1268,14 @@ export function App() {
   // Sessions that ask for the user, for the sidebar pill, its list, the
   // keyboard shortcut and the Session menu item.
   const attention = useMemo(() => attentionQueue(sessions, seenSessionIds), [sessions, seenSessionIds]);
+  useAttentionAlerts(sessions, attention);
   const handleJumpToNextWaiting = useCallback(() => {
     const nextId = nextInQueue(attention, activeSessionId);
     if (nextId) handleActivateFromSearch(nextId);
   }, [attention, activeSessionId, handleActivateFromSearch]);
+  const handleSwitchToPreviousSession = useCallback(() => {
+    if (previousSessionId) handleActivateFromSearch(previousSessionId);
+  }, [previousSessionId, handleActivateFromSearch]);
   const handleMarkFinishedSeen = useCallback(() => {
     markSeen(new Set(attention.filter(item => item.kind === 'finished').map(item => item.session.id)));
   }, [attention, markSeen]);
@@ -1580,7 +1598,8 @@ export function App() {
       focusPane: termManager.focusPane,
     }),
     onNextWaiting: handleJumpToNextWaiting,
-  }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, canvasEnabled, canvasState, handleOpenTerminalSearch]);
+    onPreviousSession: handleSwitchToPreviousSession,
+  }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, handleSwitchToPreviousSession, canvasEnabled, canvasState, handleOpenTerminalSearch]);
 
   useKeyboardShortcuts(shortcutActions, resolvedBindings, maintenanceTarget === null && !workspaceRecipes.isOpen && !workspaceRecipes.busy);
 
@@ -1793,6 +1812,7 @@ export function App() {
         { label: 'Go to Session, Project or Command...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true) },
         { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !(canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId) },
         { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: attention.length === 0 },
+        { label: 'Switch to Previous Session', shortcut: formatChord(resolvedBindings['session.lastFocused']) || undefined, onClick: handleSwitchToPreviousSession, disabled: !previousSessionId },
         { separator: true },
         { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
@@ -1837,7 +1857,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, handleSwitchToPreviousSession, previousSessionId, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
 
   const handlePaneLimitChange = useCallback((limit: number | 'canvas') => {
     if (limit === 'canvas') { handleCanvasMode(true); return; }

@@ -7,7 +7,7 @@ Open Settings with **Ctrl+,**, the button at the bottom of the sidebar, or **Fil
 - [Terminal](#terminal) — terminal font, cursor shape, and scrollback
 - [Sessions](#sessions) — launch profiles, default env vars and status hooks
 - [CLI tools](#cli-tools) — Claude, Codex, Grok, Antigravity, OpenCode and Copilot launch defaults, updates and native controls
-- [Notifications](#notifications) — desktop notification triggers and suppression
+- [Notifications](#notifications) — desktop notifications, taskbar badge, sound chimes and webhooks
 - [Shortcuts](#shortcuts) — keyboard shortcut customization
 - [Integrations](#integrations) — Vault, Git providers, SSH known hosts
 - [Usage](#usage) — cost tracking, history dialog, exports, subscription quota
@@ -314,6 +314,18 @@ Tether can post OS desktop notifications when a session changes state, and it ca
 | **Unexpected exit / Dead** | The CLI exits with a non-zero code and the session state becomes `dead`. Clean exits (`stopped`) stay quiet |
 | **Terminal bell** | The CLI emits an ASCII BEL (`\x07`). Coalesced so a noisy session won't spam your notification center |
 | **Suppress while focused** | When on, notifications are hidden while Tether's window has focus (the sidebar already tells you) |
+
+### Taskbar badge and sound chimes
+
+These quieter cues stay independent of OS desktop notifications, so you can turn OS toasts off and still know when a session needs you.
+
+| Control | What it does |
+|---------|--------------|
+| **Show attention badge on taskbar icon** | On Windows, draws an amber **!** overlay on the taskbar icon while any session needs you, or a blue **✓** overlay when unseen work has finished. Clears once you view the session |
+| **Play a soft chime when a session needs you** | Plays a gentle two-note chime when a session enters a blocked state (permission, question, sign-in, or error). Includes a **Test** button |
+| **Play a soft chime when a session finishes** | Plays a softer single tone when a session finishes its turn. Includes a **Test** button |
+
+Sound chimes respect per-session mute, parked sessions, and **Suppress while focused** above.
 
 The webhook has one **waiting** trigger for both of the first two rows. Its `waitingReason` tells them apart: `permission`, `question`, `auth`, `error`, `done`, or `idle` at an empty prompt.
 

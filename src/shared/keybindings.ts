@@ -9,6 +9,7 @@ export type KeybindingAction =
   | 'session.next'
   | 'session.prev'
   | 'session.nextWaiting'
+  | 'session.lastFocused'
   | 'session.switch.1'
   | 'session.switch.2'
   | 'session.switch.3'
@@ -45,6 +46,7 @@ export const ALL_ACTIONS: KeybindingAction[] = [
   'session.next',
   'session.prev',
   'session.nextWaiting',
+  'session.lastFocused',
   'session.switch.1',
   'session.switch.2',
   'session.switch.3',
@@ -78,6 +80,7 @@ export const DEFAULT_KEYBINDINGS: Record<KeybindingAction, Chord> = {
   'session.next': 'ctrl+arrowdown',
   'session.prev': 'ctrl+arrowup',
   'session.nextWaiting': 'ctrl+shift+a',
+  'session.lastFocused': 'ctrl+tab',
   'session.switch.1': 'ctrl+1',
   'session.switch.2': 'ctrl+2',
   'session.switch.3': 'ctrl+3',
@@ -111,6 +114,7 @@ export const ACTION_LABELS: Record<KeybindingAction, string> = {
   'session.next': 'Focus next pane',
   'session.prev': 'Focus previous pane',
   'session.nextWaiting': 'Jump to Next Waiting Session',
+  'session.lastFocused': 'Switch to previous session',
   'session.switch.1': 'Switch to session 1',
   'session.switch.2': 'Switch to session 2',
   'session.switch.3': 'Switch to session 3',
@@ -143,6 +147,7 @@ export const ACTION_GROUPS: Record<KeybindingAction, ActionGroup> = {
   'session.next': 'Panes',
   'session.prev': 'Panes',
   'session.nextWaiting': 'Session',
+  'session.lastFocused': 'Switch',
   'session.switch.1': 'Switch',
   'session.switch.2': 'Switch',
   'session.switch.3': 'Switch',

@@ -7,8 +7,8 @@ import {
   buildUsageExplorer,
   cacheReadRatio,
   createDefaultUsageExplorerFilters,
+  describePricingHealth,
   projectDisplayName,
-  stalePricesDate,
   type UsageDatePreset,
   type UsageExplorerFilters,
   type UsageExplorerModelRow,
@@ -225,6 +225,16 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
   const [dialogUsage, setDialogUsage] = useState<UsageInfo | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [environments, setEnvironments] = useState<EnvironmentInfo[]>([]);
+  const [refreshingPrices, setRefreshingPrices] = useState(false);
+
+  const handleRefreshPrices = useCallback(() => {
+    if (refreshingPrices) return;
+    setRefreshingPrices(true);
+    void window.electronAPI.usage.refreshPrices?.()
+      .then(info => { if (info) setDialogUsage(info); })
+      .catch(() => {})
+      .finally(() => setRefreshingPrices(false));
+  }, [refreshingPrices]);
 
   useEffect(() => {
     const generation = ++loadGeneration.current;
@@ -297,7 +307,7 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
   const maxDailyCost = Math.max(0, ...explorer.daily.map(day => day.cost));
   const tickInterval = Math.max(1, Math.ceil(explorer.daily.length / 8));
   const repeatedSessions = explorer.sessions.filter(row => row.repeatedCounts).length;
-  const stalePrices = stalePricesDate(dialogUsage?.pricesCheckedAt, Date.now());
+  const pricingNotice = describePricingHealth(dialogUsage?.pricingHealth, dialogUsage?.pricesCheckedAt, Date.now());
   const empty = !dialogUsage || explorer.sessions.length === 0;
 
   const sortHeader = (key: UsageSortKey, label: string) => {
@@ -389,10 +399,18 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
               {repeatedSessions} older Claude {repeatedSessions === 1 ? 'session is' : 'sessions are'} marked “too high”: an earlier Tether version counted some messages more than once. Tether recounts a session when its conversation file is available.
             </p>
           )}
-          {stalePrices && (
-            <p className="form-hint usage-explorer-range-message">
-              API prices were last updated on {stalePrices}, so costs for newer models may be approximate. Tether tries again every few hours.
-            </p>
+          {pricingNotice && (
+            <div className={`usage-explorer-health usage-explorer-health--${pricingNotice.severity}`}>
+              <p className="form-hint usage-explorer-range-message">{pricingNotice.message}</p>
+              <button
+                type="button"
+                className="form-btn"
+                onClick={handleRefreshPrices}
+                disabled={refreshingPrices}
+              >
+                {refreshingPrices ? 'Refreshing…' : 'Refresh prices'}
+              </button>
+            </div>
           )}
 
           <div className="usage-explorer-chart" role="group" aria-label="Daily usage trend">

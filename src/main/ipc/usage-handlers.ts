@@ -11,6 +11,7 @@ import type {
 import type { CodexResetResult } from '../../shared/codex-types';
 import { quotaService } from '../quota/quota-service';
 import { usageService } from '../usage/usage-service';
+import { refreshPricesInBackground } from '../usage/pricing-fetcher';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
 
@@ -58,6 +59,13 @@ export function registerUsageHandlers(ctx: HandlerContext): void {
 
   ipc.handle(IPC.USAGE_REFRESH, async (_event, sessionId?: string): Promise<UsageInfo> => {
     return usageService.refresh(sessionId);
+  });
+
+  ipc.handle(IPC.USAGE_REFRESH_PRICES, async (): Promise<UsageInfo> => {
+    const updated = await refreshPricesInBackground({ force: true });
+    if (updated) usageService.repriceApproximate();
+    else usageService.notifyPricingStatus();
+    return usageService.getAll();
   });
 
   ipc.handle(IPC.USAGE_EXPORT, async (_event, format: UsageExportFormat): Promise<UsageExportResult> => {

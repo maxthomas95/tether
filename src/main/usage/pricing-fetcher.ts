@@ -5,6 +5,7 @@ import https from 'node:https';
 import { createLogger } from '../logger';
 import { reloadPrices } from './model-pricing';
 import { slimPriceTable } from './price-table';
+import type { PricingHealth } from '../../shared/types';
 
 const log = createLogger('pricing-fetcher');
 
@@ -128,41 +129,68 @@ function looksLikeLiteLLMTable(value: unknown): value is Record<string, unknown>
 }
 
 let lastCheckedAt: number | null = null;
+let lastErrorAt: number | null = null;
+let lastError: string | null = null;
+let inFlightRefresh: Promise<boolean> | null = null;
+
+function recordPricingError(reason: string): void {
+  lastError = reason.slice(0, 160);
+  lastErrorAt = Date.now();
+}
+
+function clearPricingError(): void {
+  lastError = null;
+  lastErrorAt = null;
+}
 
 /** When the price list was last confirmed current, or null when it never has been. */
 export function getPricesCheckedAt(): string | null {
   return lastCheckedAt === null ? null : new Date(lastCheckedAt).toISOString();
 }
 
-/**
- * Background pricing refresh. Never throws; logs warnings on failure and
- * leaves the cache untouched, so the bundled JSON keeps driving cost
- * calculations. Resolves true when new prices are in use.
- */
-export async function refreshPricesInBackground(): Promise<boolean> {
+/** Health snapshot for the background LiteLLM pricing refresh. */
+export function getPricingHealth(): PricingHealth {
+  return {
+    checkedAt: getPricesCheckedAt(),
+    lastErrorAt: lastErrorAt === null ? null : new Date(lastErrorAt).toISOString(),
+    lastError,
+  };
+}
+
+export function resetPricingHealthForTests(): void {
+  lastCheckedAt = null;
+  lastErrorAt = null;
+  lastError = null;
+  inFlightRefresh = null;
+}
+
+async function runPricingRefresh(force: boolean): Promise<boolean> {
   try {
     const meta = await readMeta();
     const now = Date.now();
     lastCheckedAt = meta?.lastFetched ?? null;
-    if (meta && now - meta.lastFetched < THROTTLE_MS) {
+    if (!force && meta && now - meta.lastFetched < THROTTLE_MS) {
+      clearPricingError();
       log.debug('skipping refresh — within throttle window', {
         ageMs: now - meta.lastFetched,
       });
       return false;
     }
 
-    log.info('checking LiteLLM for pricing updates');
+    log.info('checking LiteLLM for pricing updates', { force });
     const result = await fetchOnce(meta?.etag ?? null);
 
     if (result.status === 304) {
       log.info('pricing unchanged (304)');
       await writeMeta({ lastFetched: now, etag: meta?.etag ?? null });
       lastCheckedAt = now;
+      clearPricingError();
       return false;
     }
 
     if (result.status !== 200) {
       log.warn('unexpected status from pricing source', { status: result.status });
+      recordPricingError(`HTTP ${result.status}`);
       return false;
     }
 
@@ -172,17 +200,20 @@ export async function refreshPricesInBackground(): Promise<boolean> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.warn('pricing response is not valid JSON', { error: message });
+      recordPricingError('invalid JSON response');
       return false;
     }
 
     if (!looksLikeLiteLLMTable(parsed)) {
       log.warn('pricing response missing sentinel keys, ignoring');
+      recordPricingError('unexpected price-table format');
       return false;
     }
 
     await fs.writeFile(cachePath(CACHE_FILE), JSON.stringify(slimPriceTable(parsed)), 'utf8');
     await writeMeta({ lastFetched: now, etag: result.etag });
     lastCheckedAt = now;
+    clearPricingError();
     log.info('pricing updated', { bytes: result.body.length });
 
     reloadPrices();
@@ -190,8 +221,24 @@ export async function refreshPricesInBackground(): Promise<boolean> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log.warn('pricing refresh failed', { error: message });
+    recordPricingError(message);
     return false;
   }
+}
+
+/**
+ * Background pricing refresh. Never throws; logs warnings on failure and
+ * leaves the cache untouched, so the bundled JSON keeps driving cost
+ * calculations. Pass `{ force: true }` to bypass the 24-hour throttle on an
+ * explicit user retry. Resolves true when new prices are in use.
+ */
+export function refreshPricesInBackground(opts?: { force?: boolean }): Promise<boolean> {
+  if (inFlightRefresh) return inFlightRefresh;
+  const run = runPricingRefresh(Boolean(opts?.force)).finally(() => {
+    if (inFlightRefresh === run) inFlightRefresh = null;
+  });
+  inFlightRefresh = run;
+  return run;
 }
 
 /** Path to the cached pricing JSON, for callers that want to read it. */

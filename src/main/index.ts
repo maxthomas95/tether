@@ -407,6 +407,7 @@ if (app.isPackaged && process.platform === 'win32' && process.argv.includes('--t
     const refreshPrices = () => {
       void refreshPricesInBackground().then((updated) => {
         if (updated) usageService.repriceApproximate();
+        else usageService.notifyPricingStatus();
       });
     };
     refreshPrices();

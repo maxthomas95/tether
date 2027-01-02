@@ -1,4 +1,4 @@
-import { mergeUsagePricingBasis, type CliToolId, type EnvironmentInfo, type SessionInfo, type SessionUsage, type UsageInfo, type UsageModelBreakdown } from '../../shared/types';
+import { mergeUsagePricingBasis, type CliToolId, type EnvironmentInfo, type PricingHealth, type SessionInfo, type SessionUsage, type UsageInfo, type UsageModelBreakdown } from '../../shared/types';
 
 export type UsageDatePreset = 'today' | '7d' | '30d' | 'all' | 'custom';
 export type UsageSortKey = 'lastActivity' | 'cost' | 'tokens' | 'messages' | 'session';
@@ -111,6 +111,43 @@ const STALE_PRICES_MS = 7 * 86_400_000;
 export function stalePricesDate(pricesCheckedAt: string | null | undefined, now: number): string | null {
   if (!pricesCheckedAt || now - Date.parse(pricesCheckedAt) < STALE_PRICES_MS) return null;
   return pricesCheckedAt.slice(0, 10);
+}
+
+export interface PricingHealthNotice {
+  severity: 'error' | 'stale';
+  shortLabel: string;
+  message: string;
+}
+
+/**
+ * Describe an unhealthy or stale API price list for UI banners and tooltips.
+ * Returns null when the price list is current and has no recent fetch error.
+ */
+export function describePricingHealth(
+  health: PricingHealth | undefined,
+  pricesCheckedAt: string | null | undefined,
+  now: number,
+): PricingHealthNotice | null {
+  const checkedAt = health?.checkedAt ?? pricesCheckedAt ?? null;
+  if (health?.lastError) {
+    const suffix = checkedAt
+      ? `Last updated on ${checkedAt.slice(0, 10)} — newer models may use approximate rates.`
+      : 'Using bundled API prices — newer models may use approximate rates.';
+    return {
+      severity: 'error',
+      shortLabel: 'Price check failed',
+      message: `API price refresh failed (${health.lastError}). ${suffix}`,
+    };
+  }
+  const stale = stalePricesDate(checkedAt, now);
+  if (stale) {
+    return {
+      severity: 'stale',
+      shortLabel: 'Prices stale',
+      message: `API prices were last updated on ${stale}, so costs for newer models may be approximate.`,
+    };
+  }
+  return null;
 }
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

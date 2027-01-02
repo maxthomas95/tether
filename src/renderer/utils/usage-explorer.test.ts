@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CliToolId, SessionUsage, UsageInfo } from '../../shared/types';
-import { buildUsageExplorer, cacheReadRatio, createDefaultUsageExplorerFilters, projectDisplayName, stalePricesDate, type UsageExplorerFilters } from './usage-explorer';
+import { buildUsageExplorer, cacheReadRatio, createDefaultUsageExplorerFilters, describePricingHealth, projectDisplayName, stalePricesDate, type UsageExplorerFilters } from './usage-explorer';
 
 function model(model: string, inputTokens: number, outputTokens: number, cost: number, cacheReadTokens = 0, reasoningTokens = 0, cacheCreationTokens = 0) {
   return {
@@ -76,6 +76,40 @@ describe('stalePricesDate', () => {
     expect(stalePricesDate('2026-11-30T23:12:00.000Z', now)).toBe('2026-11-30');
     expect(stalePricesDate('2026-12-31T00:00:00.000Z', now)).toBeNull();
     expect(stalePricesDate(null, now)).toBeNull();
+  });
+});
+
+describe('describePricingHealth', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z');
+
+  it('surfaces fetch errors even when prices were never checked before', () => {
+    expect(describePricingHealth(
+      { checkedAt: null, lastErrorAt: '2027-01-01T11:00:00Z', lastError: 'request timed out' },
+      null,
+      now,
+    )).toEqual({
+      severity: 'error',
+      shortLabel: 'Price check failed',
+      message: 'API price refresh failed (request timed out). Using bundled API prices — newer models may use approximate rates.',
+    });
+  });
+
+  it('surfaces stale dates when no error occurred and stays quiet when fresh', () => {
+    expect(describePricingHealth(
+      { checkedAt: '2026-11-30T23:12:00.000Z', lastErrorAt: null, lastError: null },
+      null,
+      now,
+    )).toEqual({
+      severity: 'stale',
+      shortLabel: 'Prices stale',
+      message: 'API prices were last updated on 2026-11-30, so costs for newer models may be approximate.',
+    });
+
+    expect(describePricingHealth(
+      { checkedAt: '2027-01-01T00:00:00.000Z', lastErrorAt: null, lastError: null },
+      null,
+      now,
+    )).toBeNull();
   });
 });
 

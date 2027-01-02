@@ -20,9 +20,16 @@ const usageServiceMock = vi.hoisted(() => ({
   getSessionUsage: vi.fn(),
   getAll: vi.fn(),
   refresh: vi.fn(),
+  repriceApproximate: vi.fn(),
+  notifyPricingStatus: vi.fn(),
   getEnrichedSessions: vi.fn(),
 }));
 vi.mock('../usage/usage-service', () => ({ usageService: usageServiceMock }));
+
+const pricingFetcherMock = vi.hoisted(() => ({
+  refreshPricesInBackground: vi.fn(),
+}));
+vi.mock('../usage/pricing-fetcher', () => pricingFetcherMock);
 
 const exporterMock = vi.hoisted(() => ({
   serializeUsageCsv: vi.fn(() => 'csv-output'),
@@ -43,6 +50,7 @@ describe('usage-handlers', () => {
     harness.reset();
     Object.values(quotaServiceMock).forEach((m) => m.mockReset());
     Object.values(usageServiceMock).forEach((m) => m.mockReset());
+    pricingFetcherMock.refreshPricesInBackground.mockReset();
     dialogMock.showSaveDialog.mockReset();
     writeFileSyncMock.mockReset();
     exporterMock.serializeUsageCsv.mockClear();
@@ -88,6 +96,21 @@ describe('usage-handlers', () => {
     expect(await harness.invoke(IPC.USAGE_GET_ALL)).toEqual({ all: true });
     await harness.invoke(IPC.USAGE_REFRESH, 'sess-1');
     expect(usageServiceMock.refresh).toHaveBeenCalledWith('sess-1');
+  });
+
+  it('USAGE_REFRESH_PRICES forces a pricing check and reprices or notifies listeners', async () => {
+    usageServiceMock.getAll.mockReturnValue({ refreshedPrices: true });
+    pricingFetcherMock.refreshPricesInBackground.mockResolvedValueOnce(true);
+    expect(await harness.invoke(IPC.USAGE_REFRESH_PRICES)).toEqual({ refreshedPrices: true });
+    expect(pricingFetcherMock.refreshPricesInBackground).toHaveBeenCalledWith({ force: true });
+    expect(usageServiceMock.repriceApproximate).toHaveBeenCalledOnce();
+    expect(usageServiceMock.notifyPricingStatus).not.toHaveBeenCalled();
+
+    usageServiceMock.repriceApproximate.mockReset();
+    pricingFetcherMock.refreshPricesInBackground.mockResolvedValueOnce(false);
+    await harness.invoke(IPC.USAGE_REFRESH_PRICES);
+    expect(usageServiceMock.repriceApproximate).not.toHaveBeenCalled();
+    expect(usageServiceMock.notifyPricingStatus).toHaveBeenCalledOnce();
   });
 
   describe('USAGE_EXPORT', () => {

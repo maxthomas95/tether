@@ -120,6 +120,7 @@ export const IPC = {
   USAGE_GET_SESSION: 'usage:get-session',
   USAGE_GET_ALL: 'usage:get-all',
   USAGE_REFRESH: 'usage:refresh',
+  USAGE_REFRESH_PRICES: 'usage:refresh-prices',
   USAGE_EXPORT: 'usage:export',
   CODEX_ACCOUNT: 'codex:account',
   CODEX_CONFIGURATION: 'codex:configuration',
@@ -162,6 +163,7 @@ export const IPC = {
   NOTIFICATIONS_GET_PREFS: 'notifications:get-prefs',
   NOTIFICATIONS_SET_PREFS: 'notifications:set-prefs',
   SESSION_SET_NOTIFICATIONS_MUTED: 'session:set-notifications-muted',
+  TASKBAR_SET_BADGE: 'taskbar:set-badge',
 
   // Local GIF panel
   GIF_PANEL_GET_SETTINGS: 'gif-panel:get-settings',

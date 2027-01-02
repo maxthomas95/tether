@@ -106,6 +106,7 @@ describe('formatChord', () => {
     expect(formatChord('ctrl+=')).toBe('Ctrl+=');
     expect(formatChord('ctrl+,')).toBe('Ctrl+,');
     expect(formatChord('ctrl+/')).toBe('Ctrl+/');
+    expect(formatChord('ctrl+tab')).toBe('Ctrl+Tab');
     expect(formatChord('alt+f4')).toBe('Alt+F4');
     expect(formatChord('ctrl+alt+shift+meta+x')).toBe('Ctrl+Alt+Shift+Meta+X');
   });
@@ -126,6 +127,7 @@ describe('round-trip parse → format → normalize', () => {
     { event: { key: 'ArrowDown', ctrl: true }, expected: 'ctrl+arrowdown' },
     { event: { key: '1', ctrl: true }, expected: 'ctrl+1' },
     { event: { key: '=', ctrl: true }, expected: 'ctrl+=' },
+    { event: { key: 'Tab', ctrl: true }, expected: 'ctrl+tab' },
   ];
 
   for (const { event, expected } of cases) {
