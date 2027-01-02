@@ -87,3 +87,57 @@ it('shows Antigravity quota groups and remaining percentages alongside Claude', 
     await act(async () => root.unmount());
   }
 });
+
+it('shows the Grok plan window, remaining percent, and last update', async () => {
+  const { container, root } = await renderFooter(quota({
+    fiveHour: { utilization: null, resetsAt: null },
+    sevenDay: { utilization: null, resetsAt: null },
+    grok: {
+      plan: 'Premium', period: 'weekly', usedPercent: 12,
+      resetsAt: '2027-01-08T20:28:18Z', lastUpdated: '2027-01-02T05:30:00Z', error: null,
+    },
+  }));
+  try {
+    expect(container.textContent).toContain('Grok');
+    expect(container.textContent).toContain('Premium');
+    expect(container.textContent).toContain('Week');
+    expect(container.textContent).toContain('88% left');
+    expect(container.textContent).toContain('Updated');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('shows a monthly Grok window and keeps the last reading beside an error', async () => {
+  const { container, root } = await renderFooter(quota({
+    grok: {
+      plan: null, period: 'monthly', usedPercent: 40,
+      resetsAt: null, lastUpdated: '2027-01-02T05:30:00Z', error: 'Grok quota is unavailable.',
+    },
+  }));
+  try {
+    expect(container.textContent).toContain('Month');
+    expect(container.textContent).toContain('60% left');
+    expect(container.textContent).toContain('Last known quota');
+    expect(container.textContent).toContain('Grok quota is unavailable.');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('shows a Grok error even when no percent is known', async () => {
+  const { container, root } = await renderFooter(quota({
+    fiveHour: { utilization: null, resetsAt: null },
+    sevenDay: { utilization: null, resetsAt: null },
+    grok: {
+      plan: null, period: null, usedPercent: null,
+      resetsAt: null, lastUpdated: null, error: 'API-key logins do not report a plan limit.',
+    },
+  }));
+  try {
+    expect(container.textContent).toContain('Grok');
+    expect(container.textContent).toContain('API-key logins do not report a plan limit.');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -3,7 +3,7 @@ import { useQuota } from '../../hooks/useQuota';
 import { summarizeQuota, type QuotaSummary } from '../../utils/quota-summary';
 import { codexQuotaWarnings, highestCodexUsedPercent, quotaWindowLabel } from '../../utils/codex-quota';
 import type { ConfirmOptions } from '../ConfirmDialog';
-import type { AntigravityQuota, AntigravityQuotaBucket } from '../../../shared/types';
+import type { AntigravityQuota, AntigravityQuotaBucket, GrokQuota } from '../../../shared/types';
 import type { CodexResetOutcome } from '../../../shared/codex-types';
 
 /** Usage below this level makes the confirm dialog warn that a reset may be wasted. */
@@ -77,6 +77,26 @@ function SummaryRow({ summary }: Readonly<{ summary: QuotaSummary }>) {
       <span className="quota-bar-track"><span className={`quota-bar-fill ${remainingBarClass(remaining)}`} style={{ width: `${remaining}%` }} /></span>
       <span className="quota-summary-text">{remaining}% left{reset && <span className="quota-summary-reset"> · {reset}</span>}</span>
     </span>
+  );
+}
+
+function GrokQuotaSection({ quota }: Readonly<{ quota: GrokQuota }>) {
+  return (
+    <div className="quota-section">
+      <div className="quota-section-header">
+        <span className="quota-provider">Grok</span>
+        {quota.plan && <span className="quota-plan">{quota.plan}</span>}
+      </div>
+      <QuotaBar
+        label={quota.period === 'monthly' ? 'Month' : 'Week'}
+        used={quota.usedPercent}
+        resetsAt={quota.resetsAt}
+      />
+      {quota.lastUpdated && <div className="quota-plan">
+        {quota.error ? 'Last known quota' : 'Updated'} {new Date(quota.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </div>}
+      {quota.error && <div className="quota-error">{quota.error}</div>}
+    </div>
   );
 }
 
@@ -285,23 +305,7 @@ export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, con
       {/* Antigravity quota */}
       {showAntigravity && quota.antigravity && <AntigravityQuotaSection quota={quota.antigravity} />}
 
-      {showGrok && quota.grok && (
-        <div className="quota-section">
-          <div className="quota-section-header">
-            <span className="quota-provider">Grok</span>
-            {quota.grok.plan && <span className="quota-plan">{quota.grok.plan}</span>}
-          </div>
-          <QuotaBar
-            label={quota.grok.period === 'monthly' ? 'Month' : 'Week'}
-            used={quota.grok.usedPercent}
-            resetsAt={quota.grok.resetsAt}
-          />
-          {quota.grok.lastUpdated && <div className="quota-plan">
-            {quota.grok.error ? 'Last known quota' : 'Updated'} {new Date(quota.grok.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </div>}
-          {quota.grok.error && <div className="quota-error">{quota.grok.error}</div>}
-        </div>
-      )}
+      {showGrok && quota.grok && <GrokQuotaSection quota={quota.grok} />}
       <button type="button" className="quota-refresh" onClick={refresh}>Refresh</button>
       </div>}
     </div>

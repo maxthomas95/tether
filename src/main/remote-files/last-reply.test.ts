@@ -72,6 +72,14 @@ describe('lastReply', () => {
     expect(await lastReply(session('grok'))).toBe('Finished the usage reader.');
   });
 
+  it('has nothing to say when the Grok summary is missing, empty, or the id is not a UUID', async () => {
+    expect(await lastReply(session('grok'))).toBeNull();
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    fs.writeFileSync(path.join(fake.root, `${grokId}.summary`), '   \n');
+    expect(await lastReply(session('grok'))).toBeNull();
+    expect(await lastReply({ ...session('grok'), toolSessionId: '../etc' })).toBeNull();
+  });
+
   it('has nothing to say for other CLIs and odd ids', async () => {
     expect(await lastReply(session('copilot'))).toBeNull();
     expect(await lastReply({ ...session('claude'), toolSessionId: '../../etc' })).toBeNull();
@@ -98,5 +106,16 @@ describe('lastReply', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Shipped the usage reader.\n');
     expect(await lastReply(session('grok', 'e'))).toBe('Shipped the usage reader.');
+  });
+
+  it.skipIf(!sh)('reads the last Grok turn summary from a Coder workspace path', async () => {
+    fake.env = { id: 'e', type: 'coder' };
+    fake.shell = localShell(sh!, posixPath(sh!, fake.root));
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    const dir = path.join(fake.root, '.grok', 'agent-host', 'sessions', grokId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Ready on Coder.\n');
+    expect(await lastReply(session('grok', 'e'))).toBe('Ready on Coder.');
+    expect(fake.workspace).toBe('dev');
   });
 });

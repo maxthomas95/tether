@@ -13,8 +13,8 @@ export const GROK_USAGE_SCRIPT = [
   'home="$2"',
   '[ -n "$home" ] || home="${GROK_HOME:-$HOME/.grok}"',
   'root="$home/agent-host/sessions/$1"',
-  `printf "%s\\n" ${OUTPUT_MARKER}`,
-  'if [ -f "$root/usage.json" ]; then cat "$root/usage.json"; printf "\\n%s\\n" "__TETHER_GROK_EFFORT__";',
+  String.raw`printf "%s\n" ${OUTPUT_MARKER}`,
+  String.raw`if [ -f "$root/usage.json" ]; then cat "$root/usage.json"; printf "\n%s\n" "__TETHER_GROK_EFFORT__";`,
   '[ -f "$root/grok-session-effort" ] && cat "$root/grok-session-effort"; fi',
 ].join('; ');
 
@@ -79,7 +79,7 @@ class GrokRemoteUsageService {
   }
 
   dispose(): void {
-    for (const sessionId of [...this.entries.keys()]) this.stop(sessionId);
+    for (const sessionId of this.entries.keys()) this.stop(sessionId);
   }
 
   private async poll(entry: Entry): Promise<void> {

@@ -23,7 +23,7 @@ export const GROK_REPLY_SCRIPT = [
   'home="$2"',
   '[ -n "$home" ] || home="${GROK_HOME:-$HOME/.grok}"',
   'f="$home/agent-host/sessions/$1/grok-last-turn-summary"',
-  `printf "%s\\n" ${OUTPUT_MARKER}`,
+  String.raw`printf "%s\n" ${OUTPUT_MARKER}`,
   '[ -f "$f" ] && cat "$f"',
 ].join('; ');
 

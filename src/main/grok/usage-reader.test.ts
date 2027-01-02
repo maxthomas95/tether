@@ -10,7 +10,7 @@ vi.mock('../usage/model-pricing', () => ({
   getModelPricingBasis: () => 'exact',
 }));
 
-import { readGrokSessionUsage, scanGrokUsageSessions, splitGrokInput } from './usage-reader';
+import { grokLastTurnSummaryPath, grokUsagePath, parseGrokUsageJson, readGrokSessionUsage, scanGrokUsageSessions, splitGrokInput } from './usage-reader';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 let home: string;
@@ -34,6 +34,21 @@ describe('splitGrokInput', () => {
     expect(splitGrokInput({ inputTokens: 100, cachedReadTokens: 80, cacheCreationTokens: 5 })).toEqual({
       inputTokens: 15, cacheReadTokens: 80, cacheCreationTokens: 5,
     });
+  });
+
+  it('keeps the reported input when cache totals exceed it', () => {
+    expect(splitGrokInput({ inputTokens: 10, cachedReadTokens: 8, cacheCreationTokens: 5 })).toEqual({
+      inputTokens: 10, cacheReadTokens: 8, cacheCreationTokens: 5,
+    });
+  });
+});
+
+describe('Grok usage paths', () => {
+  it('builds usage and last-reply paths only for UUID conversation ids', () => {
+    expect(grokUsagePath(ID, home)).toBe(path.join(home, 'agent-host', 'sessions', ID, 'usage.json'));
+    expect(grokLastTurnSummaryPath(ID, home)).toBe(path.join(home, 'agent-host', 'sessions', ID, 'grok-last-turn-summary'));
+    expect(grokUsagePath('../etc', home)).toBeNull();
+    expect(grokLastTurnSummaryPath('not-a-uuid', home)).toBeNull();
   });
 });
 
@@ -127,5 +142,67 @@ describe('readGrokSessionUsage', () => {
   it('returns null when the usage file is missing or the id is not a UUID', () => {
     expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)).toBeNull();
     expect(readGrokSessionUsage('../etc', 'C:\\repo\\tether', home)).toBeNull();
+  });
+
+  it('uses a session snapshot when Grok has not written turns yet', () => {
+    writeSession({
+      sessionId: ID,
+      session: {
+        inputTokens: 10, outputTokens: 2, cachedReadTokens: 0, cacheCreationTokens: 0,
+        reasoningTokens: 0, primaryModelId: 'grok-4.7',
+      },
+    });
+    expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)).toMatchObject({
+      dayTiming: 'snapshot', messageCount: 1, currentModel: 'grok-4.7',
+    });
+  });
+
+  it('ignores a single-line effort file and a spaced effort value', () => {
+    writeSession({
+      sessionId: ID,
+      updatedAt: '2027-01-02T00:00:00.000Z',
+      session: {
+        inputTokens: 10, outputTokens: 2, cachedReadTokens: 0, cacheCreationTokens: 0,
+        reasoningTokens: 0, turnCount: 1, primaryModelId: 'grok-4.7',
+      },
+      turns: [],
+    });
+    const effortPath = path.join(home, 'agent-host', 'sessions', ID, 'grok-session-effort');
+    fs.writeFileSync(effortPath, 'high\n');
+    expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)?.currentReasoningEffort).toBe('high');
+    fs.writeFileSync(effortPath, 'not an effort\n');
+    expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)?.currentReasoningEffort).toBeNull();
+  });
+
+  it('throws when the usage file is too large', () => {
+    writeSession({ sessionId: ID, session: { inputTokens: 1, outputTokens: 1 } });
+    const filePath = path.join(home, 'agent-host', 'sessions', ID, 'usage.json');
+    fs.writeFileSync(filePath, 'x'.repeat(2 * 1024 * 1024 + 1));
+    expect(() => readGrokSessionUsage(ID, 'C:\\repo\\tether', home)).toThrow(/too large/);
+  });
+});
+
+describe('parseGrokUsageJson', () => {
+  it('rejects malformed JSON, a mismatched id, and a missing session bucket', () => {
+    expect(parseGrokUsageJson('not json', ID, '/work')).toBeNull();
+    expect(parseGrokUsageJson(JSON.stringify({ sessionId: 'other', session: { inputTokens: 1, outputTokens: 1 } }), ID, '/work')).toBeNull();
+    expect(parseGrokUsageJson(JSON.stringify({ sessionId: ID, session: {} }), ID, '/work')).toBeNull();
+  });
+});
+
+describe('scanGrokUsageSessions', () => {
+  it('skips folders that are not conversations with a cwd', () => {
+    fs.mkdirSync(path.join(home, 'agent-host', 'sessions', 'not-a-uuid'), { recursive: true });
+    const missingUsage = '22222222-2222-4333-8444-555555555555';
+    fs.mkdirSync(path.join(home, 'agent-host', 'sessions', missingUsage), { recursive: true });
+    writeSession({
+      sessionId: ID,
+      session: { inputTokens: 1, outputTokens: 1, primaryModelId: 'grok-4.7' },
+    });
+    fs.writeFileSync(path.join(home, 'agent-host', 'sessions', ID, 'meta.json'), JSON.stringify({ workspacePaths: [] }));
+    expect(scanGrokUsageSessions(home)).toEqual([]);
+    fs.rmSync(path.join(home, 'agent-host', 'sessions', ID, 'meta.json'));
+    expect(scanGrokUsageSessions(home)).toEqual([]);
+    expect(scanGrokUsageSessions(path.join(home, 'missing'))).toEqual([]);
   });
 });

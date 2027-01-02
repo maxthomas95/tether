@@ -50,4 +50,10 @@ it('adds Grok from the plan window', () => {
   expect(summarizeQuota(quota({
     grok: { plan: 'Premium', period: 'weekly', usedPercent: 12, resetsAt: 'g', lastUpdated: 'now', error: null },
   })).at(-1)).toEqual({ provider: 'Grok', used: 12, resetsAt: 'g', window: 'Weekly', error: null });
+  expect(summarizeQuota(quota({
+    grok: { plan: 'Premium', period: 'monthly', usedPercent: 40, resetsAt: 'm', lastUpdated: 'now', error: null },
+  })).at(-1)).toEqual({ provider: 'Grok', used: 40, resetsAt: 'm', window: 'Monthly', error: null });
+  expect(summarizeQuota(quota({
+    grok: { plan: null, period: null, usedPercent: null, resetsAt: null, lastUpdated: 'now', error: 'Grok quota is unavailable.' },
+  })).at(-1)).toEqual({ provider: 'Grok', used: null, resetsAt: null, window: '', error: 'Grok quota is unavailable.' });
 });

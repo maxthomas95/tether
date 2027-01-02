@@ -286,7 +286,7 @@ export function parseGrokUsageJson(
   let parsedUnknown: unknown;
   try { parsedUnknown = JSON.parse(raw); } catch { return null; }
   const parsed = asRecord(parsedUnknown);
-  if (!parsed || parsed.sessionId !== sessionId) return null;
+  if (parsed?.sessionId !== sessionId) return null;
   const session = readBucket(parsed.session, 'unknown');
   if (!session) return null;
 
