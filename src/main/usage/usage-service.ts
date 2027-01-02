@@ -350,10 +350,10 @@ function isLocalJsonlTool(cliTool: CliToolId): boolean {
   return cliTool === 'claude' || cliTool === 'codex' || cliTool === 'antigravity';
 }
 
-function defaultLocalFilePath(cliTool: CliToolId, workingDir: string, sessionId: string): string {
+function defaultLocalFilePath(cliTool: CliToolId, workingDir: string, sessionId: string, grokHome?: string): string {
   if (cliTool === 'claude') return claudeUsagePath(workingDir, sessionId);
   if (cliTool === 'antigravity') return antigravityTranscriptFilePath(sessionId) ?? '';
-  if (cliTool === 'grok') return grokUsagePath(sessionId) ?? '';
+  if (cliTool === 'grok') return grokUsagePath(sessionId, grokHome) ?? '';
   return '';
 }
 
@@ -755,7 +755,11 @@ export class UsageService {
     // Codex stores transcripts at `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`,
     // so the path can't be derived from sessionId + cwd alone. We fall back
     // to the periodic backfill which discovers the file via session_meta.
-    const filePath = persisted?.filePath || defaultLocalFilePath(cliTool, workingDir, sessionId);
+    //
+    // Grok's path follows from the id and this launch's GROK_HOME, which may
+    // differ from the one a saved path was made with.
+    const grokHome = cliTool === 'grok' ? context?.env?.GROK_HOME || undefined : undefined;
+    const filePath = (cliTool !== 'grok' && persisted?.filePath) || defaultLocalFilePath(cliTool, workingDir, sessionId, grokHome);
     const sessionUsage = persisted ? {
       ...markLegacyIfTranscriptUnavailable(hydrateUsage(persisted, (persisted.cliTool as CliToolId) || cliTool, environmentId), filePath),
       workingDir,
@@ -769,6 +773,7 @@ export class UsageService {
       filePath,
       watching: false,
       debounceTimer: null,
+      grokHome,
       usage: sessionUsage,
       lastSeenModel: cliTool === 'codex' && persisted && sessionUsage.dayTiming !== 'legacy'
         ? persisted.currentModel ?? null
@@ -796,7 +801,7 @@ export class UsageService {
     } else if (cliTool === 'opencode') {
       this.activateOpenCode(session, context);
     } else if (cliTool === 'grok') {
-      this.activateGrok(session, context);
+      this.activateGrok(session);
     }
   }
 
@@ -825,7 +830,10 @@ export class UsageService {
       this.notifyUpdate();
     }
     if (cliTool === 'opencode' && !existing.remote) this.activateOpenCode(existing, context);
-    if (cliTool === 'grok' && !existing.remote) this.activateGrok(existing, context);
+    if (cliTool === 'grok' && !existing.remote) {
+      if (context) this.setGrokHome(existing, context.env?.GROK_HOME || undefined);
+      this.activateGrok(existing);
+    }
   }
 
   /** Restore a remote cursor without ever opening/watching its path locally. */
@@ -1130,14 +1138,17 @@ export class UsageService {
     }
   }
 
-  private activateGrok(session: TrackedSession, context?: OpenCodeUsageContext): void {
+  /** The conversation was started again, maybe with another GROK_HOME. */
+  private setGrokHome(session: TrackedSession, grokHome: string | undefined): void {
+    session.grokHome = grokHome;
+    const filePath = grokUsagePath(session.sessionId, grokHome) ?? '';
+    if (filePath === session.filePath) return;
+    this.closeWatcher(session);
+    session.filePath = filePath;
+  }
+
+  private activateGrok(session: TrackedSession): void {
     if (this.stopped || session.remote) return;
-    if (context) session.grokHome = context.env?.GROK_HOME || undefined;
-    const filePath = grokUsagePath(session.sessionId, session.grokHome) ?? '';
-    if (filePath !== session.filePath) {
-      this.closeWatcher(session);
-      session.filePath = filePath;
-    }
     this.refreshGrokSession(session);
     if (session.filePath) this.startWatching(session);
   }

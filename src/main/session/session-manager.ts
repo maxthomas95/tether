@@ -1322,7 +1322,7 @@ export class SessionManager {
     this.captureLaunchBaseline(session, transport instanceof LocalTransport);
 
     if (adapter.trackUsageOnLocalResume && transport instanceof LocalTransport && resumeId) {
-      if (cliTool === 'opencode') {
+      if (cliTool === 'opencode' || cliTool === 'grok') {
         usageService.trackSession(resumeId, opts.workingDir, cliTool, opts.environmentId ?? undefined, { env: resolvedEnv });
       } else {
         usageService.trackSession(resumeId, opts.workingDir, cliTool, opts.environmentId ?? undefined);

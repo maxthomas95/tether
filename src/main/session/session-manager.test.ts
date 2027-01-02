@@ -380,6 +380,9 @@ describe('SessionManager', () => {
       vi.mocked(grokTranscriptExists).mockReturnValueOnce(true);
       await manager.createSession({ workingDir: '/work', cliTool: 'grok', resumeToolSessionId: SAVED, env: { GROK_HOME: '/other' } }, callbacks());
       expect(grokTranscriptExists).toHaveBeenLastCalledWith('/work', SAVED, '/other');
+      expect(usageService.trackSession).toHaveBeenLastCalledWith(SAVED, '/work', 'grok', undefined, {
+        env: expect.objectContaining({ GROK_HOME: '/other' }),
+      });
       expect(startOptions()).toMatchObject({ toolSessionId: SAVED, resumeToolSessionId: SAVED });
     });
 

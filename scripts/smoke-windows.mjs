@@ -142,7 +142,7 @@ try {
   await dialog.getByLabel('Binary Name', { exact: true }).fill(process.execPath);
   await dialog.getByLabel('Directory', { exact: true }).fill(scratch);
   await dialog.getByLabel('Label (optional)', { exact: true }).fill(label);
-  await dialog.locator('summary').filter({ hasText: 'CLI flags' }).click();
+  await dialog.locator('summary').filter({ hasText: 'Overrides & Profile' }).click();
   const flag = dialog.getByRole('textbox', { name: 'Additional CLI flag', exact: true });
   await flag.fill('terminal-smoke.cjs');
   await flag.press('Enter');
