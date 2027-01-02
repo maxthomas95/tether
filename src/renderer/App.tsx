@@ -104,7 +104,11 @@ import { useChildAgents } from './hooks/useChildAgents';
 import { useChildAgentViewer } from './hooks/useChildAgentViewer';
 import { countRunningChildren } from './utils/child-agents';
 import { useEnvironmentActions } from './hooks/useEnvironmentActions';
-import { ChildAgentViewer } from './components/ChildAgentViewer';
+import { SessionRightDrawer } from './components/SessionRightDrawer';
+import { HandoffDialog } from './components/HandoffDialog';
+import { SendOnceDialog } from './components/SendOnceDialog';
+import { TranscriptPreviewDialog } from './components/TranscriptPreviewDialog';
+import { useWorkflowModals, type PaneWorkflowProps } from './hooks/useWorkflowModals';
 import { GifPanel } from './components/sidebar/GifPanel';
 import { useGifPanelSettings } from './hooks/useGifPanelSettings';
 import { PipPanel } from './components/sidebar/PipPanel';
@@ -1542,11 +1546,100 @@ export function App() {
     setSessionDialogOpen(true);
   }, []);
 
+  const handlePaneLimitChange = useCallback((limit: number | 'canvas') => {
+    if (limit === 'canvas') { handleCanvasMode(true); return; }
+    void (async () => {
+      try {
+        await window.electronAPI.config.set('maxPanes', String(limit));
+        await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
+        setMaxPanes(limit);
+        handleCanvasMode(false);
+      } catch (error) {
+        notifyError('Could not update the pane layout', error);
+      }
+    })();
+  }, [handleCanvasMode, setMaxPanes, notifyError]);
+
+  const createWorkflowSession = useCallback(async (request: CreateSessionOptions): Promise<SessionInfo | null> => {
+    const outcome = await createSessionFromOptions(withLegacyClaudeResume(request));
+    if (outcome.status === 'created') {
+      setSessions(prev => [...prev, outcome.session]);
+      rememberLaunch(outcome.session.id);
+      return outcome.session;
+    }
+    if (outcome.status === 'failed') {
+      notifyError('Failed to create session', outcome.error);
+    }
+    return null;
+  }, [createSessionFromOptions, rememberLaunch, notifyError]);
+
+  const openSessionSideBySide = useCallback((sessionId: string) => {
+    if (canvasEnabled) {
+      openCreatedSession(sessionId);
+      return;
+    }
+    if (maxPanes < 2) {
+      handlePaneLimitChange(2);
+      splitDispatch({ type: 'SET_MAX_PANES', maxPanes: 2 });
+    }
+    splitDispatch({ type: 'OPEN_SESSION', sessionId, split: true });
+  }, [canvasEnabled, openCreatedSession, maxPanes, handlePaneLimitChange, splitDispatch]);
+
+  const notifyWorkflowInfo = useCallback((title: string, message?: string) => {
+    notify({ type: 'info', title, message, ttl: 5000 });
+  }, [notify]);
+
+  const workflows = useWorkflowModals({
+    sessions,
+    createSession: createWorkflowSession,
+    openSideBySide: openSessionSideBySide,
+    openNormal: openCreatedSession,
+    notifyError,
+    notifyInfo: notifyWorkflowInfo,
+  });
+
+  const handleOpenChildAgent = useCallback((
+    sessionId: string,
+    agent: Parameters<typeof childAgentViewer.toggle>[1],
+    viaKeyboard: boolean,
+  ) => {
+    workflows.setRightDrawerTab('subagent');
+    childAgentViewer.toggle(sessionId, agent, viaKeyboard);
+  }, [workflows.setRightDrawerTab, childAgentViewer.toggle]);
+
+  const paneWorkflows = useMemo<PaneWorkflowProps>(() => ({
+    changesSessionId: workflows.changesSessionId,
+    onToggleChanges: workflows.toggleChanges,
+    mountedShellSessionIds: workflows.mountedShellIds,
+    visibleShellSessionIds: workflows.visibleShellIds,
+    onToggleShell: workflows.toggleShell,
+    onHideShell: workflows.hideShell,
+    onKillShell: workflows.killShell,
+    xtermTheme: effectiveXtermTheme,
+    terminalFontFamily: defaultTerminalFontFamily || 'Cascadia Code, Consolas, monospace',
+  }), [
+    workflows.changesSessionId,
+    workflows.toggleChanges,
+    workflows.mountedShellIds,
+    workflows.visibleShellIds,
+    workflows.toggleShell,
+    workflows.hideShell,
+    workflows.killShell,
+    effectiveXtermTheme,
+    defaultTerminalFontFamily,
+  ]);
+
+  const workflowModalOpen = workflows.handoffSessionId !== null
+    || workflows.sendOnceOpen
+    || workflows.transcriptPreview !== null
+    || workflows.transcriptPreviewLoading
+    || workflows.transcriptPreviewError !== null;
+
   const { moveTarget } = sessionGroups;
   const movingSession = moveTarget ? sidebarSessions.find(s => s.id === moveTarget.sessionId) : undefined;
   const modalOpen = sessionDialogOpen || movingSession !== undefined || envDialogOpen || settingsOpen || shortcutsOpen || searchOpen || aboutOpen || workspaceRecipes.isOpen
     || usageHistoryOpen || setupWizardOpen || hostVerifyRequest !== null || resumePickerFor !== null
-    || vaultPrompt !== null || confirmDialogProps.isOpen;
+    || vaultPrompt !== null || confirmDialogProps.isOpen || workflowModalOpen;
 
   const focusedTerminalPaneId = canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId;
   const terminalSearchVisiblePaneIds = useMemo(() => {
@@ -1603,7 +1696,7 @@ export function App() {
     onPreviousSession: handleSwitchToPreviousSession,
   }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, handleSwitchToPreviousSession, canvasEnabled, canvasState, handleOpenTerminalSearch]);
 
-  useKeyboardShortcuts(shortcutActions, resolvedBindings, maintenanceTarget === null && !workspaceRecipes.isOpen && !workspaceRecipes.busy);
+  useKeyboardShortcuts(shortcutActions, resolvedBindings, maintenanceTarget === null && !workspaceRecipes.isOpen && !workspaceRecipes.busy && !workflowModalOpen);
 
   const handleKeybindingChange = useCallback((action: KeybindingAction, chord: Chord | null) => {
     setKeybindingOverrides(prev => {
@@ -1819,6 +1912,10 @@ export function App() {
         { label: activeSession?.parked ? 'Unpark Session' : 'Park Session', onClick: () => { if (activeSession) void handleToggleParked(activeSession.id, !activeSession.parked); }, disabled: !activeSession },
         { label: 'Stop Session', shortcut: formatChord(resolvedBindings['session.stop']) || undefined, onClick: () => { if (activeSessionId) void handleStopActive(activeSessionId); }, disabled: !isAlive },
         { label: 'Duplicate Session', onClick: () => { if (activeSessionId) handleDuplicate(activeSessionId); }, disabled: !activeSession || !!activeSession.alwaysOnId },
+        { label: 'Git Changes', onClick: () => { if (activeSessionId) workflows.toggleChanges(activeSessionId); }, disabled: !activeSession },
+        { label: 'Pop a Shell Here', onClick: () => { if (activeSessionId) workflows.toggleShell(activeSessionId); }, disabled: !isAlive },
+        { label: 'Hand Off to Another CLI...', onClick: () => { if (activeSessionId) workflows.openHandoff(activeSessionId); }, disabled: !activeSession || !!activeSession.alwaysOnId },
+        { label: 'Send Once to Selected Sessions...', onClick: workflows.openSendOnce, disabled: sessions.length === 0 },
         { label: 'Check / Update CLI...', onClick: () => { if (activeSessionId) setMaintenanceTarget({ sessionId: activeSessionId }); }, disabled: !activeSession || !CLI_TOOL_REGISTRY[activeSession.cliTool ?? 'claude'].maintenance },
         { separator: true },
         { label: 'Next Pane', shortcut: formatChord(resolvedBindings['session.next']) || undefined, onClick: shortcutActions.onNextSession, disabled: !layoutState.root || getLeaves(layoutState.root).length < 2 },
@@ -1859,21 +1956,7 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, handleSwitchToPreviousSession, previousSessionId, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
-
-  const handlePaneLimitChange = useCallback((limit: number | 'canvas') => {
-    if (limit === 'canvas') { handleCanvasMode(true); return; }
-    void (async () => {
-      try {
-        await window.electronAPI.config.set('maxPanes', String(limit));
-        await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
-        setMaxPanes(limit);
-        handleCanvasMode(false);
-      } catch (error) {
-        notifyError('Could not update the pane layout', error);
-      }
-    })();
-  }, [handleCanvasMode, setMaxPanes, notifyError]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, handleSwitchToPreviousSession, previousSessionId, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay, sessions.length, workflows.toggleChanges, workflows.toggleShell, workflows.openHandoff, workflows.openSendOnce]);
 
   const launcherItems = useMemo(() => {
     if (!searchOpen) return [];
@@ -1889,6 +1972,7 @@ export function App() {
         start: launch => { void handleStartProject(launch); }, openDialog: openNewSessionIn,
       }),
       ...commandItems(menus, [
+        { name: 'Search conversation history', keywords: 'transcript past chat grep find ?', featured: true, narrowTo: '? ' },
         { name: 'Resume a previous conversation', keywords: 'history transcript chat', featured: true, run: resume },
         { name: 'Show usage history', keywords: 'cost spend tokens price', featured: true, run: () => setUsageHistoryOpen(true) },
         { name: 'Change the number of panes', keywords: 'split layout canvas', featured: true, narrowTo: 'Panes: ' },
@@ -2003,6 +2087,9 @@ export function App() {
                         onRename={handleRename}
                         onRemove={handleRemove}
                         onDuplicate={handleDuplicate}
+                        onOpenChanges={workflows.openChanges}
+                        onToggleShell={sessionId => { handleSelectSession(sessionId); workflows.toggleShell(sessionId); }}
+                        onHandoff={workflows.openHandoff}
                         onResumePrevious={handleOpenResumePicker}
                         onCliMaintenance={sessionId => setMaintenanceTarget({ sessionId })}
                         canResumePrevious={canResumePrevious}
@@ -2026,7 +2113,7 @@ export function App() {
                         childAgents={childAgents.lists}
                         expandedChildAgents={childAgents.expandedIds}
                         onToggleChildAgents={childAgents.toggleExpanded}
-                        onOpenChildAgent={childAgentViewer.toggle}
+                        onOpenChildAgent={handleOpenChildAgent}
                         viewedChildAgent={viewedChildAgentRow}
                       />
                     ));
@@ -2082,7 +2169,8 @@ export function App() {
             searchPaneId={terminalSearchPaneId}
             searchFocusRequest={terminalSearchFocusRequest}
             onOpenTerminalSearch={handleOpenTerminalSearch}
-            onCloseTerminalSearch={handleCloseTerminalSearch} />
+            onCloseTerminalSearch={handleCloseTerminalSearch}
+            paneWorkflows={paneWorkflows} />
         ) : layoutState.root ? (
           <SplitLayout
             node={layoutState.maximizedPaneId
@@ -2116,6 +2204,7 @@ export function App() {
             onCloseTerminalSearch={handleCloseTerminalSearch}
             onRestartInPane={handleRestartInPane}
             onAttachFiles={attachments.attach}
+            paneWorkflows={paneWorkflows}
           />
         ) : (
           <div className="terminal-container">
@@ -2133,17 +2222,25 @@ export function App() {
           </div>
         )}
       </main>
-      {viewedChildAgent && <ChildAgentViewer
-        key={`${viewedChildAgent.sessionId}:${viewedChildAgent.agent.id}`}
-        sessionId={viewedChildAgent.sessionId}
-        sessionLabel={sessions.find(s => s.id === viewedChildAgent.sessionId)?.label}
-        agent={viewedChildAgent.agent}
+      <SessionRightDrawer
         width={childAgentViewer.width}
-        focusOnOpen={viewedChildAgent.focusOnOpen}
-        onClose={childAgentViewer.close}
+        activeTab={workflows.rightDrawerTab}
+        onSelectTab={workflows.setRightDrawerTab}
         onResize={childAgentViewer.setWidth}
         onResizeEnd={childAgentViewer.saveWidth}
-      />}
+        changesSession={(() => {
+          const s = workflows.changesSessionId ? sessions.find(item => item.id === workflows.changesSessionId) : undefined;
+          return s ? { id: s.id, label: s.label } : null;
+        })()}
+        onCloseChanges={workflows.closeChanges}
+        viewedChildAgent={viewedChildAgent ? {
+          sessionId: viewedChildAgent.sessionId,
+          sessionLabel: sessions.find(s => s.id === viewedChildAgent.sessionId)?.label,
+          agent: viewedChildAgent.agent,
+          focusOnOpen: viewedChildAgent.focusOnOpen,
+        } : null}
+        onCloseSubagent={childAgentViewer.close}
+      />
       </div>
 
       {workspaceRecipes.isOpen && <WorkspaceRecipesDialog
@@ -2220,7 +2317,45 @@ export function App() {
         environment={healthEnv}
         onClose={() => setHealthEnv(null)}
       />}
-      <Launcher isOpen={searchOpen} items={launcherItems} onClose={closeLauncher} />
+      <Launcher
+        isOpen={searchOpen}
+        items={launcherItems}
+        onClose={closeLauncher}
+        onResumeTranscript={workflows.handleResumeTranscript}
+        onPreviewTranscript={workflows.handlePreviewTranscript}
+      />
+      {(() => {
+        const handoffSession = workflows.handoffSessionId
+          ? sessions.find(item => item.id === workflows.handoffSessionId)
+          : undefined;
+        return handoffSession ? (
+          <HandoffDialog
+            sessionId={handoffSession.id}
+            sessionLabel={handoffSession.label}
+            sourceCli={handoffSession.cliTool ?? 'claude'}
+            onLaunch={workflows.handleLaunchHandoff}
+            onClose={workflows.closeHandoff}
+          />
+        ) : null;
+      })()}
+      {workflows.sendOnceOpen && (
+        <SendOnceDialog
+          sessions={sessions}
+          environments={environments}
+          onClose={workflows.closeSendOnce}
+          onSent={(count) => notifyWorkflowInfo('Sent once', `Delivered prompt to ${count} ${count === 1 ? 'session' : 'sessions'}.`)}
+        />
+      )}
+      <TranscriptPreviewDialog
+        preview={workflows.transcriptPreview}
+        loading={workflows.transcriptPreviewLoading}
+        error={workflows.transcriptPreviewError}
+        onResume={(preview) => {
+          workflows.closeTranscriptPreview();
+          workflows.handleResumeTranscript(preview);
+        }}
+        onClose={workflows.closeTranscriptPreview}
+      />
       <UsageHistoryDialog
         isOpen={usageHistoryOpen}
         onClose={() => setUsageHistoryOpen(false)}

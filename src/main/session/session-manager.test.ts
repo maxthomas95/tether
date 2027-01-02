@@ -165,7 +165,27 @@ vi.mock('../usage/usage-service', () => ({
 }));
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
 vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
-vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
+vi.mock('../usage/remote-probe-channels', () => ({
+  remoteProbeChannels: {
+    dispose: vi.fn(),
+    acquire: vi.fn(() => ({
+      call: vi.fn(async () => ({
+        op: 'git-diff',
+        status: 'ready',
+        isRepo: false,
+        branch: null,
+        headCommit: null,
+        commitsSinceLaunch: 0,
+        totalAdditions: 0,
+        totalDeletions: 0,
+        files: [],
+        truncated: false,
+      })),
+      release: vi.fn(),
+    })),
+  },
+}));
+vi.mock('../git/session-diff', () => ({ captureLocalHeadCommit: vi.fn(async () => null) }));
 const claudeCli = vi.hoisted(() => ({ run: vi.fn<(args: string[]) => Promise<{ code: number | null; output: string }>>() }));
 vi.mock('./keep-running', async importActual => ({ ...await importActual<typeof import('./keep-running')>(), localClaude: () => claudeCli.run }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));

@@ -319,6 +319,39 @@ Toggle broadcast targets from each pane header. With at least two live targets s
 
 When adding a target on a different environment, Tether asks for confirmation and names the environments involved before input can be broadcast across machines. Adding targets on the same environment does not prompt.
 
+### Send once to selected sessions
+
+When you want to send a single instruction to several sessions without leaving broadcast mode armed, choose **Session → Send Once to Selected Sessions…** (or search for it in **Ctrl+P**).
+
+- Sessions waiting on a permission prompt, question, sign-in, or error — as well as parked or stopped sessions — are automatically disabled and marked **Guarded**, so a batch prompt cannot accidentally answer an interactive approval.
+- Pick quick snippets or write a custom prompt, uncheck any sessions you want to skip, and choose whether Tether presses **Enter** after pasting.
+- Multi-environment selections are called out clearly before sending.
+
+## Reviewing Changes, Companion Shells & Handoff
+
+### Git Changes drawer
+
+Click the **±** button in any pane header, right-click a session and choose **Git changes**, or use **Session → Git Changes** to inspect a session's Git diff without leaving Tether.
+
+- **Since launch** compares the working tree against the commit recorded when the session launched (showing how many commits the agent made along the way). **Working tree** shows only uncommitted edits against `HEAD`.
+- Works read-only on **Local**, **SSH**, and **Coder** sessions (remote diffs run through the shared resident remote helper without opening a new SSH login).
+- Shares the resizable docked right drawer with the [Subagent viewer](#subagents); when both are open, switch between **Changes** and **Subagent** tabs without squeezing your terminal.
+
+### Companion utility shell (Pop a shell here)
+
+Click the **`>_`** button in a live pane header, right-click a session and choose **Pop a shell here**, or choose **Session → Pop a Shell Here** to open a docked shell drawer along the bottom edge of that pane.
+
+- Starts in the same working directory and environment (**Local**, **SSH**, or **Coder**) as the parent session, inheriting its resolved launch environment variables without adding a sidebar row or exposing secrets.
+- **Hide** collapses the drawer while keeping the shell and its scrollback alive; **Kill** terminates the shell process. Removing the parent session automatically terminates its companion shell.
+
+### Hand off to another CLI
+
+Right-click a session and choose **Hand off to another CLI…** (or **Session → Hand Off to Another CLI…**) to bring a second CLI (for example handing a Claude Code task to Codex CLI or Antigravity CLI for review) straight into the conversation.
+
+- Choose the target CLI and opt in to the exact context to include: Git branch/status and commits since launch, compact diff summary, last assistant reply, and an optional note.
+- On local Git repositories, you can launch the new CLI either in the same folder or in a fresh sibling Git worktree.
+- **Launch & paste prompt** opens the new CLI (optionally side-by-side) and pastes the assembled prompt into its input ready for you to inspect and press **Enter** — Tether never auto-submits handoff prompts. **Copy prompt** copies the same text to the clipboard without launching a session.
+
 ## Screenshots and Files
 
 Give a session a picture or a file the way you would in any app:
@@ -439,6 +472,7 @@ All Codex exec rows count toward the 50-row limit and follow the same **Show sub
 Press **Ctrl+P**, or click the box in the title bar, to get anywhere by typing. It lists three things:
 
 - **Open sessions**, with their machine, folder and status. They are found by name, folder, environment or CLI. Start with `is:parked` to see only parked ones.
+- **Conversation history (`?`)**: start with `?` (for example `? keepalive`) or choose **Search conversation history** to search past local Claude Code, Codex CLI, and Antigravity CLI transcripts with CLI filter chips and cost/model metadata. Press **Enter** to resume a matching conversation, or **Shift+Enter** to inspect a read-only preview first.
 - **Start a session in**: folders you started a session in before. **Enter** starts one right away with the CLI, launch profile, flags and variables you used there last time. **Shift+Enter** opens **New session** with that folder filled in, so you can change something first. A folder marked **Choose settings** always opens that dialog, because Tether has not started it since it began keeping these settings.
 - **Commands**: everything in the menus that you can use right now, plus resuming a conversation, usage history, the number of panes, and every theme. Exit and Remove Session are left out on purpose.
 

@@ -71,6 +71,10 @@ const api: TetherAPI = {
     list: (): Promise<SessionInfo[]> => ipcRenderer.invoke(IPC.SESSION_LIST),
     stop: (id: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_STOP, id),
     lastReply: (id: string): Promise<string | null> => ipcRenderer.invoke(IPC.SESSION_LAST_REPLY, id),
+    gitDiff: (id: string, mode: import('../shared/workflows').SessionDiffMode): Promise<import('../shared/workflows').SessionGitDiff> =>
+      ipcRenderer.invoke(IPC.SESSION_GIT_DIFF, id, mode),
+    getHandoffContext: (id: string): Promise<import('../shared/workflows').SessionHandoffContext | null> =>
+      ipcRenderer.invoke(IPC.SESSION_HANDOFF_CONTEXT, id),
     rename: (id: string, label: string): Promise<void> => ipcRenderer.invoke(IPC.SESSION_RENAME, id, label),
     setParked: (id: string, parked: boolean): Promise<void> => ipcRenderer.invoke(IPC.SESSION_SET_PARKED, id, parked),
     setGroup: (id: string, groupId: string | null): Promise<void> => ipcRenderer.invoke(IPC.SESSION_SET_GROUP, id, groupId),
@@ -207,6 +211,32 @@ const api: TetherAPI = {
 
   transcripts: {
     list: (workingDir: string, cliTool?: CliToolId): Promise<TranscriptInfo[]> => ipcRenderer.invoke(IPC.TRANSCRIPTS_LIST, workingDir, cliTool),
+    search: (query: string, cliFilter?: CliToolId | 'all'): Promise<import('../shared/workflows').TranscriptSearchResult> =>
+      ipcRenderer.invoke(IPC.TRANSCRIPTS_SEARCH, query, cliFilter),
+    preview: (cliTool: CliToolId, workingDir: string, sessionId: string): Promise<import('../shared/workflows').TranscriptPreview | null> =>
+      ipcRenderer.invoke(IPC.TRANSCRIPTS_PREVIEW, cliTool, workingDir, sessionId),
+  },
+
+  companionShell: {
+    open: (sessionId: string, cols: number, rows: number) =>
+      ipcRenderer.invoke(IPC.COMPANION_SHELL_OPEN, sessionId, cols, rows),
+    sendInput: (sessionId: string, data: string): void => {
+      ipcRenderer.send(IPC.COMPANION_SHELL_INPUT, sessionId, data);
+    },
+    resize: (sessionId: string, cols: number, rows: number): void => {
+      ipcRenderer.send(IPC.COMPANION_SHELL_RESIZE, sessionId, cols, rows);
+    },
+    kill: (sessionId: string): Promise<void> => ipcRenderer.invoke(IPC.COMPANION_SHELL_KILL, sessionId),
+    onData(cb: (sessionId: string, data: string) => void): () => void {
+      const h = (_e: Electron.IpcRendererEvent, sessionId: string, data: string) => cb(sessionId, data);
+      ipcRenderer.on(IPC.COMPANION_SHELL_DATA, h);
+      return () => ipcRenderer.removeListener(IPC.COMPANION_SHELL_DATA, h);
+    },
+    onExited(cb: (sessionId: string, exitInfo: { exitCode: number; signal?: string }) => void): () => void {
+      const h = (_e: Electron.IpcRendererEvent, sessionId: string, exitInfo: { exitCode: number; signal?: string }) => cb(sessionId, exitInfo);
+      ipcRenderer.on(IPC.COMPANION_SHELL_EXITED, h);
+      return () => ipcRenderer.removeListener(IPC.COMPANION_SHELL_EXITED, h);
+    },
   },
 
   subagents: {

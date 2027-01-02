@@ -4,6 +4,7 @@ import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import type { TerminalManagerAPI } from '../hooks/useTerminalManager';
 import type { LayoutAction } from '../hooks/useLayoutState';
 import type { AttachFiles } from '../hooks/usePaneFiles';
+import type { PaneWorkflowProps } from '../hooks/useWorkflowModals';
 import { TerminalPane } from './TerminalPane';
 
 interface TerminalSearchForwardingProps {
@@ -40,6 +41,7 @@ interface SplitLayoutProps {
   onCloseTerminalSearch: (paneId: string) => void;
   onRestartInPane?: (paneId: string, sessionId: string) => void;
   onAttachFiles?: AttachFiles;
+  paneWorkflows?: PaneWorkflowProps;
 }
 
 export function SplitLayout({
@@ -69,6 +71,7 @@ export function SplitLayout({
   onCloseTerminalSearch,
   onRestartInPane,
   onAttachFiles,
+  paneWorkflows,
 }: SplitLayoutProps) {
   if (node.type === 'leaf') {
     const session = node.sessionId ? sessions.find(s => s.id === node.sessionId) : undefined;
@@ -101,6 +104,7 @@ export function SplitLayout({
         onCloseSearch={onCloseTerminalSearch}
         onRestartInPane={onRestartInPane}
         onAttachFiles={onAttachFiles}
+        paneWorkflows={paneWorkflows}
       />
     );
   }
@@ -137,6 +141,7 @@ export function SplitLayout({
       searchProps={searchProps}
       onRestartInPane={onRestartInPane}
       onAttachFiles={onAttachFiles}
+      paneWorkflows={paneWorkflows}
     />
   );
 }
@@ -165,6 +170,7 @@ interface SplitContainerProps {
   searchProps: TerminalSearchForwardingProps;
   onRestartInPane?: (paneId: string, sessionId: string) => void;
   onAttachFiles?: AttachFiles;
+  paneWorkflows?: PaneWorkflowProps;
 }
 
 function SplitContainer({
@@ -191,6 +197,7 @@ function SplitContainer({
   searchProps,
   onRestartInPane,
   onAttachFiles,
+  paneWorkflows,
 }: SplitContainerProps) {
   const [first, second] = node.children;
   const childProps = {
@@ -216,6 +223,7 @@ function SplitContainer({
     ...searchProps,
     onRestartInPane,
     onAttachFiles,
+    paneWorkflows,
   };
 
   return (

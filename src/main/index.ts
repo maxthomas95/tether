@@ -7,6 +7,7 @@ import { installProcessGuards } from './process-guards';
 import { registerIpcHandlers } from './ipc/handlers';
 import { disposeAlwaysOn } from './ipc/always-on-handlers';
 import { sessionManager } from './session/session-manager';
+import { companionShellManager } from './session/companion-shell-manager';
 import { quotaService } from './quota/quota-service';
 import { usageService } from './usage/usage-service';
 import { loadPrices } from './usage/model-pricing';
@@ -477,6 +478,7 @@ if (app.isPackaged && process.platform === 'win32' && process.argv.includes('--t
     outboundWebhookService.dispose();
     usageService.dispose();
     quotaService.dispose();
+    companionShellManager.dispose();
     sessionManager.dispose();
     closeDb();
     closeLogger();

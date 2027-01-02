@@ -32,6 +32,7 @@ import { remoteUsageService } from '../usage/remote-usage-service';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
 import { remoteShells } from '../remote-files/remote-shell';
+import { captureLocalHeadCommit } from '../git/session-diff';
 import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import { createLogger } from '../logger';
 import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareLaunchSnapshot, readLaunchIntent } from './launch-snapshots';
@@ -209,6 +210,8 @@ export class Session {
   remoteUsageStatus?: 'pending' | 'collecting' | 'unavailable';
   /** Main-only: the remote host whose resident reader serves this session's side-channel reads. */
   remoteProbe?: RemoteProbeTarget;
+  /** Main-only: git HEAD commit captured when this session launched, for "Since launch" diffs. */
+  launchBaseCommit?: string | null;
   /**
    * Main-only: Claude reported that this pane's conversation ended by `/clear`
    * or an in-pane `/resume`, so the session start that follows may move the
@@ -1261,6 +1264,7 @@ export class SessionManager {
 
     this.creatingSessions.delete(session);
     this.notifyLifecycle(o => o.onCreated?.(session));
+    this.captureLaunchBaseline(session, transport instanceof LocalTransport);
 
     if (adapter.trackUsageOnLocalResume && transport instanceof LocalTransport && resumeId) {
       if (cliTool === 'opencode') {
@@ -1270,6 +1274,24 @@ export class SessionManager {
       }
     }
     return session;
+  }
+
+  private captureLaunchBaseline(session: Session, isLocal: boolean): void {
+    if (isLocal) {
+      void captureLocalHeadCommit(session.workingDir)
+        .then(sha => { if (this.sessions.get(session.id) === session) session.launchBaseCommit = sha; })
+        .catch(() => { /* non-git directory or git unavailable */ });
+      return;
+    }
+    const target = session.remoteProbe;
+    if (!target) return;
+    const lease = remoteProbeChannels.acquire(target);
+    void lease.call({ op: 'git-diff', workingDir: target.workingDir, ...(target.home ? { home: target.home } : {}), mode: 'head' })
+      .then(reply => {
+        if (this.sessions.get(session.id) === session) session.launchBaseCommit = reply.isRepo ? reply.headCommit : null;
+      })
+      .catch(() => { /* probe unavailable or non-git folder */ })
+      .finally(() => lease.release());
   }
 
   private cleanupSessionResources(session: Session, transport = session.transport): void {

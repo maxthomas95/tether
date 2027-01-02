@@ -24,6 +24,7 @@ import { registerWorkspaceRecipesHandlers } from './workspace-recipes-handlers';
 import { registerSubagentHandlers } from './subagent-handlers';
 import { registerThemeHandlers } from './theme-handlers';
 import { registerAlwaysOnHandlers } from './always-on-handlers';
+import { registerWorkflowHandlers } from './workflow-handlers';
 
 /**
  * Wire up every IPC handler against the renderer window. The actual handler
@@ -61,5 +62,6 @@ export function registerIpcHandlers(mainWindow: BrowserWindow, getDocsWindow: ()
   registerCliMaintenanceHandlers(ctx);
   registerWorkspaceRecipesHandlers(ctx);
   registerSubagentHandlers(ctx);
+  registerWorkflowHandlers(ctx);
   registerThemeHandlers(ctx, getDocsWindow);
 }

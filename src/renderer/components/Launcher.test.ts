@@ -108,3 +108,54 @@ it('narrows the list instead of closing for a command that has choices', async (
   expect(document.activeElement).toBe(input());
   expect(selected()).toBe('Theme: Nord');
 });
+
+it('switches to ? transcript history search mode and supports Enter resume and Shift+Enter preview', async () => {
+  vi.useFakeTimers();
+  const search = vi.fn().mockResolvedValue({
+    hits: [
+      {
+        cliTool: 'claude',
+        sessionId: '22222222-2222-4222-8222-222222222222',
+        workingDir: 'C:\\repo\\tether',
+        title: 'Debug SSH keepalive',
+        snippet: 'Updated keepalive backoff timer.',
+        updatedAt: '2027-01-02T02:01:00Z',
+        model: 'claude-sonnet-4-6',
+        totalCost: 0.42,
+        messageCount: 6,
+        source: 'scan',
+      },
+    ],
+    elapsedMs: 14,
+    truncated: false,
+  });
+  vi.stubGlobal('electronAPI', { transcripts: { search } });
+
+  const onResumeTranscript = vi.fn();
+  const onPreviewTranscript = vi.fn();
+
+  function HistoryHarness() {
+    const [isOpen, setOpen] = useState(true);
+    return createElement(Launcher, {
+      isOpen,
+      items: [],
+      onClose: () => setOpen(false),
+      onResumeTranscript,
+      onPreviewTranscript,
+    });
+  }
+
+  await act(async () => root.render(createElement(HistoryHarness)));
+  await type('? keepalive');
+  await act(async () => { vi.advanceTimersByTime(200); });
+
+  expect(search).toHaveBeenCalledWith('keepalive', 'all');
+  expect(container.textContent).toContain('Debug SSH keepalive');
+  expect(container.textContent).toContain('$0.42');
+
+  await press('Enter', true);
+  expect(onPreviewTranscript).toHaveBeenCalledTimes(1);
+  expect(onResumeTranscript).not.toHaveBeenCalled();
+
+  vi.useRealTimers();
+});
