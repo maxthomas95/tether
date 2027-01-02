@@ -136,8 +136,41 @@ describe('remote usage collection lifecycle', () => {
     restarted.applyRemote('remote:legacy', { ...reply, reset: true });
     expect(restarted.getSessionUsage('remote:legacy')).toMatchObject({ inputTokens: 20, messageCount: 1, dayTiming: 'event' });
     expect(restarted.getSessionUsage('remote:legacy')?.daily?.[0].date).toBe('2026-09-07');
-    expect(getDb().usageSummaries[0].usageSchemaVersion).toBe(2);
+    expect(getDb().usageSummaries[0].usageSchemaVersion).toBe(3);
     restarted.dispose();
+  });
+
+  it('counts a Claude message once when its lines arrive in separate reads, also after a restart', () => {
+    const key = 'remote:claude';
+    const line = (id: string, output: number) => JSON.stringify({ type: 'assistant', timestamp: '2026-12-30T10:00:00Z',
+      message: { id, model: 'claude-sonnet-4', usage: { input_tokens: 2, output_tokens: output } } }) + '\n';
+    usage.trackRemote(key, '/work', 'claude', 'env', source);
+    usage.applyRemote(key, { ...reply, offset: 100, text: line('msg_1', 40) });
+    usage.applyRemote(key, { ...reply, offset: 200, text: line('msg_1', 40) });
+    const restarted = new UsageService();
+    try {
+      expect(restarted.trackRemote(key, '/work', 'claude', 'env', source)).toEqual({ offset: 200, identity: 'inode' });
+      restarted.applyRemote(key, { ...reply, offset: 300, text: line('msg_1', 40) + line('msg_2', 5) });
+      expect(restarted.getSessionUsage(key)).toMatchObject({ outputTokens: 45, inputTokens: 4, messageCount: 2 });
+    } finally { restarted.dispose(); }
+  });
+
+  it('ignores a read already under way when a rebuild is requested, then starts over', () => {
+    const key = 'remote:reprice';
+    const priced = message.replace('claude-sonnet-4', 'claude-sonnet-4-5');
+    usage.trackRemote(key, '/work', 'claude', 'env', source);
+    usage.applyRemote(key, { ...reply, text: priced });
+    usage.trackRemote(key, '/work', 'claude', 'env', source);
+    usage.getSessionUsage(key)!.models[0].pricingBasis = 'approximate';
+    usage.repriceApproximate();
+
+    usage.applyRemote(key, { ...reply, offset: 300, text: priced });
+    expect(usage.getSessionUsage(key)).toMatchObject({ inputTokens: 20, parsedByteOffset: 200 });
+
+    expect(usage.trackRemote(key, '/work', 'claude', 'env', source)).toEqual({ offset: 0, identity: '' });
+    usage.applyRemote(key, { ...reply, offset: 300, reset: true, text: priced + priced });
+    expect(usage.getSessionUsage(key)).toMatchObject({ inputTokens: 40, parsedByteOffset: 300 });
+    expect(usage.getSessionUsage(key)!.models[0].pricingBasis).toBe('exact');
   });
 
   it('shares a connection per workspace and separates different workspaces', async () => {

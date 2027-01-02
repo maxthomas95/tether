@@ -8,6 +8,7 @@ import {
   cacheReadRatio,
   createDefaultUsageExplorerFilters,
   projectDisplayName,
+  stalePricesDate,
   type UsageDatePreset,
   type UsageExplorerFilters,
   type UsageExplorerModelRow,
@@ -138,6 +139,7 @@ function SessionRow({ row, expanded, onToggle }: SessionRowProps) {
             <Icon name="chevron" size={13} />
             <span title={row.label}>{row.label}</span>
             {row.approximate && <span className="usage-explorer-badge">approx</span>}
+            {row.repeatedCounts && <span className="usage-explorer-badge" title="Saved by an older Tether version that counted some messages more than once. The real figure is lower.">too high</span>}
           </div>
         </td>
         <td>{cliToolName(row.cliTool)}</td>
@@ -294,6 +296,8 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
 
   const maxDailyCost = Math.max(0, ...explorer.daily.map(day => day.cost));
   const tickInterval = Math.max(1, Math.ceil(explorer.daily.length / 8));
+  const repeatedSessions = explorer.sessions.filter(row => row.repeatedCounts).length;
+  const stalePrices = stalePricesDate(dialogUsage?.pricesCheckedAt, Date.now());
   const empty = !dialogUsage || explorer.sessions.length === 0;
 
   const sortHeader = (key: UsageSortKey, label: string) => {
@@ -378,6 +382,16 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
           {explorer.includesUnknownDay && (
             <p className="form-hint usage-explorer-range-message">
               Usage with unknown dates is included in totals and omitted from the trend.
+            </p>
+          )}
+          {repeatedSessions > 0 && (
+            <p className="form-hint usage-explorer-range-message">
+              {repeatedSessions} older Claude {repeatedSessions === 1 ? 'session is' : 'sessions are'} marked “too high”: an earlier Tether version counted some messages more than once. Tether recounts a session when its conversation file is available.
+            </p>
+          )}
+          {stalePrices && (
+            <p className="form-hint usage-explorer-range-message">
+              API prices were last updated on {stalePrices}, so costs for newer models may be approximate. Tether tries again every few hours.
             </p>
           )}
 

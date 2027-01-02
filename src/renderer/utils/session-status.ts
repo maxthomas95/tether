@@ -1,4 +1,19 @@
-import type { SessionInfo, SessionState, WaitingReason } from '../../shared/types';
+import type { SessionInfo, SessionState, StatusSource, WaitingReason } from '../../shared/types';
+import { isBlockedReason } from '../../shared/waiting-reason';
+
+const REASON_TEXT: Partial<Record<WaitingReason, string>> = {
+  permission: 'Needs permission',
+  question: 'Asks a question',
+  auth: 'Needs you to sign in',
+  error: 'Stopped on an error',
+  done: 'Finished',
+};
+
+/** What a waiting session is waiting for, in the words the sidebar uses. */
+export function waitingText(reason: WaitingReason | undefined, source?: StatusSource): string {
+  const known = reason && REASON_TEXT[reason];
+  return known ?? (source === 'estimated' ? 'Possibly waiting' : 'Waiting for you');
+}
 
 /** Sidebar activity counts exclude parked sessions, even if a hook reports a wait. */
 export function isSessionActive(session: Pick<SessionInfo, 'state' | 'parked'>): boolean {
@@ -44,10 +59,10 @@ export function plainStatusDotClass(state: SessionState | undefined, parked = fa
 
 /**
  * Stopping this session would interrupt something: a turn in flight, or a
- * permission prompt the CLI is blocked on. A session idling at its prompt can
+ * prompt the CLI is blocked on. A session idling at its prompt can
  * be stopped and resumed without loss.
  */
 export function isSessionWorking(session: { state: SessionState; waitingReason?: WaitingReason }): boolean {
   if (session.state === 'starting' || session.state === 'running') return true;
-  return session.state === 'waiting' && session.waitingReason === 'permission';
+  return session.state === 'waiting' && isBlockedReason(session.waitingReason);
 }

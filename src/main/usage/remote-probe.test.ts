@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import vm from 'node:vm';
 import { REMOTE_USAGE_PROBE } from './remote-probe';
 import { parseCodexUsageText } from './codex-jsonl-parser';
+import { parseClaudeUsageText } from './jsonl-parser';
 import type { RemoteUsageReply, RemoteUsageRequest } from './remote-protocol';
 
 const dirs: string[] = [];
@@ -121,6 +122,17 @@ describe('remote usage probe', () => {
     const unchanged = probe({ ...f.request, source: next.source, cursor: { offset: next.offset!, identity: next.source!.identity } });
     expect(unchanged.text).toBe('');
     expect(unchanged.offset).toBe(fs.statSync(f.file).size);
+  });
+
+  it('sends the message id, so repeated lines of one Claude message count once', () => {
+    const line = JSON.stringify({ type: 'assistant', timestamp: '2026-12-30T10:00:00Z',
+      message: { id: 'msg_1', model: 'claude-sonnet-4-5', content: [{ text: 'private response' }], usage: { input_tokens: 2, output_tokens: 40 } } }) + '\n';
+    const f = fixture('claude', line.repeat(3));
+    const source = probe(f.request).source;
+    const reply = probe({ ...f.request, source, cursor: { offset: 0, identity: '' } });
+
+    expect(reply.text).not.toContain('private');
+    expect(parseClaudeUsageText(reply.text!).messages.map(m => m.outputTokens)).toEqual([40]);
   });
 
   it('resets after truncation or file replacement instead of appending old totals', () => {

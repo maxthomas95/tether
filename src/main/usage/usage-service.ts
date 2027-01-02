@@ -2,8 +2,9 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '../logger';
 import { transcriptPath, scanAllTranscripts, readTranscriptCwd } from '../claude/transcripts';
+import { readSubagentUsage, type SubagentUsageCursors } from '../claude/subagent-usage';
 import { scanAllCodexTranscripts } from '../codex/transcripts';
-import { parseJsonlFile, parseClaudeUsageText, type ParsedMessage } from './jsonl-parser';
+import { parseJsonlFile, parseClaudeUsageText, type ClaudeMessageCheckpoint, type ParsedMessage } from './jsonl-parser';
 import { parseCodexJsonl, parseCodexUsageText, type CodexTokenUsageCounters, type CodexRequestUsageCheckpoint } from './codex-jsonl-parser';
 import { readCrushSessions } from '../opencode/usage-reader';
 import { readNativeOpenCodeUsage } from '../opencode/native-usage-reader';
@@ -11,6 +12,8 @@ import { NativeOpenCodeUsageSource, openCodeUsageContext, type OpenCodeUsageCont
 import { getDb, scheduleSaveDb, type PersistedSessionUsage } from '../db/database';
 import { aggregateByEnvironment } from './env-aggregator';
 import { aggregateByCliTool } from './cli-tool-aggregator';
+import { calculateMessageCost, getModelPricingBasis } from './model-pricing';
+import { getPricesCheckedAt } from './pricing-fetcher';
 import { mergeUsagePricingBasis } from '../../shared/types';
 import type {
   SessionUsage,
@@ -29,16 +32,25 @@ const log = createLogger('usage');
 const WATCH_DEBOUNCE_MS = 300;
 const WATCH_POLL_INTERVAL_MS = 2_000;
 const RESCAN_INTERVAL_MS = 5 * 60 * 1_000;
+/** A session's own transcript can stay unchanged for minutes while its subagents work. */
+const SUBAGENT_POLL_MS = 15_000;
 const USAGE_SCHEMA_VERSION = 2;
 const CODEX_USAGE_SCHEMA_VERSION = 3;
+/** 3: each message is counted once instead of once per transcript line. */
+const CLAUDE_USAGE_SCHEMA_VERSION = 3;
 
-function usageSchemaVersion(cliTool: string): number {
-  return cliTool === 'codex' ? CODEX_USAGE_SCHEMA_VERSION : USAGE_SCHEMA_VERSION;
+function usageSchemaVersion(cliTool: string | undefined): number {
+  if (cliTool === 'codex') return CODEX_USAGE_SCHEMA_VERSION;
+  // Summaries saved before other tools were supported have no tool: they are Claude's.
+  if (!cliTool || cliTool === 'claude') return CLAUDE_USAGE_SCHEMA_VERSION;
+  return USAGE_SCHEMA_VERSION;
 }
 
 interface TrackedSession {
   remote?: RemoteUsageSource;
   remoteNeedsReparse?: boolean;
+  /** A read from the start of the remote transcript has been requested. */
+  remoteRereading?: boolean;
   sessionId: string;
   cliTool: CliToolId;
   workingDir: string;
@@ -55,6 +67,8 @@ interface TrackedSession {
   lastSeenModel?: string | null;
   codexTokenUsage?: CodexTokenUsageCounters | null;
   codexRequestUsage?: CodexRequestUsageCheckpoint | null;
+  claudeLastMessage?: ClaudeMessageCheckpoint | null;
+  claudeSubagents?: SubagentUsageCursors;
 }
 
 interface NativeUsageCandidate {
@@ -117,6 +131,9 @@ function hydrateUsage(summary: PersistedSessionUsage, cliTool: CliToolId, enviro
     models: summary.models.map(cloneModelBreakdown),
     daily: summary.daily?.map(cloneDailyUsage) ?? [],
     dayTiming: summary.dayTiming ?? ((summary.daily?.length ?? 0) > 0 ? 'event' : undefined),
+    repeatedCounts: summary.repeatedCounts
+      || (cliTool === 'claude' && summary.usageSchemaVersion !== CLAUDE_USAGE_SCHEMA_VERSION && summary.messageCount > 0)
+      || undefined,
     workingDir: summary.workingDir,
     contextUsedTokens: summary.contextUsedTokens ?? null,
     observedAt: summary.observedAt ?? null,
@@ -131,14 +148,14 @@ function hydrateUsage(summary: PersistedSessionUsage, cliTool: CliToolId, enviro
 }
 
 function needsUsageReparse(summary: PersistedSessionUsage, filePath: string): boolean {
-  return summary.usageSchemaVersion !== usageSchemaVersion(summary.cliTool)
+  return (summary.repeatedCounts || summary.usageSchemaVersion !== usageSchemaVersion(summary.cliTool))
     && summary.cliTool !== 'opencode'
     && !!filePath
     && fs.existsSync(filePath);
 }
 
 function needsTrackedUsageReparse(usage: SessionUsage, filePath: string): boolean {
-  return usage.dayTiming === 'legacy'
+  return (usage.dayTiming === 'legacy' || !!usage.repeatedCounts)
     && usage.cliTool !== 'opencode'
     && !!filePath
     && fs.existsSync(filePath);
@@ -222,7 +239,7 @@ export function mergeMessages(existing: SessionUsage, messages: ParsedMessage[],
     cacheCreationTokens += msg.cacheCreation5m + msg.cacheCreation1h;
     cacheReadTokens += msg.cacheReadTokens;
     totalCost += msg.cost;
-    messageCount++;
+    if (!msg.continuation) messageCount++;
     currentModel = msg.model;
 
     if (!firstMessageAt || msg.timestamp < firstMessageAt) {
@@ -252,7 +269,7 @@ export function mergeMessages(existing: SessionUsage, messages: ParsedMessage[],
     daily.cacheCreationTokens += msg.cacheCreation5m + msg.cacheCreation1h;
     daily.cacheReadTokens += msg.cacheReadTokens;
     daily.totalCost += msg.cost;
-    daily.messageCount++;
+    if (!msg.continuation) daily.messageCount++;
     const dailyModelMap = new Map<string, UsageModelBreakdown>(daily.models.map(m => [m.model, cloneModelBreakdown(m)]));
     addMessageToBreakdown(dailyModelMap, msg);
     daily.models = Array.from(dailyModelMap.values());
@@ -274,11 +291,28 @@ export function mergeMessages(existing: SessionUsage, messages: ParsedMessage[],
     currentModel,
     currentReasoningEffort: existing.currentReasoningEffort ?? null,
     contextWindowTokens: existing.contextWindowTokens ?? null,
+    repeatedCounts: existing.repeatedCounts,
     messageCount,
     firstMessageAt,
     lastMessageAt,
     parsedByteOffset: newOffset,
   };
+}
+
+/** Price the models `isStale` picks from their saved token counts. Codex has one cache-write rate, so the counts are enough. */
+function repriceBreakdowns(usage: SessionUsage, isStale: (model: UsageModelBreakdown) => boolean): SessionUsage {
+  const reprice = (models: UsageModelBreakdown[]) => models.map(model => isStale(model) ? {
+    ...model,
+    pricingBasis: getModelPricingBasis(model.model),
+    cost: calculateMessageCost(model.model, model.inputTokens, model.outputTokens, model.cacheCreationTokens, 0, model.cacheReadTokens),
+  } : model);
+  const total = (models: UsageModelBreakdown[]) => models.reduce((sum, model) => sum + model.cost, 0);
+  const models = reprice(usage.models);
+  const daily = usage.daily?.map(day => {
+    const dayModels = reprice(day.models);
+    return { ...day, models: dayModels, totalCost: total(dayModels) };
+  });
+  return { ...usage, models, daily, totalCost: total(models) };
 }
 
 // Invalid resume metadata must not create a watcher or abort session startup.
@@ -302,6 +336,7 @@ export class UsageService {
   private tracked = new Map<string, TrackedSession>();
   private callback: ((info: UsageInfo) => void) | null = null;
   private rescanTimer: ReturnType<typeof setInterval> | null = null;
+  private subagentTimer: ReturnType<typeof setInterval> | null = null;
   private readonly nativeSource = new NativeOpenCodeUsageSource();
   private readonly nativeContexts = new Map<string, OpenCodeUsageContext>();
   private nativePoll: ReturnType<typeof setInterval> | null = null;
@@ -334,13 +369,15 @@ export class UsageService {
           workingDir: summary.workingDir,
           filePath,
           remote: summary.remote,
-          remoteNeedsReparse: !!summary.remote && summary.usageSchemaVersion !== usageSchemaVersion(cliTool),
+          remoteNeedsReparse: !!summary.remote && (!!summary.repeatedCounts || summary.usageSchemaVersion !== usageSchemaVersion(cliTool)),
           watching: false,
           debounceTimer: null,
           usage,
           lastSeenModel: summary.remote ? usage.currentModel ?? summary.lastSeenModel ?? null : usage.dayTiming === 'legacy' ? null : usage.currentModel ?? null,
           codexTokenUsage: summary.codexTokenUsage ?? null,
           codexRequestUsage: summary.codexRequestUsage ?? null,
+          claudeLastMessage: summary.claudeLastMessage ?? null,
+          claudeSubagents: summary.claudeSubagents,
         });
         const tracked = this.tracked.get(summary.sessionId);
         if (tracked && needsUsageReparse(summary, filePath)) {
@@ -351,6 +388,8 @@ export class UsageService {
       }
     }
 
+    this.repriceApproximate();
+
     // Non-blocking backfill of any sessions we don't know about yet. The
     // event loop keeps the UI responsive while we chew through historical
     // JSONLs. Afterwards, a periodic rescan catches appends to historical
@@ -360,6 +399,9 @@ export class UsageService {
       if (!this.stopped) this.backfillFromDisk();
     });
     this.rescanTimer = setInterval(() => this.backfillFromDisk(), RESCAN_INTERVAL_MS);
+    this.subagentTimer = setInterval(() => {
+      for (const session of this.tracked.values()) if (session.watching) this.countSubagents(session);
+    }, SUBAGENT_POLL_MS);
   }
 
   /**
@@ -614,6 +656,8 @@ export class UsageService {
     this.tracked.set(sessionId, session);
     session.codexTokenUsage = persisted?.codexTokenUsage ?? null;
     session.codexRequestUsage = persisted?.codexRequestUsage ?? null;
+    session.claudeLastMessage = persisted?.claudeLastMessage ?? null;
+    session.claudeSubagents = persisted?.claudeSubagents;
     if (persisted && needsUsageReparse(persisted, filePath)) {
       this.reparseSessionPreservingLegacy(session);
     }
@@ -673,16 +717,22 @@ export class UsageService {
         remote: saved?.remote ?? remote, usage, lastSeenModel: saved?.currentModel ?? saved?.lastSeenModel ?? null,
         codexTokenUsage: saved?.codexTokenUsage ?? null,
         codexRequestUsage: saved?.codexRequestUsage ?? null,
-        remoteNeedsReparse: !!saved && saved.usageSchemaVersion !== usageSchemaVersion(cliTool) };
+        claudeLastMessage: saved?.claudeLastMessage ?? null,
+        remoteNeedsReparse: !!saved && (!!saved.repeatedCounts || saved.usageSchemaVersion !== usageSchemaVersion(cliTool)) };
       this.tracked.set(sessionId, session);
     }
-    if (session.remoteNeedsReparse) return { offset: 0, identity: '' };
+    if (session.remoteNeedsReparse) {
+      session.remoteRereading = true;
+      return { offset: 0, identity: '' };
+    }
     return { offset: session.usage.parsedByteOffset, identity: session.remote?.identity ?? '' };
   }
 
   applyRemote(sessionId: string, reply: RemoteUsageReply): void {
     const session = this.tracked.get(sessionId);
     if (!session?.remote || !reply.source || reply.offset === undefined || reply.text === undefined) return;
+    // Requested before the rebuild was: it holds only the newest records. The next poll starts over.
+    if (session.remoteNeedsReparse && !session.remoteRereading && !reply.reset) return;
     if (!session.remoteNeedsReparse && !reply.reset && reply.offset <= session.usage.parsedByteOffset) return;
     if (reply.reset || session.remoteNeedsReparse) this.resetTrackedSessionForReparse(session);
     const codexResult = session.cliTool === 'codex'
@@ -696,7 +746,9 @@ export class UsageService {
         priorRequestUsage: session.codexRequestUsage,
       })
       : null;
-    const parsed = codexResult ?? parseClaudeUsageText(reply.text);
+    const claudeResult = codexResult ? null : parseClaudeUsageText(reply.text, 0, session.claudeLastMessage ?? null);
+    const parsed = codexResult ?? claudeResult!;
+    if (claudeResult) session.claudeLastMessage = claudeResult.lastMessage;
     // Sanitized text has a different byte length. The cursor always refers to
     // the remote original and advances across non-usage records as well.
     session.usage = mergeMessages(session.usage, parsed.messages, reply.offset);
@@ -715,6 +767,7 @@ export class UsageService {
       session.usage.observedAt = parsed.messages.at(-1)?.timestamp ?? session.usage.observedAt ?? null;
     }
     session.remoteNeedsReparse = false;
+    session.remoteRereading = false;
     session.remote = reply.source;
     this.persistSession(session);
     this.notifyUpdate();
@@ -786,6 +839,7 @@ export class UsageService {
       byCliTool: aggregateByCliTool(allUsage),
       totalCost,
       lastUpdated: new Date().toISOString(),
+      pricesCheckedAt: getPricesCheckedAt(),
     };
   }
 
@@ -874,16 +928,20 @@ export class UsageService {
         return false;
       }
 
-      const result = parseJsonlFile(session.filePath, session.usage.parsedByteOffset);
+      const result = parseJsonlFile(session.filePath, session.usage.parsedByteOffset, session.claudeLastMessage ?? null);
       if (result.messages.length > 0 || result.newByteOffset !== session.usage.parsedByteOffset) {
+        session.claudeLastMessage = result.lastMessage;
         session.usage = mergeMessages(session.usage, result.messages, result.newByteOffset);
         session.usage.dayTiming = 'event';
         session.usage.workingDir = session.workingDir;
         session.usage.observedAt = result.messages[result.messages.length - 1]?.timestamp ?? session.usage.observedAt ?? null;
-        this.persistSession(session);
-        this.notifyUpdate();
+        if (!this.countSubagents(session)) {
+          this.persistSession(session);
+          this.notifyUpdate();
+        }
         return true;
       }
+      this.countSubagents(session);
       return false;
     } catch (err) {
       log.warn('Failed to parse session JSONL', {
@@ -893,6 +951,26 @@ export class UsageService {
       });
       return false;
     }
+  }
+
+  /** Add what a local Claude session's subagents used since the last look. They spend on the session's behalf. */
+  private countSubagents(session: TrackedSession): boolean {
+    if (session.remote || session.cliTool !== 'claude' || !session.filePath) return false;
+    const read = readSubagentUsage(session.filePath, session.claudeSubagents ?? {});
+    if (read.rewritten) return this.reparseSessionPreservingLegacy(session);
+    if (!read.advanced) return false;
+    session.claudeSubagents = read.cursors;
+    if (read.messages.length > 0) {
+      const { currentModel, dayTiming, workingDir, observedAt, parsedByteOffset } = session.usage;
+      session.usage = {
+        ...mergeMessages(session.usage, read.messages, parsedByteOffset),
+        // These describe the conversation itself, not its subagents.
+        currentModel, dayTiming, workingDir, observedAt,
+      };
+    }
+    this.persistSession(session);
+    this.notifyUpdate();
+    return true;
   }
 
   private activateOpenCode(session: TrackedSession, context?: OpenCodeUsageContext): void {
@@ -1131,6 +1209,9 @@ export class UsageService {
       contextWindowTokens: session.usage.contextWindowTokens ?? null,
       codexTokenUsage: session.codexTokenUsage ?? null,
       codexRequestUsage: session.codexRequestUsage ?? null,
+      claudeLastMessage: session.claudeLastMessage ?? null,
+      claudeSubagents: session.claudeSubagents,
+      repeatedCounts: session.usage.repeatedCounts,
       messageCount: session.usage.messageCount,
       firstMessageAt: session.usage.firstMessageAt,
       lastMessageAt: session.usage.lastMessageAt,
@@ -1195,6 +1276,32 @@ export class UsageService {
     session.lastSeenModel = null;
     session.codexTokenUsage = null;
     session.codexRequestUsage = null;
+    session.claudeLastMessage = null;
+    session.claudeSubagents = undefined;
+  }
+
+  /**
+   * Saved usage keeps the cost it was recorded with. When a model had no listed
+   * price at the time and has one now, work the cost out again.
+   */
+  repriceApproximate(): void {
+    let repriced = 0;
+    for (const session of this.tracked.values()) {
+      const stale = (model: UsageModelBreakdown) => model.pricingBasis === 'approximate' && getModelPricingBasis(model.model) === 'exact';
+      if (!session.usage.models.some(stale)) continue;
+      if (session.cliTool === 'codex') {
+        session.usage = repriceBreakdowns(session.usage, stale);
+        this.persistSession(session, !session.remoteNeedsReparse);
+        repriced++;
+      } else if (session.cliTool === 'claude') {
+        // Saved Claude totals merge the 5-minute and 1-hour cache rates, so only the transcript can be priced.
+        if (session.remote) session.remoteNeedsReparse = true;
+        else if (session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session)) repriced++;
+      }
+    }
+    if (repriced === 0) return;
+    log.info('Repriced usage that had an approximate price', { sessions: repriced });
+    this.notifyUpdate();
   }
 
   private reparseSessionPreservingLegacy(session: TrackedSession): boolean {
@@ -1202,6 +1309,8 @@ export class UsageService {
     const previousLastSeenModel = session.lastSeenModel ?? null;
     const previousCodexTokenUsage = session.codexTokenUsage ?? null;
     const previousCodexRequestUsage = session.codexRequestUsage ?? null;
+    const previousClaudeMessage = session.claudeLastMessage ?? null;
+    const previousClaudeSubagents = session.claudeSubagents;
     this.resetTrackedSessionForReparse(session);
     const parsed = this.parseSession(session);
     if (!parsed) {
@@ -1209,6 +1318,8 @@ export class UsageService {
       session.lastSeenModel = previousUsage.dayTiming === 'legacy' ? null : previousLastSeenModel;
       session.codexTokenUsage = previousCodexTokenUsage;
       session.codexRequestUsage = previousCodexRequestUsage;
+      session.claudeLastMessage = previousClaudeMessage;
+      session.claudeSubagents = previousClaudeSubagents;
       this.persistSession(session, false);
       return false;
     }
@@ -1358,6 +1469,10 @@ export class UsageService {
     if (this.rescanTimer) {
       clearInterval(this.rescanTimer);
       this.rescanTimer = null;
+    }
+    if (this.subagentTimer) {
+      clearInterval(this.subagentTimer);
+      this.subagentTimer = null;
     }
     for (const session of this.tracked.values()) {
       this.closeWatcher(session);

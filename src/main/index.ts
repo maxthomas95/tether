@@ -403,7 +403,14 @@ if (app.isPackaged && process.platform === 'win32' && process.argv.includes('--t
     loadPrices(app.getPath('userData'));
     // Background refresh — never awaited, never blocks startup. Failures
     // are logged inside the fetcher and leave the cache untouched.
-    void refreshPricesInBackground();
+    const refreshPrices = () => {
+      void refreshPricesInBackground().then((updated) => {
+        if (updated) usageService.repriceApproximate();
+      });
+    };
+    refreshPrices();
+    // Tether can stay open for weeks. The fetcher itself limits this to once a day.
+    setInterval(refreshPrices, 6 * 60 * 60 * 1_000).unref();
     // Boot CLI hook bridge + install settings overlays. Never awaited —
     // session creation degrades to byte-level if this hasn't completed
     // yet (envForSession returns {} until the bridge is up).

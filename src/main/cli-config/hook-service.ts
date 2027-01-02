@@ -8,6 +8,7 @@ import { installCodexLifecycleHooks, uninstallCodexLifecycleHooks } from './code
 import { installGrokHooks, uninstallGrokHooks } from './grok-hooks-overlay';
 import { installAntigravityHooks, uninstallAntigravityHooks } from './antigravity-hooks-overlay';
 import { resolveHookNodePath } from './node-runtime';
+import { refreshWindowsPath } from '../cli/windows-path';
 import { sessionManager } from '../session/session-manager';
 import { getDb } from '../db/database';
 import { createLogger } from '../logger';
@@ -104,6 +105,7 @@ export async function startHookService(): Promise<void> {
     return;
   }
 
+  await refreshWindowsPath();
   const nodePath = await resolveHookNodePath();
   if (!nodePath) {
     log.warn('Node.js unavailable — local CLI hooks not installed; using cadence detection');

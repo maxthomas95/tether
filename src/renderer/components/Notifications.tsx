@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 export interface Notification {
   id: string;
@@ -51,14 +51,19 @@ export function useNotifications() {
 interface NotificationsProps {
   notifications: Notification[];
   onDismiss: (id: string) => void;
+  /** Other cards for the same corner. They announce themselves. */
+  children?: ReactNode;
 }
 
-export function Notifications({ notifications, onDismiss }: NotificationsProps) {
+export function Notifications({ notifications, onDismiss, children }: NotificationsProps) {
   return (
-    <div className="notification-stack" role="status" aria-live="polite">
-      {notifications.map(n => (
-        <NotificationItem key={n.id} notification={n} onDismiss={onDismiss} />
-      ))}
+    <div className="notification-stack">
+      {children}
+      <div className="notification-live" role="status" aria-live="polite">
+        {notifications.map(n => (
+          <NotificationItem key={n.id} notification={n} onDismiss={onDismiss} />
+        ))}
+      </div>
     </div>
   );
 }

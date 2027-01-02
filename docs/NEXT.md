@@ -5,6 +5,8 @@
 
 - **Always-on sessions:** keep a session running whenever Tether is open. It starts in the background, restarts after a crash and has an **Always on** badge under its environment in the sidebar. Claude Code sessions can also take messages from your other Claude Code sessions. Check **Always on** in New session to try it.
 - **Session groups:** put sessions in groups you name, whatever folder they run in, for example several SSH sessions that all start in `~`. Right-click a session and choose **Move to group…** to try it.
+- **Screenshots and files:** press **Ctrl+V** to paste a screenshot into a session, or drop files on it. For SSH and Coder sessions Tether copies the file to that machine first and pastes the path it has there.
+- **Exact status:** Claude Code, Codex and Antigravity now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
 - **Grok Build:** run xAI's `grok` CLI as a built-in tool, with resume, history, status and updates. It needs Grok Build 2.x and your own Grok sign-in. Usage and limits aren't shown in Tether yet. Pick **Grok Build** as the CLI tool in New session to try it.
 - **Antigravity CLI (Gemini):** run Google's `agy`, which replaced Gemini CLI for personal accounts, with resume, history, status and updates. It needs your own Google sign-in. Usage and limits aren't shown in Tether yet, and SSH and Coder sessions start a new conversation each time. Pick **Antigravity CLI** as the CLI tool in New session to try it.
 

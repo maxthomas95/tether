@@ -137,6 +137,12 @@ export const IPC = {
   // Clipboard
   CLIPBOARD_WRITE_TEXT: 'clipboard:write-text',
 
+  // Files for a session, and folders on its machine
+  ATTACHMENT_DELIVER: 'attachment:deliver',
+  ATTACHMENT_CANCEL: 'attachment:cancel',
+  ATTACHMENT_PROGRESS: 'attachment:progress',
+  REMOTE_FOLDERS_LIST: 'remote-folders:list',
+
   // SSH known hosts
   SSH_HOST_VERIFY_REQUEST: 'ssh:host-verify-request',
   SSH_HOST_VERIFY_RESPONSE: 'ssh:host-verify-response',

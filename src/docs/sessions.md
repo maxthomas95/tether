@@ -85,7 +85,7 @@ To set one up:
 
 To give it work, click it in the sidebar and type, or [have another session message it](#let-other-sessions-message-it).
 
-It sits at the top of its environment in the sidebar with an **Always on** badge, and shows what it is doing: **Ready** (waiting for work), **Working**, or **Needs you** (stopped at a permission prompt). Hover over it to see its folder.
+It sits at the top of its environment in the sidebar with an **Always on** badge, and shows what it is doing: **Ready** (waiting for work), **Working**, or **Needs you** (stopped at a permission prompt, a question or an error). Hover over it to see its folder.
 
 **Quitting Tether stops it.** It runs on your PC or through its connection, so it also pauses while the PC sleeps.
 
@@ -93,7 +93,7 @@ It sits at the top of its environment in the sidebar with an **Always on** badge
 - If it ends unexpectedly, Tether restarts it after a short wait and resumes the same conversation where the CLI supports that. After five quick failures in a row it stops trying and tells you. A remote machine that cannot be reached is retried every few minutes; a refused sign-in or a missing Vault login is not.
 - **Stop** in its menu, or the CLI's own exit command, leaves it stopped until you choose **Start** or reopen Tether. **Start** resumes the conversation.
 - **Remove** asks first, then stops it and takes it off the list.
-- Resting at its prompt does not count as waiting for you. A permission prompt does.
+- Resting at its prompt does not count as waiting for you. A permission prompt, a question or an error does.
 - It is not part of the saved workspace, workspace recipes, or the switch-by-position shortcuts.
 
 Tether only keeps the session running. It does not send it work or read its replies.
@@ -122,9 +122,11 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | **GitHub Copilot CLI** | Resume support, transcript browsing. |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
 
+You can install a CLI while Tether is open. On Windows, Tether checks for folders newly added to your PATH each time it starts a local or Coder session, so the next session finds it without a restart.
+
 ### Grok Build
 
-Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview), then restart Tether so it finds the command. The first session opens your browser to sign in.
+Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview). The first session opens your browser to sign in.
 
 - **Folder trust:** Grok asks once per folder whether you trust it. Your hooks, including Tether's status hooks, run only in folders you trust. With **CLI hooks** on, Grok may ask in folders where it otherwise would not.
 - **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
@@ -138,8 +140,8 @@ Tether supports Google's Antigravity CLI (`agy`), checked with version 1.6.7. It
 
 If you still use the old Gemini CLI, run it as a [Custom](#multi-cli-support) tool with the binary `gemini`.
 
-- **Status:** with **CLI hooks** on, local sessions report when a turn starts and finishes, and when Antigravity needs your approval. A session stays **Running** while its subagents or background commands are still going. Tether adds a `tether` entry to `~/.gemini/config/hooks.json` while it runs, and leaves your own hooks alone. Run Antigravity once before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
-- **Approval prompts:** Tether reads these from Antigravity's window title. If you turn titles off with `/title off`, or set your own title command, a session that needs approval can show as running for up to two minutes, then as waiting.
+- **Status:** Antigravity tells Tether itself when it works, needs your approval or finishes, on this PC and over SSH and Coder. No hooks are needed for that.
+- **CLI hooks:** these tell Tether which conversation a local session is in. Tether adds a `tether` entry to `~/.gemini/config/hooks.json` while it runs, and leaves your own hooks alone. Run Antigravity once before starting Tether, or restart Tether afterwards.
 - **Resuming:** Antigravity picks a conversation's ID when you send the first prompt, so a session you never typed in starts fresh. When hooks are on, Tether follows `/clear` and `/resume` to the new conversation. With hooks off, Tether takes the next new conversation in the folder, which can be the wrong one if you run several Antigravity sessions there.
 - **Remote sessions:** Tether can't learn the conversation ID on SSH and Coder hosts, so a restart begins a new conversation. Use `/resume` inside Antigravity to get back to an old one.
 - **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
@@ -151,26 +153,32 @@ Each session has a state, shown by the colored dot in the sidebar:
 | State | Color | Meaning |
 |-------|-------|---------|
 | **Running** | Green | The CLI is working, including model calls, tools and tracked subagents |
-| **Waiting** | Amber | The CLI is paused on a prompt (input, permission, tool approval) |
+| **Waiting** | Amber | The CLI is paused. The row says why: **Needs permission**, **Asks a question**, **Needs you to sign in**, **Stopped on an error**, **Finished**, or **Waiting for you** at an empty prompt |
 | **Idle** | Gray | Session is alive but quiet |
 | **Stopped** | Gray (dim) | Session was stopped gracefully |
 | **Dead** | Red | The process exited with an error, or the transport failed. Shown as **Failed** in the sidebar |
 
-A grouped row marked **Possibly waiting** is an estimate from activity, including during fallback after an interruption. **Waiting for you** indicates a reported pause. **Session details → Status source** shows whether Tether is using a CLI hook or an estimate. Tether cancels a pending silence estimate if activity resumes.
+**Session details → Status source** shows where a session's state comes from. Tether uses the best source it has:
 
-State detection is passive — Tether watches output cadence; it does not parse or filter the terminal stream. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
+1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later), Codex CLI and Antigravity CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set.
+2. **CLI hook.** Used when the CLI does not report its own status.
+3. **Estimated from terminal activity.** Used when there are no hooks either. A row marked **Possibly waiting** is such an estimate.
+
+State detection is passive: Tether reads a copy of the terminal stream and never filters or changes what you see. The one thing it sends by itself is the answer when a CLI asks whether the terminal understands status reports.
+
+The rest of this section is about hooks and estimates. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
 
 Hook-confirmed completion and permission waits survive terminal redraws, typing
 echo and window resizing. Claude stays running while tracked subagents are
 active, including when the parent pauses for their results. Answering an
 elicitation resumes work; it does not mean the turn has finished.
 
-Claude Code does not report every way a turn can end, so hook-driven Claude
+Claude Code's hooks do not cover every way a turn can end, so hook-driven Claude
 sessions keep three safeguards:
 
 - A turn that ends on an API error (rate limit, overloaded, sign-in problem)
   counts as finished, the same as a normal stop.
-- Claude sends nothing when you interrupt it. Pressing **Esc** or **Ctrl+C** in
+- No hook tells Tether that you interrupted Claude. Pressing **Esc** or **Ctrl+C** in
   a running Claude pane hands that session back to output-based estimates until
   its next hook arrives: if Claude keeps working, it stays running; if output
   stops for a few seconds, it shows waiting. Tether only notices the keypress;
@@ -207,7 +215,7 @@ Double-click the session label, press **F2** on the focused sidebar row, or righ
 
 ### Stopping
 
-**Ctrl+Shift+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked on a permission prompt), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
+**Ctrl+Shift+W** or **Session → Stop Session** requests shutdown of the active session. If that session is still working (starting, running, or blocked until you answer), Tether asks first; a session resting at its prompt stops at once. **Stop** in a session's right-click menu names its target and stops it without asking. Local and Coder sessions terminate their local PTY process; SSH sends **Ctrl+C**, then `exit`, and closes the connection. If the session remains alive, Tether escalates after the 3-second grace period. A second **Stop** during that period forces an immediate kill.
 
 Windows local and Coder sessions use the bundled terminal backend so **Stop** works with the packaged app's security hardening enabled.
 
@@ -277,6 +285,25 @@ Broadcast input is available in split layouts. Entering Canvas clears broadcast 
 Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Each selected pane shows a compact **Broadcast to _n_** badge with the current recipient count. Input from an unselected pane stays in that pane. Selection follows the chosen sessions when panes swap. Replacing a pane never adds its new occupant to broadcast. Sessions that leave the layout, stop or fail are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
 
 When adding a target on a different environment, Tether asks for confirmation and names the environments involved before input can be broadcast across machines. Adding targets on the same environment does not prompt.
+
+## Screenshots and Files
+
+Give a session a picture or a file the way you would in any app:
+
+- **Paste:** take a screenshot (**Win+Shift+S**), click in the terminal and press **Ctrl+V**. Files copied in File Explorer work too.
+- **Drop:** drag files from File Explorer onto a terminal. The pane shows where they will go.
+
+The CLI receives the path of each file, as if you had typed it, and nothing is submitted until you press **Enter**. Claude Code and Codex turn the path of a picture into an attached image. Several files are pasted one after the other, half a second apart, because Codex takes one picture per paste. Files go only to the session you paste into or drop on, even while [Broadcast Input](#broadcast-input) is on. If the clipboard holds text as well as a picture, for example cells copied from Excel, the text is pasted as before.
+
+**In SSH and Coder sessions,** Tether first copies the file to that machine and then pastes the path it has there. A card in the corner shows progress and has a **Cancel** button. Above 50 MB Tether asks first. If a copy fails, the card says why and nothing is typed.
+
+- Copies go to `~/.cache/tether/uploads` in the home folder of the user Tether signs in as, readable only by that user. Copies older than 7 days are deleted the next time you copy something to that machine.
+- SSH copies use one extra connection to the host, which closes after 5 minutes without use. The host needs a POSIX shell, so a Windows SSH server doesn't work.
+- A CLI may ask for permission to read a file outside its working directory. Pictures are normally attached without asking.
+
+**In local sessions,** a file stays where it is and only its path is pasted. A pasted screenshot is saved in `tether-uploads` in your temp folder, also for 7 days.
+
+Folders can't be copied. Zip them first.
 
 ## Finding Text in a Terminal
 
@@ -391,7 +418,7 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 ## Attention queue
 
-With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted permission prompts first, then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
+With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted with sessions that are stuck without you first (a permission prompt, a question, a sign-in or an error), then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
 
 The pill counts waiting sessions and disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 

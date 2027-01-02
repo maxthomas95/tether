@@ -1,4 +1,5 @@
 import type { SessionInfo } from '../../shared/types';
+import { isBlockedReason } from '../../shared/waiting-reason';
 import type { PipSettings } from './pip-settings';
 import { PIP_LINES, type PipEventKind } from './pip-lines';
 
@@ -47,7 +48,7 @@ function isWorking(session: PipSession): boolean {
 }
 
 function waitsOnPermission(session: PipSession): boolean {
-  return session.state === 'waiting' && session.waitingReason === 'permission';
+  return session.state === 'waiting' && isBlockedReason(session.waitingReason);
 }
 
 /** True while any session, focused or not, is blocked on a permission prompt. */

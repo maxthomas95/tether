@@ -3059,6 +3059,38 @@ input[type="password"].form-input {
   max-width: 380px;
 }
 
+.notification-live {
+  display: contents;
+}
+
+.transfer-bar {
+  height: 4px;
+  margin-top: var(--space-1-5);
+  border-radius: 2px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.transfer-bar > div {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+.transfer-dismiss {
+  flex-shrink: 0;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.transfer-dismiss:hover {
+  text-decoration: underline;
+}
+
 .notification {
   display: flex;
   align-items: flex-start;
@@ -3718,6 +3750,22 @@ body.tether-hide-cursor .xterm-cursor {
   z-index: 50;
   pointer-events: all;
   background: color-mix(in srgb, var(--bg-primary) 35%, transparent);
+}
+
+.file-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  color: var(--text-primary);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .drop-preview-highlight {

@@ -8,12 +8,14 @@ const electron = vi.hoisted(() => ({
   removeListener: vi.fn(),
   getZoomLevel: vi.fn(() => 1.5),
   setZoomLevel: vi.fn(),
+  getPathForFile: vi.fn(() => ''),
 }));
 
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { electron.exposed.set(name, api); } },
   ipcRenderer: { invoke: electron.invoke, send: electron.send, on: electron.on, removeListener: electron.removeListener },
   webFrame: { getZoomLevel: electron.getZoomLevel, setZoomLevel: electron.setZoomLevel },
+  webUtils: { getPathForFile: electron.getPathForFile },
 }));
 
 import { IPC } from '../shared/constants';
@@ -32,6 +34,11 @@ function members(value: unknown, prefix = ''): Member[] {
 /** Subscriptions are the `onSomething` members; everything else is a request. */
 function isSubscription(member: Member): boolean {
   return /^on[A-Z]/.test(member.path.split('.').at(-1) ?? '');
+}
+
+/** Plain requests pass their arguments through. Delivering a file does not; it has its own test. */
+function isPlainRequest(member: Member): boolean {
+  return !isSubscription(member) && !member.path.startsWith('webFrame.') && member.path !== 'attachments.deliver';
 }
 
 let api: Record<string, unknown>;
@@ -57,7 +64,7 @@ describe('preload bridge', () => {
   });
 
   it('sends every request on a declared channel and forwards its arguments', () => {
-    const requests = all.filter(member => !isSubscription(member) && !member.path.startsWith('webFrame.'));
+    const requests = all.filter(isPlainRequest);
     for (const { path, fn } of requests) {
       electron.invoke.mockClear();
       electron.send.mockClear();
@@ -103,7 +110,7 @@ describe('preload bridge', () => {
 
   it('gives each request its own channel', () => {
     const seen = new Map<string, string>();
-    for (const { path, fn } of all.filter(member => !isSubscription(member) && !member.path.startsWith('webFrame.'))) {
+    for (const { path, fn } of all.filter(isPlainRequest)) {
       electron.invoke.mockClear();
       electron.send.mockClear();
       fn();
@@ -111,6 +118,15 @@ describe('preload bridge', () => {
       expect(seen.get(channel), `${path} shares ${channel}`).toBeUndefined();
       seen.set(channel, path);
     }
+  });
+
+  it('delivers a file by the path Electron knows, never one the page names', async () => {
+    const { deliver } = api.attachments as { deliver: Fn };
+    electron.getPathForFile.mockReturnValueOnce('C:/real/a.txt');
+    await deliver('t', 's', { name: 'a.txt', path: 'C:/secret.txt' });
+    expect(electron.invoke).toHaveBeenLastCalledWith(IPC.ATTACHMENT_DELIVER, 't', 's', { name: 'a.txt', path: 'C:/real/a.txt' });
+    await deliver('t', 's', new File([new Uint8Array([1, 2])], 'image.png'));
+    expect(electron.invoke).toHaveBeenLastCalledWith(IPC.ATTACHMENT_DELIVER, 't', 's', { name: 'image.png', data: new Uint8Array([1, 2]) });
   });
 
   it('reads and sets zoom on the page frame without IPC', () => {

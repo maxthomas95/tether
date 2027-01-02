@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { CliToolId, SessionState, WaitingReason } from '../../shared/types';
+import type { CliToolId, SessionState, StatusSource, WaitingReason } from '../../shared/types';
+import { ProgramStatusReader, type ProgramStatus } from './program-status';
 
 // Opt-in raw PTY byte capture for debugging the OSC tap. Set TETHER_PTY_CAPTURE=1
 // before launching Tether to dump every PTY chunk per session to
@@ -73,18 +74,27 @@ const OSC_NOTIFICATION_RE = new RegExp(
   `${ESC}\\]9;[^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`,
 );
 
-// Antigravity has no hook for "needs your approval", but its window title says
-// so: `⚑ 1 needs you · Antigravity CLI`, then plain `Antigravity CLI` once
-// answered. The count covers this pane and its subagents, not other panes
-// (checked with 1.6.7). Only the title is read, never the screen.
-const TITLE_START = `${ESC}]2;`;
-const TITLE_RE = new RegExp(`${ESC}\\]2;([^${BEL}${ESC}]*)(?:${BEL}|${ESC}\\\\)`, 'g');
-const TITLE_TAIL_MAX = 256;
-const ATTENTION_MARK = '⚑';
+/** How a status the CLI reported itself maps onto a session. */
+function fromProgramStatus(status: ProgramStatus): { state: SessionState; reason?: WaitingReason } {
+  switch (status.state) {
+    case 'working': return { state: 'running' };
+    // A block without a kind still needs an answer, just not a known one.
+    case 'blocked': return { state: 'waiting', reason: status.kind ?? 'question' };
+    default: return { state: 'waiting', reason: status.state };
+  }
+}
 
 export class StatusDetector {
   private readonly states = new Map<string, SessionState>();
   private readonly waitingReasons = new Map<string, WaitingReason>();
+  /** Text the CLI sent with its status, such as the command it wants approved. */
+  private readonly details = new Map<string, string>();
+  /**
+   * What each session's CLI says about itself (OSC 7501). While a session has
+   * such a report, hooks and output timing keep their own bookkeeping but
+   * cannot change its state.
+   */
+  private readonly programs = new Map<string, ProgramStatusReader>();
   private readonly buffers = new Map<string, string>();
   private readonly cliTools = new Map<string, CliToolId>();
   /**
@@ -122,10 +132,6 @@ export class StatusDetector {
    */
   private readonly hookFallback = new Set<string>();
   private readonly activeSubagents = new Map<string, Set<string>>();
-  /** Unfinished end of the last chunk, for a title split across two (Antigravity only). */
-  private readonly titleTails = new Map<string, string>();
-  /** Sessions whose title currently says they need the user (Antigravity only). */
-  private readonly attentionTitles = new Set<string>();
   private readonly completionPending = new Set<string>();
   private readonly permissionWaits = new Map<string, Set<string>>();
   /**
@@ -134,16 +140,24 @@ export class StatusDetector {
    * window so the OS doesn't queue a wall of toasts.
    */
   private readonly lastBellAt = new Map<string, number>();
-  private sourceCallback?: (sessionId: string, hookDriven: boolean) => void;
-  private callback: ((sessionId: string, state: SessionState, reason?: WaitingReason) => void) | null = null;
+  private sourceCallback?: (sessionId: string, source: StatusSource) => void;
+  private callback: ((sessionId: string, state: SessionState, reason?: WaitingReason, detail?: string) => void) | null = null;
   private bellCallback: ((sessionId: string) => void) | null = null;
+  private programQueryCallback: ((sessionId: string) => void) | null = null;
 
-  onSourceChange(callback: (sessionId: string, hookDriven: boolean) => void): void {
+  onSourceChange(callback: (sessionId: string, source: StatusSource) => void): void {
     this.sourceCallback = callback;
   }
 
-  onStateChange(callback: (sessionId: string, state: SessionState, reason?: WaitingReason) => void): void {
+  onStateChange(
+    callback: (sessionId: string, state: SessionState, reason?: WaitingReason, detail?: string) => void,
+  ): void {
     this.callback = callback;
+  }
+
+  /** The CLI asked whether this terminal reads status reports. Claude Code only sends them after a yes. */
+  onProgramStatusQuery(callback: (sessionId: string) => void): void {
+    this.programQueryCallback = callback;
   }
 
   /**
@@ -173,6 +187,7 @@ export class StatusDetector {
     opts?: { hookCapable?: boolean },
   ): void {
     this.states.set(sessionId, 'starting');
+    this.programs.set(sessionId, new ProgramStatusReader());
     this.cliTools.set(sessionId, cliTool);
     const capable = opts?.hookCapable ?? HOOK_ENABLED_CLIS.has(cliTool);
     this.hookCapable.set(sessionId, capable);
@@ -214,6 +229,8 @@ export class StatusDetector {
   unregister(sessionId: string): void {
     this.states.delete(sessionId);
     this.waitingReasons.delete(sessionId);
+    this.details.delete(sessionId);
+    this.programs.delete(sessionId);
     this.cliTools.delete(sessionId);
     this.hookCapable.delete(sessionId);
     this.buffers.delete(sessionId);
@@ -224,8 +241,6 @@ export class StatusDetector {
     this.activeSubagents.delete(sessionId);
     this.completionPending.delete(sessionId);
     this.permissionWaits.delete(sessionId);
-    this.titleTails.delete(sessionId);
-    this.attentionTitles.delete(sessionId);
     this.clearTimer(this.waitingTimers, sessionId);
     this.clearTimer(this.idleTimers, sessionId);
     this.cancelTransition(sessionId);
@@ -246,10 +261,13 @@ export class StatusDetector {
     // Coalesced to one fire per BELL_COALESCE_MS to defang BEL-spamming CLIs.
     this.emitBell(sessionId, data);
 
+    // The CLI's own report beats everything inferred from hooks or timing.
+    this.readProgramStatus(sessionId, data);
+    if (this.isProgramDriven(sessionId)) return;
+
     // Hooks describe work; PTY bytes also include cursor movement, typing echo,
     // permission-dialog redraws and final output flushed after the Stop hook.
     // Preserve the hook's state while still passing every byte to xterm.js.
-    this.readAttentionTitle(sessionId, data);
     if (this.isHookCapable(sessionId) && this.hookStatusObserved.has(sessionId)) {
       if (state === 'running' && this.safetyTimers.has(sessionId)) {
         this.resetSafetyTimer(sessionId);
@@ -278,7 +296,7 @@ export class StatusDetector {
     // Once matched, clear the buffer so a stale notification from a prior turn
     // doesn't keep re-firing as new (non-OSC) data arrives in subsequent chunks.
     if (OSC_NOTIFICATION_RE.test(buffer)) {
-      this.transition(sessionId, 'waiting');
+      this.transition(sessionId, 'waiting', 'done');
       this.buffers.set(sessionId, '');
     } else {
       // Data is flowing → running
@@ -293,37 +311,47 @@ export class StatusDetector {
     this.armSilenceTimers(sessionId);
   }
 
-  /** Follow Antigravity's "needs you" title for a session its hooks are driving. */
-  private readAttentionTitle(sessionId: string, data: string): void {
-    if (this.cliTools.get(sessionId) !== 'antigravity' || !this.isHookCapable(sessionId)) return;
-    const text = (this.titleTails.get(sessionId) ?? '') + data;
-    const last = [...text.matchAll(TITLE_RE)].at(-1);
-    const rest = last ? text.slice(last.index + last[0].length) : text;
-    const open = rest.lastIndexOf(TITLE_START);
-    // Keep an unfinished title, or the last few characters in case one starts there.
-    this.titleTails.set(sessionId, open >= 0 ? rest.slice(open, open + TITLE_TAIL_MAX) : rest.slice(1 - TITLE_START.length));
-    if (!last) return;
-
-    const needsUser = last[1].startsWith(ATTENTION_MARK);
-    if (needsUser === this.attentionTitles.has(sessionId)) return;
-    if (needsUser) {
-      this.attentionTitles.add(sessionId);
-      this.markPermissionWaiting(sessionId);
+  private readProgramStatus(sessionId: string, data: string): void {
+    const reader = this.programs.get(sessionId);
+    if (!reader) return;
+    const { changed, queried } = reader.feed(data);
+    if (queried) this.programQueryCallback?.(sessionId);
+    if (!changed) return;
+    const status = reader.summary();
+    if (!status) {
+      this.leaveProgramStatus(sessionId);
       return;
     }
-    this.attentionTitles.delete(sessionId);
-    // Answered. Approving carries on the turn, but declining ends it and no
-    // hook says which, so let the output decide until the next hook.
-    if (this.waitingReasons.get(sessionId) === 'permission') {
-      this.permissionWaits.delete(sessionId);
-      this.estimateUntilNextHook(sessionId);
-    }
+    this.clearSessionTimers(sessionId);
+    this.clearWatchdog(sessionId);
+    this.buffers.delete(sessionId);
+    this.sourceCallback?.(sessionId, 'reported');
+    const { state, reason } = fromProgramStatus(status);
+    // Also covers endings no hook reports, such as an interrupted turn.
+    if (state === 'waiting' && status.state !== 'blocked') this.hookSignaledDone.set(sessionId, true);
+    this.applyState(sessionId, state, reason, status.message);
   }
 
-  /** Estimate status from output until the next hook event restores hook mode. */
-  private estimateUntilNextHook(sessionId: string): void {
-    this.dropToCadence(sessionId);
-    this.hookFallback.add(sessionId);
+  /** The session's state currently comes from the CLI's own reports. */
+  private isProgramDriven(sessionId: string): boolean {
+    return this.programs.get(sessionId)?.hasStatus === true;
+  }
+
+  /**
+   * The CLI withdrew its last report: a start-up dialog closed, or the CLI is
+   * exiting. Hooks or output timing decide again, from what they know now.
+   */
+  private leaveProgramStatus(sessionId: string): void {
+    if (this.isHookCapable(sessionId) && this.hookStatusObserved.has(sessionId)) {
+      this.sourceCallback?.(sessionId, 'hook');
+      if (this.permissionWaits.has(sessionId)) this.setState(sessionId, 'waiting', 'permission');
+      else if (this.hookSignaledDone.get(sessionId)) this.setState(sessionId, 'waiting', 'idle');
+      else this.setState(sessionId, 'running');
+      this.touchWatchdog(sessionId);
+      return;
+    }
+    this.sourceCallback?.(sessionId, 'estimated');
+    this.transition(sessionId, 'running');
     this.armSilenceTimers(sessionId);
   }
 
@@ -371,16 +399,17 @@ export class StatusDetector {
    * interrupt), so an Esc or Ctrl+C keypress during a hook-driven turn hands
    * the session back to cadence inference. If Claude keeps working, its output
    * keeps the session running and the next hook restores hook mode; if the turn
-   * really stopped, three seconds of silence marks it waiting. Antigravity
-   * runs no hook on an interrupt either.
+   * really stopped, three seconds of silence marks it waiting.
    */
   feedInput(sessionId: string, data: string): void {
     const state = this.states.get(sessionId);
-    if (!this.isHookCapable(sessionId)) return;
+    if (!this.isHookCapable(sessionId) || this.isProgramDriven(sessionId)) return;
     const cli = this.cliTools.get(sessionId);
-    if (cli === 'claude' || cli === 'antigravity') {
+    if (cli === 'claude') {
       if (state === 'running' && this.hookStatusObserved.has(sessionId) && INTERRUPT_KEYS.has(data)) {
-        this.estimateUntilNextHook(sessionId);
+        this.dropToCadence(sessionId);
+        this.hookFallback.add(sessionId);
+        this.armSilenceTimers(sessionId);
       }
       return;
     }
@@ -396,6 +425,7 @@ export class StatusDetector {
     if (!this.states.has(sessionId)) return;
     this.clearSessionTimers(sessionId);
     this.clearWatchdog(sessionId);
+    this.programs.delete(sessionId);
     this.buffers.delete(sessionId);
     this.hookSignaledDone.delete(sessionId);
     this.hookStatusObserved.delete(sessionId);
@@ -403,19 +433,18 @@ export class StatusDetector {
     this.activeSubagents.delete(sessionId);
     this.completionPending.delete(sessionId);
     this.permissionWaits.delete(sessionId);
-    this.titleTails.delete(sessionId);
-    this.attentionTitles.delete(sessionId);
     const state: SessionState = exitCode === 0 ? 'stopped' : 'dead';
     this.setState(sessionId, state); // No debounce for exit
   }
 
   /**
-   * Hook signal: the CLI is blocked on a permission prompt. Wins over any
+   * Hook signal: the CLI is blocked on a permission prompt, or on a question
+   * when `reason` says so. Wins over any
    * pending byte-level inference — we flip to waiting+permission immediately
    * and bypass debounce because the user needs to see this fast. Clears any
    * pending idle-fallback timer so we don't drop to plain idle behind it.
    */
-  markPermissionWaiting(sessionId: string, agentId?: string): void {
+  markPermissionWaiting(sessionId: string, agentId?: string, reason: 'permission' | 'question' = 'permission'): void {
     if (!this.isLiveSession(sessionId)) return;
     if (agentId) this.markSubagentStarted(sessionId, agentId);
     const waits = this.permissionWaits.get(sessionId) ?? new Set<string>();
@@ -424,7 +453,7 @@ export class StatusDetector {
     this.clearSessionTimers(sessionId);
     this.observeHook(sessionId);
     this.buffers.delete(sessionId);
-    this.setState(sessionId, 'waiting', 'permission');
+    this.setState(sessionId, 'waiting', reason);
     this.touchWatchdog(sessionId);
   }
 
@@ -454,17 +483,23 @@ export class StatusDetector {
 
   /**
    * Hook signal: Claude/Codex says the turn is over (Stop hook, Codex
-   * agent-turn-complete, or Notification.idle_prompt). Flip to waiting+idle
-   * — the existing byte-level fallback would have gotten here eventually, we
-   * just don't have to wait for silence.
+   * agent-turn-complete, or Notification.idle_prompt). Flip to waiting — the
+   * existing byte-level fallback would have gotten here eventually, we just
+   * don't have to wait for silence.
+   *
+   * `outcome` says why it is waiting: `done` after finished work, `unchanged`
+   * for a later reminder of the same pause, and by default a plain prompt (a
+   * new conversation, or a turn the user interrupted).
    *
    * A completion normally waits for running subagents. `authoritative` is for
    * a signal that already proves none are running — Claude's own idle prompt,
    * or the pane moving to another conversation — so it also forgets subagents
    * whose stop event never arrived instead of waiting on them forever.
    */
-  markTurnComplete(sessionId: string, opts?: { authoritative?: boolean }): void {
+  markTurnComplete(sessionId: string, opts?: { authoritative?: boolean; outcome?: 'done' | 'unchanged' }): void {
     if (!this.isLiveSession(sessionId)) return;
+    const wasDone = this.waitingReasons.get(sessionId) === 'done' || this.completionPending.has(sessionId);
+    const done = opts?.outcome === 'done' || (opts?.outcome === 'unchanged' && wasDone);
     this.clearSessionTimers(sessionId);
     this.observeHook(sessionId);
     this.buffers.delete(sessionId);
@@ -472,25 +507,15 @@ export class StatusDetector {
     if (this.activeSubagents.get(sessionId)?.size) {
       this.completionPending.add(sessionId);
       this.hookSignaledDone.set(sessionId, false);
-      if (this.waitingReasons.get(sessionId) !== 'permission') this.setState(sessionId, 'running');
+      if (!this.permissionWaits.has(sessionId)) this.setState(sessionId, 'running');
       this.touchWatchdog(sessionId);
       return;
     }
     this.completionPending.delete(sessionId);
     this.permissionWaits.delete(sessionId);
     this.hookSignaledDone.set(sessionId, true);
-    this.setState(sessionId, 'waiting', 'idle');
+    this.setState(sessionId, 'waiting', done ? 'done' : 'idle');
     this.touchWatchdog(sessionId);
-  }
-
-  /**
-   * Hook signal: the model stopped talking, but its subagents or background
-   * commands are still going and will wake it. Still running, unless one of
-   * them is waiting on the user.
-   */
-  markTurnBackgrounded(sessionId: string): void {
-    if (this.attentionTitles.has(sessionId)) this.markPermissionWaiting(sessionId);
-    else this.markTurnStarted(sessionId);
   }
 
   /** Subagents the hooks currently report as running for this session. */
@@ -506,6 +531,15 @@ export class StatusDetector {
     return this.isHookCapable(sessionId) && this.hookStatusObserved.has(sessionId);
   }
 
+  /**
+   * A turn the hooks saw start has not ended yet. Unlike the displayed state,
+   * this does not change when the CLI reports the next turn before its hook
+   * arrives.
+   */
+  isHookTurnOpen(sessionId: string): boolean {
+    return this.isHookDriven(sessionId) && !this.hookSignaledDone.get(sessionId);
+  }
+
   markSubagentStarted(sessionId: string, agentId: string): void {
     if (!this.isLiveSession(sessionId) || !agentId) return;
     const agents = this.activeSubagents.get(sessionId) ?? new Set<string>();
@@ -514,7 +548,7 @@ export class StatusDetector {
     this.activeSubagents.set(sessionId, agents);
     // A background agent may start after its parent pauses. Retain that
     // pending completion, and don't clear another agent's permission prompt.
-    if (this.waitingReasons.get(sessionId) !== 'permission') {
+    if (!this.permissionWaits.has(sessionId)) {
       const pending = this.completionPending.has(sessionId);
       this.markTurnStarted(sessionId);
       if (pending) this.completionPending.add(sessionId);
@@ -532,7 +566,7 @@ export class StatusDetector {
     if (agents.size === 0) {
       this.activeSubagents.delete(sessionId);
       if (this.completionPending.has(sessionId)) {
-        this.markTurnComplete(sessionId);
+        this.markTurnComplete(sessionId, { outcome: 'done' });
         return;
       }
     }
@@ -576,7 +610,7 @@ export class StatusDetector {
     this.pendingStates.delete(sessionId);
   }
 
-  private transition(sessionId: string, newState: SessionState): void {
+  private transition(sessionId: string, newState: SessionState, waitingReason: WaitingReason = 'idle'): void {
     // Sustained activity must not keep postponing its own transition. A return
     // to the current state also cancels a pending contradictory estimate.
     if (this.pendingStates.get(sessionId) === newState) return;
@@ -584,28 +618,34 @@ export class StatusDetector {
     if (this.states.get(sessionId) === newState) return;
     this.pendingStates.set(sessionId, newState);
     this.debounceTimers.set(sessionId, setTimeout(() => {
-      // Byte-level inference never claims a reason — fall back to 'idle'
-      // when transitioning into waiting via this path, leaving the field
-      // unset for any other state.
-      const reason: WaitingReason | undefined = newState === 'waiting' ? 'idle' : undefined;
+      // Byte-level inference knows no reason beyond the CLI's own end-of-turn
+      // notification, so silence alone reads as a plain 'idle' wait.
+      const reason = newState === 'waiting' ? waitingReason : undefined;
       this.debounceTimers.delete(sessionId);
       this.pendingStates.delete(sessionId);
       this.setState(sessionId, newState, reason);
     }, DEBOUNCE_MS));
   }
 
+  /** For hooks and timing, which a report from the CLI itself overrules. */
   private setState(sessionId: string, state: SessionState, reason?: WaitingReason): void {
+    if (!this.isProgramDriven(sessionId)) this.applyState(sessionId, state, reason);
+  }
+
+  private applyState(sessionId: string, state: SessionState, reason?: WaitingReason, detail?: string): void {
     const prev = this.states.get(sessionId);
     const prevReason = this.waitingReasons.get(sessionId);
     // Only emit when something actually changed.
-    if (prev === state && prevReason === reason) return;
+    if (prev === state && prevReason === reason && this.details.get(sessionId) === detail) return;
     this.states.set(sessionId, state);
+    if (detail) this.details.set(sessionId, detail);
+    else this.details.delete(sessionId);
     if (state === 'waiting' && reason) {
       this.waitingReasons.set(sessionId, reason);
     } else {
       this.waitingReasons.delete(sessionId);
     }
-    this.callback?.(sessionId, state, this.waitingReasons.get(sessionId));
+    this.callback?.(sessionId, state, this.waitingReasons.get(sessionId), detail);
   }
 
   private clearTimer(
@@ -621,7 +661,9 @@ export class StatusDetector {
 
   /** A hook event arrived: hooks drive this session's status again. */
   private observeHook(sessionId: string, inferred = false): void {
-    this.sourceCallback?.(sessionId, !inferred && this.isHookCapable(sessionId));
+    if (!this.isProgramDriven(sessionId)) {
+      this.sourceCallback?.(sessionId, !inferred && this.isHookCapable(sessionId) ? 'hook' : 'estimated');
+    }
     this.hookStatusObserved.add(sessionId);
     this.hookFallback.delete(sessionId);
   }
@@ -632,7 +674,7 @@ export class StatusDetector {
    * session whose hooks resume picks up where it was.
    */
   private dropToCadence(sessionId: string): void {
-    this.sourceCallback?.(sessionId, false);
+    if (!this.isProgramDriven(sessionId)) this.sourceCallback?.(sessionId, 'estimated');
     this.hookSignaledDone.set(sessionId, true);
     this.hookStatusObserved.delete(sessionId);
     this.clearTimer(this.safetyTimers, sessionId);
@@ -646,6 +688,7 @@ export class StatusDetector {
   private isWatchdogEligible(sessionId: string): boolean {
     const cli = this.cliTools.get(sessionId);
     return !!cli && SPINNER_CLIS.has(cli)
+      && !this.isProgramDriven(sessionId)
       && this.states.get(sessionId) === 'running'
       && this.isHookCapable(sessionId)
       && this.hookStatusObserved.has(sessionId)
@@ -719,6 +762,8 @@ export class StatusDetector {
     this.lastActivityAt.clear();
     this.states.clear();
     this.waitingReasons.clear();
+    this.details.clear();
+    this.programs.clear();
     this.buffers.clear();
     this.cliTools.clear();
     this.hookCapable.clear();

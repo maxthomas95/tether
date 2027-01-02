@@ -66,6 +66,55 @@ describe('parseJsonlFile', () => {
     });
   });
 
+  describe('messages written as several lines', () => {
+    const line = (id: string | undefined, output: number, extra: Record<string, unknown> = {}) => ({
+      type: 'assistant',
+      timestamp: '2026-12-30T10:00:00.000Z',
+      message: {
+        id, model: 'claude-sonnet-4-20250514',
+        usage: { input_tokens: 2, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50, ...extra },
+      },
+    });
+
+    it('counts a message once however many lines repeat its usage', () => {
+      const result = parseJsonlFile(writeJsonl([line('msg_1', 40), line('msg_1', 40), line('msg_1', 40), line('msg_2', 9)]), 0);
+
+      expect(result.messages.map(m => [m.outputTokens, m.cacheReadTokens])).toEqual([[40, 1000], [9, 1000]]);
+      expect(result.lastMessage).toMatchObject({ id: 'msg_2', outputTokens: 9 });
+    });
+
+    it('adds only the difference when a later line reports more', () => {
+      const { messages } = parseJsonlFile(writeJsonl([line('msg_1', 1), line('msg_1', 40)]), 0);
+
+      expect(messages).toHaveLength(2);
+      expect(messages[1]).toMatchObject({ outputTokens: 39, inputTokens: 0, cacheReadTokens: 0, cacheCreation5m: 0, continuation: true });
+      expect(messages[0].continuation).toBeUndefined();
+    });
+
+    it('never subtracts when a later line reports less', () => {
+      const { messages, lastMessage } = parseJsonlFile(writeJsonl([line('msg_1', 40), line('msg_1', 3)]), 0);
+
+      expect(messages.map(m => m.outputTokens)).toEqual([40]);
+      expect(lastMessage?.outputTokens).toBe(40);
+    });
+
+    it('recognises a message whose lines fall in separate reads', () => {
+      const file = writeJsonl([line('msg_1', 40)]);
+      const first = parseJsonlFile(file, 0);
+      fs.appendFileSync(file, `${JSON.stringify(line('msg_1', 40))}\n${JSON.stringify(line('msg_2', 5))}\n`);
+      const second = parseJsonlFile(file, first.newByteOffset, first.lastMessage);
+
+      expect(second.messages.map(m => m.outputTokens)).toEqual([5]);
+      expect(parseJsonlFile(file, second.newByteOffset, second.lastMessage)).toEqual({
+        messages: [], newByteOffset: second.newByteOffset, lastMessage: second.lastMessage,
+      });
+    });
+
+    it('counts lines without a message id separately', () => {
+      expect(parseJsonlFile(writeJsonl([line(undefined, 4), line(undefined, 4)]), 0).messages).toHaveLength(2);
+    });
+  });
+
   it('re-parses from zero when the stored offset is beyond the current file size', () => {
     const file = writeJsonl([{
       type: 'assistant',

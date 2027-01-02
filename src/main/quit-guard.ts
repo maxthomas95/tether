@@ -1,8 +1,10 @@
+import { isBlockedReason } from '../shared/waiting-reason';
+
 export function countSessionsInFlight(sessions: Array<{ state: string; waitingReason?: string }>): number {
   return sessions.filter(session =>
     session.state === 'starting'
     || session.state === 'running'
-    || (session.state === 'waiting' && session.waitingReason === 'permission'),
+    || (session.state === 'waiting' && isBlockedReason(session.waitingReason)),
   ).length;
 }
 

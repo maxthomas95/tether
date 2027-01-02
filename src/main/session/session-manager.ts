@@ -5,6 +5,8 @@ import { CoderTransport } from '../transport/coder-transport';
 import type { SessionTransport } from '../transport/types';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
+import { PROGRAM_STATUS_REPLY } from '../status/program-status';
+import { refreshWindowsPath } from '../cli/windows-path';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
 import { getEnvironment } from '../db/environment-repo';
 import { getProfile } from '../db/profile-repo';
@@ -32,6 +34,7 @@ import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
+import { remoteShells } from '../remote-files/remote-shell';
 import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import { createLogger } from '../logger';
 import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareLaunchSnapshot, readLaunchIntent } from './launch-snapshots';
@@ -141,7 +144,7 @@ function isStaleCodexLifecycleEvent(
 
 export interface SessionCallbacks {
   onData(sessionId: string, data: string): void;
-  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason): void;
+  onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string): void;
   onExit(sessionId: string, exitInfo: SessionExitInfo): void;
   /**
    * Fired when non-state session metadata changes (currently: the codex
@@ -166,6 +169,7 @@ export class Session {
   state: SessionState = 'starting';
   statusSource: NonNullable<SessionInfo['statusSource']> = 'estimated';
   waitingReason: WaitingReason | undefined = undefined;
+  statusDetail: string | undefined = undefined;
   transport: SessionTransport | null = null;
   /** Tool-native session id used for resume. */
   toolSessionId: string | null = null;
@@ -243,6 +247,7 @@ export class Session {
       state: this.state,
       statusSource: this.state === 'dead' || this.state === 'stopped' ? undefined : this.statusSource,
       waitingReason: this.waitingReason,
+      statusDetail: this.statusDetail,
       createdAt: this.createdAt,
       toolSessionId: this.toolSessionId || undefined,
       usageSessionId: this.usageSessionId,
@@ -339,9 +344,9 @@ export async function findVaultRefInSession(opts: CreateSessionOptions): Promise
 }
 
 async function createTransport(environmentId?: string): Promise<SessionTransport> {
-  if (!environmentId) return new LocalTransport();
-
-  const env = getEnvironment(environmentId);
+  const env = environmentId ? getEnvironment(environmentId) : undefined;
+  // Local CLIs and the coder CLI are both found through this process's PATH.
+  if (env?.type !== 'ssh') await refreshWindowsPath();
   if (!env || env.type === 'local') return new LocalTransport();
 
   if (env.type === 'ssh') {
@@ -397,25 +402,30 @@ export class SessionManager {
   private notifier: NotificationService | null = null;
 
   constructor() {
-    statusDetector.onSourceChange((id, hookDriven) => {
+    statusDetector.onProgramStatusQuery((id) => {
+      this.sessions.get(id)?.transport?.write(PROGRAM_STATUS_REPLY);
+    });
+    statusDetector.onSourceChange((id, source) => {
       const session = this.sessions.get(id);
-      const source = hookDriven ? 'hook' : 'estimated';
       if (!session || session.statusSource === source) return;
       session.statusSource = source;
       this.callbacksMap.get(id)?.onUpdate?.(id, session.toInfo());
     });
-    statusDetector.onStateChange((sessionId, state, waitingReason) => {
+    statusDetector.onStateChange((sessionId, state, waitingReason, detail) => {
       const session = this.sessions.get(sessionId);
       if (!session) return;
-      const prevState = session.state;
+      const previous = { state: session.state, waitingReason: session.waitingReason };
       session.state = state;
       session.waitingReason = state === 'waiting' ? waitingReason : undefined;
-      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason);
+      session.statusDetail = detail;
+      this.callbacksMap.get(sessionId)?.onStateChange(sessionId, state, session.waitingReason, detail);
+      // New wording for the same status is not news.
+      if (previous.state === state && previous.waitingReason === session.waitingReason) return;
 
       // Fire desktop notification for the transition, if the notifier is
       // wired. Classification + filtering live in the service — we just
       // forward the projected session.
-      const kind = classifyTransition(prevState, state);
+      const kind = classifyTransition(previous, session);
       if (kind && this.notifier) {
         this.notifier.fire(kind, this.projectForNotification(session), session.waitingReason);
       }
@@ -517,9 +527,8 @@ export class SessionManager {
    *
    * Mapping rationale:
    *   - permission_prompt + elicitation_dialog → "user must act now". Plan
-   *     mode confirmations and similar input boxes fire elicitation_dialog;
-   *     they're the same UX category as a permission prompt — both block
-   *     Claude until the user clicks something.
+   *     mode confirmations and similar input boxes fire elicitation_dialog,
+   *     which reads as a question. Both block Claude until the user answers.
    *   - turn_complete → "Claude is paused, your turn", unless subagents still
    *     have work outstanding. Claude's StopFailure (the turn ended on an API
    *     error) arrives as turn_complete too.
@@ -557,11 +566,11 @@ export class SessionManager {
     }
     if (type === 'permission_prompt' || type === 'elicitation_dialog') {
       const agentId = event.source === 'claude' ? boundedMetadataString(event.payload?.agent_id, 256) : undefined;
-      statusDetector.markPermissionWaiting(tetherSessionId, agentId);
+      statusDetector.markPermissionWaiting(tetherSessionId, agentId, type === 'permission_prompt' ? 'permission' : 'question');
       return;
     }
     if (type === 'turn_complete' || type === 'idle_prompt') {
-      statusDetector.markTurnComplete(tetherSessionId);
+      statusDetector.markTurnComplete(tetherSessionId, { outcome: type === 'turn_complete' ? 'done' : 'unchanged' });
       return;
     }
     // auth_success and any future event types fall through silently.
@@ -596,33 +605,34 @@ export class SessionManager {
         statusDetector.markTurnStarted(id);
         break;
       case 'session_start':
-      case 'turn_complete':
       case 'turn_interrupted':
-      case 'idle_prompt':
         statusDetector.markTurnComplete(id);
+        break;
+      case 'turn_complete':
+        statusDetector.markTurnComplete(id, { outcome: 'done' });
+        break;
+      case 'idle_prompt':
+        statusDetector.markTurnComplete(id, { outcome: 'unchanged' });
         break;
     }
   }
 
   /**
-   * Antigravity has no hook for a permission prompt or an interrupted turn. The
-   * status detector reads those from the window title and the Esc key.
+   * Antigravity reports its own status (OSC 7501), so its hooks matter mostly
+   * for the conversation id, which nothing else gives. They also carry the
+   * turn for a version that doesn't report.
    */
   private handleAntigravityEvent(event: HookEvent): void {
     const nativeId = event.payload?.session_id;
-    if (typeof nativeId !== 'string') return;
-    const fromSubagent = Boolean(boundedMetadataString(event.payload?.agent_id, 256));
-    const session = this.findPaneByConversation('antigravity', event, nativeId, fromSubagent);
+    // A subagent's turns are not the pane's.
+    if (typeof nativeId !== 'string' || event.payload?.agent_id) return;
+    const session = this.findPaneByConversation('antigravity', event, nativeId, false);
     if (!session) return;
-    if (event.type === 'turn_start') {
-      // A subagent at work doesn't answer a prompt another one is waiting on.
-      if (!fromSubagent || statusDetector.getWaitingReason(session.id) !== 'permission') statusDetector.markTurnStarted(session.id);
-    } else if (event.type === 'turn_complete' && !fromSubagent) {
-      // Not fully idle: subagents or background commands are still running, and
-      // Antigravity starts another turn when they finish.
-      if (event.payload?.fully_idle === false) statusDetector.markTurnBackgrounded(session.id);
-      else statusDetector.markTurnComplete(session.id);
-    }
+    // Not fully idle: subagents or background commands are still running, and
+    // Antigravity starts another turn when they finish.
+    const working = event.type === 'turn_start' || event.payload?.fully_idle === false;
+    if (working) statusDetector.markTurnStarted(session.id);
+    else if (event.type === 'turn_complete') statusDetector.markTurnComplete(session.id, { outcome: 'done' });
   }
 
   private findPaneByConversation(
@@ -648,9 +658,7 @@ export class SessionManager {
   private adoptConversation(session: Session, nativeId: string, event: HookEvent): boolean {
     if (event.type !== 'session_start' && event.type !== 'turn_start') return false;
     if (!NATIVE_SESSION_ID_RE.test(nativeId)) return false;
-    const inTurn = statusDetector.isHookDriven(session.id)
-      && (statusDetector.getState(session.id) === 'running' || statusDetector.getWaitingReason(session.id) === 'permission');
-    if (inTurn) return false;
+    if (statusDetector.isHookTurnOpen(session.id)) return false;
     session.toolSessionId = nativeId;
     log.info('Pane moved to another conversation', { id: session.id, cliTool: session.cliTool });
     this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
@@ -723,7 +731,7 @@ export class SessionManager {
     // Claude raises its idle prompt only once no background agent is still
     // running, so this is the one completion that need not wait for them.
     const hadSubagents = statusDetector.getActiveSubagentIds(session.id).length > 0;
-    statusDetector.markTurnComplete(session.id, { authoritative: true });
+    statusDetector.markTurnComplete(session.id, { authoritative: true, outcome: 'unchanged' });
     if (hadSubagents) this.notifyLifecycle(o => o.onSubagentEvent?.(session));
     return true;
   }
@@ -1475,6 +1483,7 @@ export class SessionManager {
     this.creatingSessions.clear();
     remoteUsageService.dispose();
     remoteProbeChannels.dispose();
+    remoteShells.dispose();
     statusDetector.dispose();
     for (const session of sessions) {
       session.codexDetectCancel?.();

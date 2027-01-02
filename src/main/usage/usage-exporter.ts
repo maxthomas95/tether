@@ -20,6 +20,7 @@ const CSV_COLUMNS = [
   'cacheReadTokens',
   'totalCost',
   'pricing_basis',
+  'repeated_counts',
 ] as const;
 
 /**
@@ -69,6 +70,7 @@ function sessionToCsvValues(s: SessionUsage & { workingDir: string }): Array<str
     s.cacheReadTokens,
     s.totalCost,
     pricingBasisLabel(s),
+    s.repeatedCounts ? 'yes' : '',
   ];
 }
 

@@ -5,8 +5,9 @@ import { CliToolBadge } from '../CliToolBadge';
 import { PaneLocationBadge } from './PaneLocationBadge';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
 import { abbreviatePath } from '../../utils/paths';
-import { ENDED_STATUS, isEndedState } from '../../utils/session-status';
+import { ENDED_STATUS, isEndedState, waitingText } from '../../utils/session-status';
 import { sidebarGroupKey } from '../../../shared/session-groups';
+import { isBlockedReason } from '../../../shared/waiting-reason';
 import { SESSION_REORDER_TYPE, draggedSessionFor, setDraggedSession } from '../../lib/session-drag';
 import { Icon } from '../Icon';
 import type { PaneLocation } from '../../lib/layout-tree';
@@ -480,7 +481,7 @@ interface RowStatus {
 
 /** Keep the visible state, its icon and screen reader announcement in sync. */
 function getRowStatus(
-  { state, parked, waitingReason, statusSource }: SessionInfo,
+  { state, parked, waitingReason, statusSource, statusDetail }: SessionInfo,
   isVisibleInLayout?: boolean,
   bangSuppressed?: boolean,
 ): RowStatus {
@@ -497,16 +498,16 @@ function getRowStatus(
   if (state === 'running' || state === 'starting') {
     return { dotClass: 'running', text: state === 'starting' ? 'Starting' : 'Running', label: 'Status: running' };
   }
-  if (waitingReason === 'permission') {
+  if (isBlockedReason(waitingReason)) {
+    const text = waitingText(waitingReason);
     return {
-      dotClass: 'waiting-permission', text: 'Needs permission', label: 'Status: waiting on a permission prompt',
-      title: 'Waiting on a permission prompt — switch in to respond',
+      dotClass: 'waiting-permission', text, label: `Status: ${text.toLowerCase()}`,
+      title: statusDetail ? `${text}: ${statusDetail}` : `${text}. Switch in to respond.`,
     };
   }
 
   // An unseen wait keeps its bang even if the detector later reclassifies it as idle.
-  const waitingText = statusSource === 'estimated' ? 'Possibly waiting' : 'Waiting for you';
-  const text = state === 'idle' ? 'Idle' : waitingText;
+  const text = state === 'idle' ? 'Idle' : waitingText(waitingReason, statusSource);
   if (isVisibleInLayout === false && !bangSuppressed) {
     return {
       dotClass: 'waiting-permission', text, label: 'Status: waiting (not currently visible)',

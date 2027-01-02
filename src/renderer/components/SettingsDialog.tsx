@@ -1369,11 +1369,24 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                   checked={notificationPrefs.onWaiting}
                   onChange={e => setNotificationPrefs(p => ({ ...p, onWaiting: e.target.checked }))}
                 />
-                Notify when a session is waiting for input
+                Notify when a session needs you
               </label>
               <p className="form-hint">
-                Fires when the CLI finishes its turn or hits a permission prompt — the moment the
-                sidebar dot goes amber.
+                Fires when the CLI cannot go on without you: a permission prompt, a question, a
+                sign-in or an error.
+              </p>
+
+              <label className="form-radio-label" style={{ marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={notificationPrefs.onFinished}
+                  onChange={e => setNotificationPrefs(p => ({ ...p, onFinished: e.target.checked }))}
+                />
+                Notify when a session finishes
+              </label>
+              <p className="form-hint">
+                Fires when the CLI ends its turn. Turn this off to hear only about sessions that are
+                stuck without you.
               </p>
 
               <label className="form-radio-label" style={{ marginTop: 8 }}>

@@ -69,6 +69,8 @@ export interface UsageExplorerSessionRow extends UsageExplorerTotals {
   lastDate: string | null;
   timing: 'event' | 'snapshot' | 'legacy';
   approximate: boolean;
+  /** See SessionUsage.repeatedCounts. */
+  repeatedCounts: boolean;
   models: UsageExplorerModelRow[];
 }
 
@@ -101,6 +103,14 @@ interface DaySlice {
   date: string | null;
   models: UsageModelBreakdown[];
   totals: UsageExplorerTotals;
+}
+
+const STALE_PRICES_MS = 7 * 86_400_000;
+
+/** The day prices were last updated, when that is long enough ago to matter. */
+export function stalePricesDate(pricesCheckedAt: string | null | undefined, now: number): string | null {
+  if (!pricesCheckedAt || now - Date.parse(pricesCheckedAt) < STALE_PRICES_MS) return null;
+  return pricesCheckedAt.slice(0, 10);
 }
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -483,6 +493,7 @@ function sessionRows(
       lastDate: dates[dates.length - 1] ?? null,
       timing: firstSlice.timing,
       approximate: entry.slices.some(slice => slice.timing !== 'event' || !slice.date),
+      repeatedCounts: source?.repeatedCounts === true,
       models: modelRows(entry.models),
       ...entry.totals,
       sessions: 1,

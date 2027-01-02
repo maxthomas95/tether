@@ -33,8 +33,8 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
     onData(sessionId: string, data: string) {
       send(IPC.SESSION_DATA, sessionId, data);
     },
-    onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason) {
-      send(IPC.SESSION_STATE_CHANGE, sessionId, state, waitingReason);
+    onStateChange(sessionId: string, state: SessionState, waitingReason?: WaitingReason, statusDetail?: string) {
+      send(IPC.SESSION_STATE_CHANGE, sessionId, state, waitingReason, statusDetail);
     },
     onUpdate(sessionId: string, info: SessionInfo) {
       send(IPC.SESSION_UPDATED, sessionId, info);

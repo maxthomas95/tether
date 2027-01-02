@@ -6,6 +6,7 @@ const transportHarness = vi.hoisted(() => {
   const state = {
     instances: [] as Array<{
       start: ReturnType<typeof vi.fn<(options: TransportStartOptions) => Promise<void>>>;
+      write: ReturnType<typeof vi.fn>;
       dispose: ReturnType<typeof vi.fn<() => void>>;
       onData: ReturnType<typeof vi.fn<(callback: (data: string) => void) => void>>;
       onExit: ReturnType<typeof vi.fn<(callback: (info: TransportExitInfo) => void) => void>>;
@@ -163,6 +164,7 @@ vi.mock('../usage/usage-service', () => ({
   },
 }));
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
+vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));
 
@@ -178,10 +180,12 @@ import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
 import { buildSessionRestartOptions } from '../../renderer/utils/session-restart';
 import { statusDetector } from '../status/status-detector';
+import { PROGRAM_STATUS_REPLY } from '../status/program-status';
 import { NotificationService } from '../notifications/notification-service';
 import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
 import { resolveAll } from '../vault/vault-resolver';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
+import { refreshWindowsPath } from '../cli/windows-path';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -238,8 +242,7 @@ describe('SessionManager', () => {
     const SAVED = '11111111-2222-4333-8444-555555555555';
     const FIRST = '22222222-2222-4333-8444-555555555555';
     const OTHER = '33333333-2222-4333-8444-555555555555';
-    const NEEDS_USER = '\x1b]2;⚑ 1 needs you · Antigravity CLI\x07';
-    const ANSWERED = '\x1b]2;Antigravity CLI\x07';
+    const report = (id: string, state: string) => statusDetector.feedData(id, `\x1b]7501;state=${state}:app=antigravity\x1b\\`);
     const startOptions = () => transportHarness.state.startImpl.mock.lastCall?.[0] as TransportStartOptions;
     const status = (id: string) => [statusDetector.getState(id), statusDetector.getWaitingReason(id)];
 
@@ -296,33 +299,25 @@ describe('SessionManager', () => {
       send('turn_start');
       send('turn_start', { agent_id: OTHER });
       send('turn_complete', { fully_idle: false });
-      expect(status(session.id)).toEqual(['running', undefined]);
       send('turn_complete', { agent_id: OTHER, fully_idle: true });
       expect(status(session.id)).toEqual(['running', undefined]);
       send('turn_start');
       send('turn_complete', { fully_idle: true });
-      expect(status(session.id)).toEqual(['waiting', 'idle']);
+      expect(status(session.id)).toEqual(['waiting', 'done']);
       expect(session.toolSessionId).toBe(FIRST);
     });
 
-    it('keeps a subagent’s permission prompt up while the rest carries on', async () => {
+    it('follows /clear when the next turn is reported before its hook arrives', async () => {
       const { session, send } = await launch();
+      report(session.id, 'working');
       send('turn_start');
-      statusDetector.feedData(session.id, NEEDS_USER);
-      expect(status(session.id)).toEqual(['waiting', 'permission']);
-      send('turn_start', { agent_id: OTHER });
-      expect(status(session.id)).toEqual(['waiting', 'permission']);
-      // The user talks to the main agent meanwhile; the title doesn't change.
-      send('turn_start');
-      send('turn_complete', { fully_idle: false });
-      expect(status(session.id)).toEqual(['waiting', 'permission']);
-    });
-
-    it('follows /clear after a declined prompt, which no hook reports', async () => {
-      const { session, send } = await launch();
-      send('turn_start');
-      statusDetector.feedData(session.id, NEEDS_USER);
-      statusDetector.feedData(session.id, ANSWERED);
+      report(session.id, 'blocked:kind=permission');
+      // A nested run while the user decides is still not this pane's.
+      send('turn_start', { session_id: OTHER });
+      expect(session.toolSessionId).toBe(FIRST);
+      // Declined: no hook fires, only the report.
+      report(session.id, 'idle');
+      report(session.id, 'working');
       send('turn_start', { session_id: OTHER });
       expect(session.toolSessionId).toBe(OTHER);
       expect(status(session.id)).toEqual(['running', undefined]);
@@ -384,7 +379,7 @@ describe('SessionManager', () => {
       send('tool_complete');
       expect(status(session.id)).toEqual(['running', undefined]);
       send('turn_complete');
-      expect(status(session.id)).toEqual(['waiting', 'idle']);
+      expect(status(session.id)).toEqual(['waiting', 'done']);
       send('turn_start');
       send('turn_interrupted');
       expect(status(session.id)).toEqual(['waiting', 'idle']);
@@ -461,6 +456,36 @@ describe('SessionManager', () => {
       await expect(manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks())).rejects.toThrow('Session manager is disposed');
       expect(transportHarness.state.instances).toEqual([]);
       expect(resolveAll).not.toHaveBeenCalled();
+      expectNoCreationEffects(created);
+    });
+
+    it.each([['local', 1], ['coder', 1], ['ssh', 0]] as const)('updates PATH before a %s launch (%i lookups)', async (type, lookups) => {
+      envState.type = type;
+      const gate = deferred<void>();
+      vi.mocked(refreshWindowsPath).mockClear().mockReturnValueOnce(gate.promise);
+      const creation = manager.createSession({ environmentId: 'env', workingDir: '/work', cliTool: 'custom' }, callbacks());
+      if (lookups > 0) {
+        await vi.waitFor(() => expect(refreshWindowsPath).toHaveBeenCalledOnce());
+        expect(transportHarness.state.instances).toEqual([]);
+      }
+      gate.resolve();
+      await creation;
+      expect(refreshWindowsPath).toHaveBeenCalledTimes(lookups);
+      expect(transportHarness.state.instances[0].start).toHaveBeenCalledOnce();
+      vi.mocked(refreshWindowsPath).mockReset().mockResolvedValue(undefined);
+    });
+
+    it('does not launch a session removed while PATH is being read', async () => {
+      const gate = deferred<void>();
+      vi.mocked(refreshWindowsPath).mockClear().mockReturnValueOnce(gate.promise);
+      const created = vi.fn();
+      manager.addLifecycleObserver({ onCreated: created });
+      const creation = manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks());
+      await vi.waitFor(() => expect(refreshWindowsPath).toHaveBeenCalledOnce());
+      cancel('remove');
+      gate.resolve();
+      await expect(creation).rejects.toThrow('Session creation was canceled');
+      expect(transportHarness.state.instances[0].start).not.toHaveBeenCalled();
       expectNoCreationEffects(created);
     });
 
@@ -1177,7 +1202,7 @@ describe('SessionManager', () => {
         manager.handleHookEvent({ tetherSessionId: session.id, source: 'claude', type: 'permission_prompt' });
         expect(session.waitingReason).toBe('permission');
         manager.handleHookEvent({ tetherSessionId: session.id, source: 'claude', type });
-        expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'running', undefined);
+        expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'running', undefined, undefined);
       },
     );
 
@@ -1194,7 +1219,7 @@ describe('SessionManager', () => {
       expect(session.state).toBe('running');
       event('subagent_stop', 'agent-b');
       expect(session.state).toBe('waiting');
-      expect(session.waitingReason).toBe('idle');
+      expect(session.waitingReason).toBe('done');
     });
 
     it('tells lifecycle observers when a subagent starts or stops, but not on its routine activity', async () => {
@@ -1225,7 +1250,7 @@ describe('SessionManager', () => {
         const raw = '\x1b[2Jfinal flush\x07prompt';
         (transport.onData.mock.calls[0][0] as (data: string) => void)(raw);
         vi.advanceTimersByTime(31_000);
-        expect(session.waitingReason).toBe('idle');
+        expect(session.waitingReason).toBe('done');
         expect(cb.onData).toHaveBeenCalledWith(session.id, raw);
       } finally {
         vi.useRealTimers();
@@ -1247,7 +1272,7 @@ describe('SessionManager', () => {
       manager.handleHookEvent({
         tetherSessionId: session.id, source: 'claude', type: 'subagent_stop', payload: { agent_id: 'agent-a' },
       });
-      expect(session.waitingReason).toBe('idle');
+      expect(session.waitingReason).toBe('done');
     });
 
     it('does not treat a subagent Stop as completion of its still-running parent', async () => {
@@ -1290,13 +1315,13 @@ describe('SessionManager', () => {
 
       send('idle_prompt');
       expect(session.state).toBe('waiting');
-      expect(session.waitingReason).toBe('idle');
+      expect(session.waitingReason).toBe('done');
       expect(statusDetector.getActiveSubagentIds(session.id)).toEqual([]);
       expect(onSubagentEvent).toHaveBeenCalledWith(session);
 
       send('turn_start');
       send('turn_complete');
-      expect(session.waitingReason).toBe('idle');
+      expect(session.waitingReason).toBe('done');
     });
 
     describe('conversation switches inside a pane', () => {
@@ -1341,7 +1366,7 @@ describe('SessionManager', () => {
         send('turn_complete', { session_id: OLD_ID });
         expect(session.state).toBe('running');
         send('turn_complete', { session_id: NEW_ID });
-        expect(session.waitingReason).toBe('idle');
+        expect(session.waitingReason).toBe('done');
       });
 
       it('never adopts a session start it was not told to expect', async () => {
@@ -1656,7 +1681,7 @@ describe('SessionManager', () => {
           at: '2026-09-07T00:00:01.000Z',
         },
       });
-      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission');
+      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', undefined);
       cb.onStateChange.mockClear();
 
       manager.handleHookEvent({
@@ -1671,7 +1696,7 @@ describe('SessionManager', () => {
       });
 
       expect(session.activity?.phase).toBe('running');
-      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'running', undefined);
+      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'running', undefined, undefined);
     });
 
     it.each(['turn_interrupted', 'session_end'] as const)(
@@ -1702,7 +1727,7 @@ describe('SessionManager', () => {
           },
         });
 
-        expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'idle');
+        expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'idle', undefined);
       },
     );
 
@@ -1731,6 +1756,24 @@ describe('SessionManager', () => {
       expect(observedActivity).toEqual([null]);
     });
 
+    it('answers a status support query on the same terminal, and shows what the CLI reports', async () => {
+      const cb = callbacks();
+      const session = await manager.createSession({ workingDir: 'C:/repo/reported', cliTool: 'claude' }, cb);
+      const transport = transportHarness.state.instances.at(-1)!;
+      const output = transport.onData.mock.calls[0][0] as (data: string) => void;
+      output('\x1b]7501;?\x07');
+      expect(transport.write).toHaveBeenCalledExactlyOnceWith(PROGRAM_STATUS_REPLY);
+
+      const message = Buffer.from('approve Bash: ls').toString('base64');
+      const report = `\x1b]7501;state=blocked:kind=permission:msg=${message}\x1b\\`;
+      output(report);
+      expect(session.toInfo()).toMatchObject({
+        state: 'waiting', waitingReason: 'permission', statusDetail: 'approve Bash: ls', statusSource: 'reported',
+      });
+      expect(cb.onStateChange).toHaveBeenLastCalledWith(session.id, 'waiting', 'permission', 'approve Bash: ls');
+      expect(cb.onData).toHaveBeenLastCalledWith(session.id, report);
+    });
+
     it('keeps the legacy handleHookEvent(id, type) call shape working', async () => {
       const cb = callbacks();
       const session = await manager.createSession({
@@ -1741,7 +1784,7 @@ describe('SessionManager', () => {
 
       manager.handleHookEvent(session.id, 'permission_prompt');
 
-      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'permission');
+      expect(cb.onStateChange).toHaveBeenCalledWith(session.id, 'waiting', 'permission', undefined);
     });
   });
 

@@ -1,4 +1,4 @@
-import type { Duplex } from 'node:stream';
+import type { Duplex, Readable } from 'node:stream';
 
 /**
  * Narrow seam between the RemoteHookAgent and whatever carries its control
@@ -50,8 +50,11 @@ export interface RemoteProcess {
 }
 
 export interface ControlConnection {
-  /** Run a command on the host, collecting exit code and output. */
-  exec(cmd: string, options?: { input?: string; timeoutMs?: number; maxBytes?: number }): Promise<RemoteExecResult>;
+  /**
+   * Run a command on the host, collecting exit code and output. `timeoutMs: 0`
+   * leaves the limit to the caller's `signal`, which closes the command's channel.
+   */
+  exec(cmd: string, options?: { input?: string | Readable; timeoutMs?: number; maxBytes?: number; signal?: AbortSignal }): Promise<RemoteExecResult>;
   /** Start a command and keep its stdin open. */
   spawn(cmd: string, options?: { maxLineBytes?: number }): Promise<RemoteProcess>;
   /** File operations (SFTP subsystem). Cached per connection. */

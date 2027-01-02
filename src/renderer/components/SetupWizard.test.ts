@@ -370,7 +370,7 @@ describe('SetupWizard', () => {
     await press('Save & Continue');
 
     const prefs = api.notifications.setPrefs.mock.calls[0][0] as Record<string, boolean>;
-    expect([prefs.onWaiting, prefs.onIdle, prefs.onError, prefs.onBell, prefs.suppressWhenFocused]).toEqual(before.map(value => !value));
+    expect([prefs.onWaiting, prefs.onFinished, prefs.onIdle, prefs.onError, prefs.onBell, prefs.suppressWhenFocused]).toEqual(before.map(value => !value));
     expect(text()).toContain('Connect a Git provider');
   });
 

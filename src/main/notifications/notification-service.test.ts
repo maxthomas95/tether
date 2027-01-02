@@ -154,24 +154,37 @@ describe('NotificationService.fire', () => {
 
 describe('classifyTransition', () => {
   it('returns null when prev === next (no transition)', () => {
-    expect(classifyTransition('running', 'running')).toBeNull();
+    expect(classifyTransition({ state: 'running' }, { state: 'running' })).toBeNull();
   });
 
-  it('maps any → waiting → "waiting"', () => {
-    expect(classifyTransition('running', 'waiting')).toBe('waiting');
-    expect(classifyTransition('starting', 'waiting')).toBe('waiting');
+  it.each(['permission', 'question', 'auth', 'error'] as const)('maps %s to "waiting", once per block', waitingReason => {
+    const blocked = { state: 'waiting', waitingReason } as const;
+    expect(classifyTransition({ state: 'running' }, blocked)).toBe('waiting');
+    expect(classifyTransition({ state: 'waiting', waitingReason: 'done' }, blocked)).toBe('waiting');
+    expect(classifyTransition({ state: 'waiting', waitingReason: 'permission' }, blocked)).toBeNull();
+  });
+
+  it('maps finished work to "finished", and an estimate to the same', () => {
+    expect(classifyTransition({ state: 'running' }, { state: 'waiting', waitingReason: 'done', statusSource: 'reported' })).toBe('finished');
+    expect(classifyTransition({ state: 'running' }, { state: 'waiting', waitingReason: 'idle', statusSource: 'estimated' })).toBe('finished');
+  });
+
+  it.each(['reported', 'hook'] as const)('stays quiet about a plain prompt known from a %s status', statusSource => {
+    const prompt = { state: 'waiting', waitingReason: 'idle', statusSource } as const;
+    expect(classifyTransition({ state: 'starting' }, prompt)).toBeNull();
+    expect(classifyTransition({ state: 'running' }, prompt)).toBeNull();
   });
 
   it('maps any → idle → "idle"', () => {
-    expect(classifyTransition('waiting', 'idle')).toBe('idle');
-    expect(classifyTransition('running', 'idle')).toBe('idle');
+    expect(classifyTransition({ state: 'waiting' }, { state: 'idle' })).toBe('idle');
+    expect(classifyTransition({ state: 'running' }, { state: 'idle' })).toBe('idle');
   });
 
   it('ignores other transitions (no notification by state alone)', () => {
-    expect(classifyTransition('starting', 'running')).toBeNull();
-    expect(classifyTransition('waiting', 'running')).toBeNull();
-    expect(classifyTransition('idle', 'running')).toBeNull();
-    expect(classifyTransition('running', 'stopped')).toBeNull();
+    expect(classifyTransition({ state: 'starting' }, { state: 'running' })).toBeNull();
+    expect(classifyTransition({ state: 'waiting' }, { state: 'running' })).toBeNull();
+    expect(classifyTransition({ state: 'idle' }, { state: 'running' })).toBeNull();
+    expect(classifyTransition({ state: 'running' }, { state: 'stopped' })).toBeNull();
   });
 });
 
@@ -239,6 +252,8 @@ describe('prefs persistence helpers', () => {
     });
     expect(prefs).toEqual({
       onWaiting: false,
+      // Follows the switch that used to cover both.
+      onFinished: false,
       onIdle: true,
       onError: false,
       onBell: true,
@@ -252,6 +267,11 @@ describe('prefs persistence helpers', () => {
         onBell: false,
       },
     });
+  });
+
+  it('keeps the finished switch apart once it has been saved', () => {
+    const prefs = readPrefsFromConfig({ 'notifications.onWaiting': 'true', 'notifications.onFinished': 'false' });
+    expect(prefs).toMatchObject({ onWaiting: true, onFinished: false });
   });
 
   it('readPrefsFromConfig ignores unrecognized values and falls back', () => {

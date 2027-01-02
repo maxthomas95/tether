@@ -1,8 +1,9 @@
 import { Notification, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import { createLogger } from '../logger';
-import type { NotificationPrefs, SessionState, WaitingReason } from '../../shared/types';
+import type { NotificationPrefs, SessionState, StatusSource, WaitingReason } from '../../shared/types';
 import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
+import { isBlockedReason } from '../../shared/waiting-reason';
 import { decryptConfigValue, encryptConfigValue } from '../ipc/config-handlers';
 
 const log = createLogger('notifications');
@@ -44,11 +45,12 @@ export type SessionSelectCallback = (sessionId: string) => void;
  * Spec-defined transitions we surface as notifications. Maps 1:1 to the
  * `NotificationPrefs` flag names so the toggle logic stays trivial.
  */
-export type NotificationKind = 'waiting' | 'idle' | 'error' | 'bell';
+export type NotificationKind = 'waiting' | 'finished' | 'idle' | 'error' | 'bell';
 
 /** Maps each notification kind to the prefs flag that gates it. */
 const KIND_TO_PREF: Record<NotificationKind, keyof Omit<NotificationPrefs, 'suppressWhenFocused'>> = {
   waiting: 'onWaiting',
+  finished: 'onFinished',
   idle: 'onIdle',
   error: 'onError',
   bell: 'onBell',
@@ -102,7 +104,8 @@ function abbreviateWorkingDir(p: string): string {
  */
 export function titleForKind(kind: NotificationKind): string {
   switch (kind) {
-    case 'waiting':   return 'Session waiting';
+    case 'waiting':   return 'Session needs you';
+    case 'finished':  return 'Session finished';
     case 'idle':      return 'Session idle';
     case 'error':     return 'Session ended unexpectedly';
     case 'bell':      return 'Session alert';
@@ -111,9 +114,16 @@ export function titleForKind(kind: NotificationKind): string {
 
 export function messageForKind(kind: NotificationKind, reason?: WaitingReason): string {
   if (kind === 'waiting') {
-    if (reason === 'permission') return 'Awaiting a permission prompt response.';
-    return 'Awaiting your input.';
+    switch (reason) {
+      case 'permission': return 'Awaiting a permission prompt response.';
+      case 'question':   return 'Asking you a question.';
+      case 'auth':       return 'Waiting for you to sign in.';
+      case 'error':      return 'Stopped on an error.';
+      default:           return 'Awaiting your input.';
+    }
   }
+  // Without a report from the CLI, silence is all Tether has to go on.
+  if (kind === 'finished') return reason === 'done' ? 'Ready for your next message.' : 'Possibly finished, no recent output.';
   if (kind === 'idle')  return 'No activity for a while.';
   if (kind === 'error') return 'Process exited with an error.';
   return 'A terminal bell was rung.';
@@ -212,13 +222,19 @@ export type FireResult = 'fired' | 'unsupported' | 'pref-disabled' | 'session-mu
  *   - everything else           → null
  */
 export function classifyTransition(
-  prev: SessionState,
-  next: SessionState,
+  prev: { state: SessionState; waitingReason?: WaitingReason },
+  next: { state: SessionState; waitingReason?: WaitingReason; statusSource?: StatusSource },
 ): NotificationKind | null {
-  if (prev === next) return null;
-  if (next === 'waiting') return 'waiting';
-  if (next === 'idle')    return 'idle';
-  return null;
+  if (next.state === 'waiting' && isBlockedReason(next.waitingReason)) {
+    return prev.state === 'waiting' && isBlockedReason(prev.waitingReason) ? null : 'waiting';
+  }
+  if (prev.state === next.state) return null;
+  if (next.state === 'idle') return 'idle';
+  if (next.state !== 'waiting') return null;
+  if (next.waitingReason === 'done') return 'finished';
+  // A known plain prompt is a new conversation or a turn the user stopped.
+  // When the status is only an estimate, it may just as well be finished work.
+  return next.statusSource === 'estimated' ? 'finished' : null;
 }
 
 /**
@@ -238,8 +254,11 @@ export function classifyExit(exitCode: number): NotificationKind | null {
  * needing a schema migration.
  */
 export function readPrefsFromConfig(config: Record<string, string | undefined>): NotificationPrefs {
+  const onWaiting = readBool(config['notifications.onWaiting'], DEFAULT_NOTIFICATION_PREFS.onWaiting);
   return {
-    onWaiting:           readBool(config['notifications.onWaiting'],           DEFAULT_NOTIFICATION_PREFS.onWaiting),
+    onWaiting,
+    // One switch used to cover both, so turning it off still turns both off.
+    onFinished:          readBool(config['notifications.onFinished'],          onWaiting),
     onIdle:              readBool(config['notifications.onIdle'],              DEFAULT_NOTIFICATION_PREFS.onIdle),
     onError:             readBool(config['notifications.onError'],             DEFAULT_NOTIFICATION_PREFS.onError),
     onBell:              readBool(config['notifications.onBell'],              DEFAULT_NOTIFICATION_PREFS.onBell),
@@ -260,6 +279,7 @@ export function writePrefsToConfig(
   prefs: NotificationPrefs,
 ): void {
   config['notifications.onWaiting']           = prefs.onWaiting           ? 'true' : 'false';
+  config['notifications.onFinished']          = prefs.onFinished          ? 'true' : 'false';
   config['notifications.onIdle']              = prefs.onIdle              ? 'true' : 'false';
   config['notifications.onError']             = prefs.onError             ? 'true' : 'false';
   config['notifications.onBell']              = prefs.onBell              ? 'true' : 'false';
