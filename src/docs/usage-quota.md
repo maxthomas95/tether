@@ -8,7 +8,7 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 
 | CLI | Source | Coverage |
 |-----|--------|----------|
-| Claude Code | Local or remote transcript JSONL | Input, output, cache creation and cache reads per event. |
+| Claude Code | Local or remote transcript JSONL | Input, output, cache creation and cache reads per event. Local sessions include their subagents. |
 | Codex CLI | Local or remote session JSONL under the Codex home | Token events, model, reasoning effort and reported context metadata when available. |
 | OpenCode | Native local SQLite database | Completed `step-finish` records with provider/model, input, output, cache and reasoning tokens, and CLI-reported cost. |
 | Legacy Crush | Local `crush.db` | Session snapshots with CLI-reported cost; exact event-day timing may be unavailable. |
@@ -19,6 +19,8 @@ The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local
 Backfill runs at startup and filesystem watchers update local Claude Code and Codex usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one resident reader, so an elevated host authenticates when it starts rather than for every poll, and Coder usage does not start a command per poll. Child agents use a separate resident reader.
 
 Claude Code writes one API message as several transcript lines, and each line repeats the usage of the whole message. Tether counts each message once. Versions released before 2027 counted every line, so their Claude tokens and costs were too high, often two to three times. Tether recounts those sessions when their transcript is available. Claude Code deletes old transcripts, so some sessions cannot be recounted: they keep their old numbers and are marked **too high** in the usage history and `repeated_counts` in the CSV export.
+
+A local Claude session's totals include the subagents it started, also those of a workflow run. Their models appear in the session's model breakdown. Tether looks for new subagent usage every 15 seconds.
 
 Codex uses per-request usage records when available, including compaction requests that may be absent from context token events. A separate request checkpoint prevents repeated records from being counted twice across app restarts. Older transcripts continue to use cumulative token events. A subagent's local rollout is counted separately from its parent's copied history. Reasoning tokens are part of output tokens; the reasoning breakdown is not added to output or billed again. Cached input and reported cache writes are separated from uncached input for cost calculations.
 
@@ -82,8 +84,8 @@ Requirements and limits:
   the displayed totals may be stale; hover for details. History retains the last
   successfully collected totals after disconnection or exit.
 - This collects conversations launched in Tether, not all historical sessions
-  on the remote host, and subagent transcripts do not count toward a session's
-  usage here. Opening a child-agent viewer is a separate transcript read; saved-ID conversation recovery is described in [Sessions](sessions.md#resume-conversation). Remote OpenCode usage is not yet supported.
+  on the remote host. Claude subagents on a remote host do not count toward the
+  session's usage; on this PC they do. Opening a child-agent viewer is a separate transcript read; saved-ID conversation recovery is described in [Sessions](sessions.md#resume-conversation). Remote OpenCode usage is not yet supported.
 
 ## Per-Session Cost Strip
 

@@ -351,6 +351,40 @@ describe('usage-service helpers', () => {
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 
+    it('includes local subagents, nested workflow runs too, and keeps the conversation model', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-claude-subagents-'));
+      const filePath = path.join(dir, 'repeated.jsonl');
+      const subagents = path.join(dir, 'repeated', 'subagents');
+      const nested = path.join(subagents, 'workflows', 'wf_1');
+      const haiku = (id: string, output: number) => claudeLine(id, output).replace('claude-sonnet-4-5', 'claude-haiku-4-5');
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(filePath, claudeLine('msg_1', 40).repeat(2));
+      fs.writeFileSync(path.join(subagents, 'agent-a1.jsonl'), haiku('msg_a', 7).repeat(3));
+      fs.writeFileSync(path.join(subagents, 'agent-a1.meta.json'), '{}');
+      fs.writeFileSync(path.join(nested, 'agent-b2.jsonl'), haiku('msg_b', 3));
+      fs.writeFileSync(path.join(nested, 'journal.jsonl'), haiku('msg_journal', 999));
+      mocks.db.usageSummaries = [savedBefore(filePath, fs.statSync(filePath).size)];
+      const read = (change?: () => void) => {
+        const service = new UsageService();
+        service.start();
+        service.stop();
+        change?.();
+        void service.refresh('repeated');
+        return service.getSessionUsage('repeated')!;
+      };
+      try {
+        const usage = read();
+        expect(usage).toMatchObject({ outputTokens: 50, messageCount: 3, currentModel: 'claude-sonnet-4-5', dayTiming: 'event' });
+        expect(usage.models.map(m => [m.model, m.outputTokens])).toEqual([['claude-sonnet-4-5', 40], ['claude-haiku-4-5', 10]]);
+        expect(usage.daily!.map(day => day.outputTokens)).toEqual([50]);
+
+        // A restart adds only what the subagent wrote since, though the session's own transcript is unchanged.
+        expect(read(() => fs.appendFileSync(path.join(subagents, 'agent-a1.jsonl'), haiku('msg_a', 7) + haiku('msg_c', 5))).outputTokens).toBe(55);
+        // A rewritten subagent file is counted again from the start.
+        expect(read(() => fs.writeFileSync(path.join(subagents, 'agent-a1.jsonl'), haiku('msg_d', 1)))).toMatchObject({ outputTokens: 44, messageCount: 3 });
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+
     it('marks a saved session whose transcript is gone, without changing its numbers', () => {
       mocks.db.usageSummaries = [savedBefore('/nowhere/repeated.jsonl', 900)];
       for (let run = 0; run < 2; run++) {

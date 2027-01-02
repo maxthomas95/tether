@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '../logger';
 import { transcriptPath, scanAllTranscripts, readTranscriptCwd } from '../claude/transcripts';
+import { readSubagentUsage, type SubagentUsageCursors } from '../claude/subagent-usage';
 import { scanAllCodexTranscripts } from '../codex/transcripts';
 import { parseJsonlFile, parseClaudeUsageText, type ClaudeMessageCheckpoint, type ParsedMessage } from './jsonl-parser';
 import { parseCodexJsonl, parseCodexUsageText, type CodexTokenUsageCounters, type CodexRequestUsageCheckpoint } from './codex-jsonl-parser';
@@ -31,6 +32,8 @@ const log = createLogger('usage');
 const WATCH_DEBOUNCE_MS = 300;
 const WATCH_POLL_INTERVAL_MS = 2_000;
 const RESCAN_INTERVAL_MS = 5 * 60 * 1_000;
+/** A session's own transcript can stay unchanged for minutes while its subagents work. */
+const SUBAGENT_POLL_MS = 15_000;
 const USAGE_SCHEMA_VERSION = 2;
 const CODEX_USAGE_SCHEMA_VERSION = 3;
 /** 3: each message is counted once instead of once per transcript line. */
@@ -65,6 +68,7 @@ interface TrackedSession {
   codexTokenUsage?: CodexTokenUsageCounters | null;
   codexRequestUsage?: CodexRequestUsageCheckpoint | null;
   claudeLastMessage?: ClaudeMessageCheckpoint | null;
+  claudeSubagents?: SubagentUsageCursors;
 }
 
 interface NativeUsageCandidate {
@@ -332,6 +336,7 @@ export class UsageService {
   private tracked = new Map<string, TrackedSession>();
   private callback: ((info: UsageInfo) => void) | null = null;
   private rescanTimer: ReturnType<typeof setInterval> | null = null;
+  private subagentTimer: ReturnType<typeof setInterval> | null = null;
   private readonly nativeSource = new NativeOpenCodeUsageSource();
   private readonly nativeContexts = new Map<string, OpenCodeUsageContext>();
   private nativePoll: ReturnType<typeof setInterval> | null = null;
@@ -372,6 +377,7 @@ export class UsageService {
           codexTokenUsage: summary.codexTokenUsage ?? null,
           codexRequestUsage: summary.codexRequestUsage ?? null,
           claudeLastMessage: summary.claudeLastMessage ?? null,
+          claudeSubagents: summary.claudeSubagents,
         });
         const tracked = this.tracked.get(summary.sessionId);
         if (tracked && needsUsageReparse(summary, filePath)) {
@@ -393,6 +399,9 @@ export class UsageService {
       if (!this.stopped) this.backfillFromDisk();
     });
     this.rescanTimer = setInterval(() => this.backfillFromDisk(), RESCAN_INTERVAL_MS);
+    this.subagentTimer = setInterval(() => {
+      for (const session of this.tracked.values()) if (session.watching) this.countSubagents(session);
+    }, SUBAGENT_POLL_MS);
   }
 
   /**
@@ -648,6 +657,7 @@ export class UsageService {
     session.codexTokenUsage = persisted?.codexTokenUsage ?? null;
     session.codexRequestUsage = persisted?.codexRequestUsage ?? null;
     session.claudeLastMessage = persisted?.claudeLastMessage ?? null;
+    session.claudeSubagents = persisted?.claudeSubagents;
     if (persisted && needsUsageReparse(persisted, filePath)) {
       this.reparseSessionPreservingLegacy(session);
     }
@@ -925,10 +935,13 @@ export class UsageService {
         session.usage.dayTiming = 'event';
         session.usage.workingDir = session.workingDir;
         session.usage.observedAt = result.messages[result.messages.length - 1]?.timestamp ?? session.usage.observedAt ?? null;
-        this.persistSession(session);
-        this.notifyUpdate();
+        if (!this.countSubagents(session)) {
+          this.persistSession(session);
+          this.notifyUpdate();
+        }
         return true;
       }
+      this.countSubagents(session);
       return false;
     } catch (err) {
       log.warn('Failed to parse session JSONL', {
@@ -938,6 +951,26 @@ export class UsageService {
       });
       return false;
     }
+  }
+
+  /** Add what a local Claude session's subagents used since the last look. They spend on the session's behalf. */
+  private countSubagents(session: TrackedSession): boolean {
+    if (session.remote || session.cliTool !== 'claude' || !session.filePath) return false;
+    const read = readSubagentUsage(session.filePath, session.claudeSubagents ?? {});
+    if (read.rewritten) return this.reparseSessionPreservingLegacy(session);
+    if (!read.advanced) return false;
+    session.claudeSubagents = read.cursors;
+    if (read.messages.length > 0) {
+      const { currentModel, dayTiming, workingDir, observedAt, parsedByteOffset } = session.usage;
+      session.usage = {
+        ...mergeMessages(session.usage, read.messages, parsedByteOffset),
+        // These describe the conversation itself, not its subagents.
+        currentModel, dayTiming, workingDir, observedAt,
+      };
+    }
+    this.persistSession(session);
+    this.notifyUpdate();
+    return true;
   }
 
   private activateOpenCode(session: TrackedSession, context?: OpenCodeUsageContext): void {
@@ -1177,6 +1210,7 @@ export class UsageService {
       codexTokenUsage: session.codexTokenUsage ?? null,
       codexRequestUsage: session.codexRequestUsage ?? null,
       claudeLastMessage: session.claudeLastMessage ?? null,
+      claudeSubagents: session.claudeSubagents,
       repeatedCounts: session.usage.repeatedCounts,
       messageCount: session.usage.messageCount,
       firstMessageAt: session.usage.firstMessageAt,
@@ -1243,6 +1277,7 @@ export class UsageService {
     session.codexTokenUsage = null;
     session.codexRequestUsage = null;
     session.claudeLastMessage = null;
+    session.claudeSubagents = undefined;
   }
 
   /**
@@ -1275,6 +1310,7 @@ export class UsageService {
     const previousCodexTokenUsage = session.codexTokenUsage ?? null;
     const previousCodexRequestUsage = session.codexRequestUsage ?? null;
     const previousClaudeMessage = session.claudeLastMessage ?? null;
+    const previousClaudeSubagents = session.claudeSubagents;
     this.resetTrackedSessionForReparse(session);
     const parsed = this.parseSession(session);
     if (!parsed) {
@@ -1283,6 +1319,7 @@ export class UsageService {
       session.codexTokenUsage = previousCodexTokenUsage;
       session.codexRequestUsage = previousCodexRequestUsage;
       session.claudeLastMessage = previousClaudeMessage;
+      session.claudeSubagents = previousClaudeSubagents;
       this.persistSession(session, false);
       return false;
     }
@@ -1432,6 +1469,10 @@ export class UsageService {
     if (this.rescanTimer) {
       clearInterval(this.rescanTimer);
       this.rescanTimer = null;
+    }
+    if (this.subagentTimer) {
+      clearInterval(this.subagentTimer);
+      this.subagentTimer = null;
     }
     for (const session of this.tracked.values()) {
       this.closeWatcher(session);
