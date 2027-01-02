@@ -8,6 +8,7 @@ import { LocalTransport } from '../transport/local-transport';
 import { SSHTransport } from '../transport/ssh-transport';
 import { CoderTransport } from '../transport/coder-transport';
 import { sessionManager } from '../session/session-manager';
+import { refreshWindowsPath } from '../cli/windows-path';
 import type { CliMaintenanceRequest } from '../../shared/cli-maintenance';
 import type { MaintenanceTarget } from './maintenance-manager';
 
@@ -27,9 +28,12 @@ export function maintenanceTarget(request: CliMaintenanceRequest): MaintenanceTa
     key: `${type === 'local' ? 'local' : environmentId}:${workspace}`,
     workingDir,
     windows: type === 'local' && process.platform === 'win32',
-    env: () => session
-      ? Promise.resolve({ ...session.maintenanceEnv })
-      : resolveAll({ ...decryptEnvVarsRecord(getDb().defaultEnvVars || {}), ...JSON.parse(environment?.env_vars || '{}') }),
+    env: async () => {
+      if (type !== 'ssh') await refreshWindowsPath();
+      return session
+        ? { ...session.maintenanceEnv }
+        : resolveAll({ ...decryptEnvVarsRecord(getDb().defaultEnvVars || {}), ...JSON.parse(environment?.env_vars || '{}') });
+    },
     transport: async () => {
       if (type === 'ssh') return new SSHTransport(await resolveSshConfig(config));
       if (type === 'coder') return new CoderTransport({ binaryPath: typeof config.binaryPath === 'string' ? config.binaryPath : undefined });

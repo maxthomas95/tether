@@ -6,6 +6,7 @@ import type { SessionTransport } from '../transport/types';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
 import { statusDetector } from '../status/status-detector';
 import { PROGRAM_STATUS_REPLY } from '../status/program-status';
+import { refreshWindowsPath } from '../cli/windows-path';
 import { classifyExit, classifyTransition, type NotificationService, type NotifiedSession } from '../notifications/notification-service';
 import { getEnvironment } from '../db/environment-repo';
 import { getProfile } from '../db/profile-repo';
@@ -339,9 +340,9 @@ export async function findVaultRefInSession(opts: CreateSessionOptions): Promise
 }
 
 async function createTransport(environmentId?: string): Promise<SessionTransport> {
-  if (!environmentId) return new LocalTransport();
-
-  const env = getEnvironment(environmentId);
+  const env = environmentId ? getEnvironment(environmentId) : undefined;
+  // Local CLIs and the coder CLI are both found through this process's PATH.
+  if (env?.type !== 'ssh') await refreshWindowsPath();
   if (!env || env.type === 'local') return new LocalTransport();
 
   if (env.type === 'ssh') {

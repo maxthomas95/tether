@@ -121,9 +121,11 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions. No usage or quota tracking yet. See [Grok Build](#grok-build). |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
 
+You can install a CLI while Tether is open. On Windows, Tether checks for folders newly added to your PATH each time it starts a local or Coder session, so the next session finds it without a restart.
+
 ### Grok Build
 
-Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview). Tether finds the command the next time you start a session. The first session opens your browser to sign in.
+Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview). The first session opens your browser to sign in.
 
 - **Folder trust:** Grok asks once per folder whether you trust it. Your hooks, including Tether's status hooks, run only in folders you trust. With **CLI hooks** on, Grok may ask in folders where it otherwise would not.
 - **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
@@ -284,7 +286,6 @@ The CLI receives the path of each file, as if you had typed it, and nothing is s
 
 - Copies go to `~/.cache/tether/uploads` in the home folder of the user Tether signs in as, readable only by that user. Copies older than 7 days are deleted the next time you copy something to that machine.
 - SSH copies use one extra connection to the host, which closes after 5 minutes without use. The host needs a POSIX shell, so a Windows SSH server doesn't work.
-- If an environment uses **sudo** to switch to a user other than root, that user can't read the copies.
 - A CLI may ask for permission to read a file outside its working directory. Pictures are normally attached without asking.
 
 **In local sessions,** a file stays where it is and only its path is pasted. A pasted screenshot is saved in `tether-uploads` in your temp folder, also for 7 days.

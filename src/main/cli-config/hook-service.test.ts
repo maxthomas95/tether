@@ -28,6 +28,7 @@ vi.mock('./claude-settings-overlay', () => ({ installClaudeHooks: harness.claude
 vi.mock('./codex-config-overlay', () => ({ installCodexHooks: harness.codexInstall, uninstallCodexHooks: harness.codexUninstall }));
 vi.mock('./codex-lifecycle-overlay', () => ({ installCodexLifecycleHooks: harness.lifecycleInstall, uninstallCodexLifecycleHooks: harness.lifecycleUninstall }));
 vi.mock('./grok-hooks-overlay', () => ({ installGrokHooks: harness.grokInstall, uninstallGrokHooks: harness.grokUninstall }));
+vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('./node-runtime', () => ({ resolveHookNodePath: harness.nodePath }));
 
 import { envForSession, isHookServiceActive, startHookService, stopHookService } from './hook-service';

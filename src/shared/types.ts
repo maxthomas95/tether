@@ -509,6 +509,12 @@ export interface SessionUsage {
   daily?: SessionDailyUsage[];
   /** Event dates, provider snapshots, or retained legacy totals with unknown dates. */
   dayTiming?: 'event' | 'snapshot' | 'legacy';
+  /**
+   * Claude totals saved by a Tether version released before 2027, which counted a
+   * message once per transcript line and so read up to several times too high.
+   * Set only while the transcript is not available to count again.
+   */
+  repeatedCounts?: boolean;
   workingDir?: string;
   /** Tokens in the last reported request, not lifetime consumption. */
   contextUsedTokens?: number | null;
@@ -581,6 +587,8 @@ export interface UsageInfo {
   byCliTool: CliToolUsage[];
   totalCost: number;
   lastUpdated: string | null;
+  /** When the API price list was last confirmed current. */
+  pricesCheckedAt?: string | null;
 }
 
 export type UsageExportFormat = 'csv' | 'json';

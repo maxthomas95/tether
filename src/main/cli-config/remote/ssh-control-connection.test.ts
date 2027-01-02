@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import { Server, type Connection } from 'ssh2';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo } from 'node:net';
 import { connectSshControl } from './ssh-control-connection';
 
 vi.mock('../../transport/ssh-connect-config', () => ({ buildSshConnectConfig: (config: unknown) => config }));
@@ -60,6 +60,31 @@ describe('SSH control command lifecycle', () => {
     const abort = new AbortController();
     abort.abort();
     await expect(connectSshControl(config, abort.signal)).rejects.toThrow('cancelled');
+  });
+});
+
+describe('SSH control connection failures', () => {
+  it('handles every error ssh2 raises when the host resets the connection mid-handshake', async () => {
+    const host = createServer(socket => {
+      socket.on('error', () => {});
+      setTimeout(() => socket.resetAndDestroy(), 30);
+    });
+    await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
+    const uncaught: Error[] = [];
+    const existing = process.listeners('uncaughtException');
+    process.removeAllListeners('uncaughtException');
+    process.on('uncaughtException', err => { uncaught.push(err); });
+    try {
+      await expect(connectSshControl({ host: '127.0.0.1', port: (host.address() as AddressInfo).port, username: 'fixture' }))
+        .rejects.toThrow('ECONNRESET');
+      // ssh2 raises "Connection lost before handshake" after the reset error.
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.removeAllListeners('uncaughtException');
+      for (const listener of existing) process.on('uncaughtException', listener);
+      await new Promise<void>(resolve => host.close(() => resolve()));
+    }
   });
 });
 

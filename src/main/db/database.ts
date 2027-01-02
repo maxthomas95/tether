@@ -143,6 +143,12 @@ export interface PersistedSessionUsage {
     }>;
   }>;
   usageSchemaVersion?: number;
+  /** See SessionUsage.repeatedCounts. */
+  repeatedCounts?: boolean;
+  /** Last Claude message counted, so its remaining transcript lines are not counted again. */
+  claudeLastMessage?: import('../usage/jsonl-parser').ClaudeMessageCheckpoint | null;
+  /** How far each local subagent transcript of this Claude session has been counted. */
+  claudeSubagents?: import('../claude/subagent-usage').SubagentUsageCursors;
   dayTiming?: 'event' | 'snapshot' | 'legacy';
   contextUsedTokens?: number | null;
   observedAt?: string | null;

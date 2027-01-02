@@ -137,7 +137,8 @@ function sanitize(entry, nativeSessionId) {
     const u = entry.message.usage;
     const usage = numberFields(u, ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']);
     if (u.cache_creation) usage.cache_creation = numberFields(u.cache_creation, ['ephemeral_5m_input_tokens', 'ephemeral_1h_input_tokens']);
-    return { type: 'assistant', timestamp, message: { model: model(entry.message.model), usage } };
+    // One API message spans several lines that repeat its usage; the id lets the parser count it once.
+    return { type: 'assistant', timestamp, message: { id: model(entry.message.id), model: model(entry.message.model), usage } };
   }
   if (request.cli === 'codex' && entry.type === 'turn_context') {
     const effort = entry.payload?.effort ?? entry.payload?.collaboration_mode?.settings?.reasoning_effort;
