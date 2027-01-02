@@ -164,6 +164,11 @@ vi.mock('../usage/usage-service', () => ({
   },
 }));
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
+vi.mock('../grok/remote-usage', () => ({
+  grokRemoteUsageKey: (environmentId: string, workspace: string, nativeSessionId: string) =>
+    `remote:${JSON.stringify([environmentId, workspace, 'grok', nativeSessionId])}`,
+  grokRemoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() },
+}));
 vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../usage/remote-probe-channels', () => ({
   remoteProbeChannels: {
@@ -200,6 +205,7 @@ import { detectNewAntigravitySession, releaseAntigravitySessionClaim } from '../
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
+import { grokRemoteUsageService } from '../grok/remote-usage';
 import { buildSessionRestartOptions } from '../../renderer/utils/session-restart';
 import { statusDetector } from '../status/status-detector';
 import { PROGRAM_STATUS_REPLY } from '../status/program-status';
@@ -232,6 +238,8 @@ describe('SessionManager', () => {
     envState.type = '';
     vi.mocked(remoteUsageService.start).mockClear();
     vi.mocked(remoteUsageService.stop).mockClear();
+    vi.mocked(grokRemoteUsageService.start).mockReset();
+    vi.mocked(grokRemoteUsageService.stop).mockReset();
     vi.mocked(opencodeTranscriptExists).mockClear();
     vi.mocked(detectNewOpencodeSession).mockClear();
     vi.mocked(detectNewCodexSession).mockClear();
@@ -372,6 +380,9 @@ describe('SessionManager', () => {
       vi.mocked(grokTranscriptExists).mockReturnValueOnce(true);
       await manager.createSession({ workingDir: '/work', cliTool: 'grok', resumeToolSessionId: SAVED, env: { GROK_HOME: '/other' } }, callbacks());
       expect(grokTranscriptExists).toHaveBeenLastCalledWith('/work', SAVED, '/other');
+      expect(usageService.trackSession).toHaveBeenLastCalledWith(SAVED, '/work', 'grok', undefined, {
+        env: expect.objectContaining({ GROK_HOME: '/other' }),
+      });
       expect(startOptions()).toMatchObject({ toolSessionId: SAVED, resumeToolSessionId: SAVED });
     });
 
@@ -389,6 +400,45 @@ describe('SessionManager', () => {
       await manager.createSession({ environmentId: 'env', workingDir: 'ws::/work', cliTool: 'grok' }, callbacks());
       expect(startOptions().toolSessionId).toMatch(/^[0-9a-f-]{36}$/);
       expect(remoteUsageService.start).not.toHaveBeenCalled();
+      expect(grokRemoteUsageService.start).toHaveBeenCalled();
+    });
+
+    it('collects remote Grok usage from a Coder workspace name and reports reader status', async () => {
+      envState.type = 'coder';
+      vi.mocked(grokRemoteUsageService.start).mockImplementation(opts => { opts.onStatus('collecting'); });
+      const cb = callbacks();
+      const session = await manager.createSession({ environmentId: 'env', workingDir: 'my-workspace', cliTool: 'grok' }, cb);
+      expect(grokRemoteUsageService.start).toHaveBeenCalledWith(expect.objectContaining({
+        sessionId: session.id, workspace: 'my-workspace', workingDir: '.',
+      }));
+      expect(session.toInfo()).toMatchObject({ remoteUsageStatus: 'collecting' });
+
+      vi.mocked(grokRemoteUsageService.start).mockImplementation(opts => {
+        opts.onStatus('collecting');
+        opts.onStatus('collecting');
+      });
+      const rooted = await manager.createSession({ environmentId: 'env', workingDir: 'ws::', cliTool: 'grok' }, callbacks());
+      expect(grokRemoteUsageService.start).toHaveBeenLastCalledWith(expect.objectContaining({
+        sessionId: rooted.id, workspace: 'ws', workingDir: '.',
+      }));
+    });
+
+    it('restarts remote Grok usage after /clear moves the pane to another conversation', async () => {
+      envState.type = 'ssh';
+      const cb = callbacks();
+      const session = await manager.createSession({ environmentId: 'env', workingDir: '/work', cliTool: 'grok' }, cb);
+      statusDetector.setHookCapable(session.id, true);
+      manager.handleHookEvent({
+        tetherSessionId: session.id, source: 'grok', type: 'session_start',
+        payload: { session_id: session.toolSessionId },
+      });
+      manager.handleHookEvent({
+        tetherSessionId: session.id, source: 'grok', type: 'session_start',
+        payload: { session_id: CLEARED },
+      });
+      expect(session.toolSessionId).toBe(CLEARED);
+      expect(grokRemoteUsageService.start).toHaveBeenCalledTimes(2);
+      expect(grokRemoteUsageService.start).toHaveBeenLastCalledWith(expect.objectContaining({ nativeSessionId: CLEARED }));
     });
 
     it('follows a turn through permission, completion and interruption', async () => {

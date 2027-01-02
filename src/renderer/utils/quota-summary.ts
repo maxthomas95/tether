@@ -46,5 +46,19 @@ export function summarizeQuota(quota: QuotaInfo): QuotaSummary[] {
     }));
     out.push(...summarize('Antigravity', limits, antigravity.error));
   }
+  out.push(...summarizeGrok(quota));
   return out;
+}
+
+function grokPeriodLabel(period: 'weekly' | 'monthly' | null): string {
+  if (period === 'monthly') return 'Monthly';
+  if (period === 'weekly') return 'Weekly';
+  return '';
+}
+
+function summarizeGrok(quota: QuotaInfo): QuotaSummary[] {
+  const grok = quota.grok;
+  if (!grok) return [];
+  const window = grokPeriodLabel(grok.period);
+  return summarize('Grok', [{ window, used: grok.usedPercent, resetsAt: grok.resetsAt }], grok.error);
 }

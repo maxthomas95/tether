@@ -23,6 +23,7 @@ function quota(usedPercent: number, availableCount = 2): QuotaInfo {
       buckets: [{ id: 'codex', name: 'Codex', primary: { usedPercent, windowMinutes: 300, resetsAt: null }, secondary: null }],
       resetCredits: { availableCount, soonestExpiresAt: '2026-11-30T20:04:46.000Z' },
     },
+    grok: null,
   };
 }
 

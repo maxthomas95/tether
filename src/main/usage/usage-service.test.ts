@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   readAntigravitySubagentUsage: vi.fn<typeof readAntigravitySubagentUsage>(() => ({ messages: [], cursors: {}, advanced: false, rewritten: false })),
   antigravityTranscriptFilePath: vi.fn<typeof antigravityTranscriptFilePath>(() => null),
   readCrushSessions: vi.fn<typeof readCrushSessions>(() => []),
+  grokUsagePath: vi.fn((sessionId: string) => `/grok/${sessionId}/usage.json`),
+  readGrokSessionUsage: vi.fn((_sessionId?: string, _workingDir?: string) => null as SessionUsage | null),
+  scanGrokUsageSessions: vi.fn(() => [] as Array<{ sessionId: string; workingDir: string; filePath: string }>),
 }));
 
 vi.mock('../db/database', () => ({
@@ -55,6 +58,12 @@ vi.mock('../claude/transcripts', () => ({
   transcriptPath: (workingDir: string, sessionId: string) => `${workingDir}/${sessionId}.jsonl`,
   scanAllTranscripts: mocks.scanAllTranscripts,
   readTranscriptCwd: mocks.readTranscriptCwd,
+}));
+
+vi.mock('../grok/usage-reader', () => ({
+  grokUsagePath: mocks.grokUsagePath,
+  readGrokSessionUsage: mocks.readGrokSessionUsage,
+  scanGrokUsageSessions: mocks.scanGrokUsageSessions,
 }));
 
 vi.mock('../codex/transcripts', () => ({
@@ -92,6 +101,9 @@ beforeEach(() => {
   mocks.readAntigravitySubagentUsage.mockReset().mockReturnValue({ messages: [], cursors: {}, advanced: false, rewritten: false });
   mocks.antigravityTranscriptFilePath.mockReset().mockReturnValue(null);
   mocks.readCrushSessions.mockReturnValue([]);
+  mocks.grokUsagePath.mockImplementation((sessionId: string) => `/grok/${sessionId}/usage.json`);
+  mocks.readGrokSessionUsage.mockReset().mockReturnValue(null);
+  mocks.scanGrokUsageSessions.mockReset().mockReturnValue([]);
 });
 
 describe('usage-service helpers', () => {
@@ -927,6 +939,211 @@ describe('startup backfill of Codex and legacy Crush usage', () => {
     } finally {
       service.stop();
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Grok usage tracking', () => {
+  const ID = '11111111-2222-4333-8444-555555555555';
+  const grokUsage = (over: Partial<SessionUsage> = {}): SessionUsage => ({
+    sessionId: ID,
+    cliTool: 'grok',
+    usageSource: 'grok',
+    costSource: 'estimated',
+    collectionStatus: 'available',
+    workingDir: '/work',
+    inputTokens: 60,
+    outputTokens: 20,
+    reasoningTokens: 4,
+    cacheCreationTokens: 0,
+    cacheReadTokens: 90,
+    totalCost: 0.12,
+    models: [{ model: 'grok-4.7', inputTokens: 60, outputTokens: 20, cacheCreationTokens: 0, cacheReadTokens: 90, cost: 0.12 }],
+    daily: [],
+    dayTiming: 'event',
+    contextUsedTokens: null,
+    observedAt: '2027-01-02T05:33:21.000Z',
+    currentModel: 'grok-4.7',
+    currentReasoningEffort: 'xhigh',
+    contextWindowTokens: null,
+    messageCount: 2,
+    firstMessageAt: '2027-01-01T23:00:00.000Z',
+    lastMessageAt: '2027-01-02T05:33:21.000Z',
+    parsedByteOffset: 0,
+    ...over,
+  });
+  const backfill = (service: UsageService) => (service as unknown as { backfillFromDisk: () => void }).backfillFromDisk();
+
+  it('reads a local usage file, refreshes it, and marks a missing file unavailable', async () => {
+    mocks.readGrokSessionUsage.mockReturnValue(grokUsage());
+    const service = new UsageService();
+    try {
+      service.trackSession(ID, '/work', 'grok', 'local');
+      expect(service.getSessionUsage(ID)).toMatchObject({
+        cliTool: 'grok', usageSource: 'grok', inputTokens: 60, environmentId: 'local', collectionStatus: 'available',
+      });
+
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage({ inputTokens: 80, outputTokens: 25 }));
+      await service.refresh(ID);
+      expect(service.getSessionUsage(ID)).toMatchObject({ inputTokens: 80, outputTokens: 25 });
+
+      mocks.readGrokSessionUsage.mockReturnValue(null);
+      service.untrackSession(ID);
+      expect(service.getSessionUsage(ID)).toMatchObject({ inputTokens: 80, collectionStatus: 'available' });
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('reads the GROK_HOME a session was launched with', () => {
+    mocks.grokUsagePath.mockImplementation(((sessionId: string, home = '/grok') => `${home}/${sessionId}/usage.json`) as never);
+    mocks.readGrokSessionUsage.mockReturnValue(grokUsage());
+    const service = new UsageService();
+    try {
+      service.trackSession(ID, '/work', 'grok', 'local', { env: { GROK_HOME: '/other' } });
+      expect(mocks.readGrokSessionUsage).toHaveBeenLastCalledWith(ID, '/work', '/other');
+      expect(mocks.db.usageSummaries.find(summary => summary.sessionId === ID)?.filePath).toBe(`/other/${ID}/usage.json`);
+      // Resumed without the override, it goes back to the default home.
+      service.trackSession(ID, '/work', 'grok', 'local', { env: { GROK_HOME: undefined } });
+      expect(mocks.readGrokSessionUsage).toHaveBeenLastCalledWith(ID, '/work', undefined);
+      expect(mocks.db.usageSummaries.find(summary => summary.sessionId === ID)?.filePath).toBe(`/grok/${ID}/usage.json`);
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('shows Usage unavailable until the first Grok file exists, then keeps last-known totals', async () => {
+    const service = new UsageService();
+    try {
+      service.trackSession(ID, '/work', 'grok');
+      expect(service.getSessionUsage(ID)).toMatchObject({
+        cliTool: 'grok', usageSource: 'grok', collectionStatus: 'unavailable', observedAt: null,
+      });
+
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage());
+      await service.refresh(ID);
+      expect(service.getSessionUsage(ID)?.collectionStatus).toBe('available');
+
+      mocks.readGrokSessionUsage.mockImplementation(() => { throw new Error('Grok usage file is too large'); });
+      await service.refresh(ID);
+      expect(service.getSessionUsage(ID)).toMatchObject({ inputTokens: 60, collectionStatus: 'available' });
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('backfills discovered Grok conversations and skips unreadable files', () => {
+    mocks.scanGrokUsageSessions.mockReturnValue([
+      { sessionId: ID, workingDir: '/repo', filePath: `/grok/${ID}/usage.json` },
+      { sessionId: '22222222-2222-4333-8444-555555555555', workingDir: '/other', filePath: '/grok/other/usage.json' },
+    ]);
+    mocks.readGrokSessionUsage.mockImplementation((sessionId?: string) => sessionId === ID ? grokUsage({ workingDir: '/repo' }) : null);
+    const service = new UsageService();
+    try {
+      backfill(service);
+      expect(service.getSessionUsage(ID)).toMatchObject({ workingDir: '/repo', inputTokens: 60 });
+      expect(service.getSessionUsage('22222222-2222-4333-8444-555555555555')).toBeNull();
+
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage({ inputTokens: 90, workingDir: '/repo' }));
+      backfill(service);
+      expect(service.getSessionUsage(ID)?.inputTokens).toBe(90);
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('stores a remote Grok snapshot and keeps last-known totals when a later read fails', () => {
+    const key = `remote:${JSON.stringify(['ssh-a', '', 'grok', ID])}`;
+    const remote = { scope: 'ssh-a', nativeSessionId: ID, path: `agent-host/sessions/${ID}/usage.json`, identity: ID };
+    const service = new UsageService();
+    try {
+      service.applyRemoteGrok(key, '/work', 'ssh-a', remote, null);
+      expect(service.getSessionUsage(key)).toMatchObject({
+        collectionStatus: 'unavailable', usageSource: 'grok', observedAt: null,
+      });
+
+      service.applyRemoteGrok(key, '/work', 'ssh-a', remote, grokUsage());
+      expect(service.getSessionUsage(key)).toMatchObject({
+        sessionId: key, environmentId: 'ssh-a', inputTokens: 60, workingDir: '/work',
+      });
+
+      service.applyRemoteGrok(key, '/work', 'ssh-a', remote, null);
+      expect(service.getSessionUsage(key)).toMatchObject({ inputTokens: 60, collectionStatus: 'unavailable' });
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('restores a saved remote Grok summary and reprices a local Grok session from disk', () => {
+    const key = `remote:${JSON.stringify(['ssh-a', '', 'grok', ID])}`;
+    mocks.db.usageSummaries = [{
+      sessionId: key, cliTool: 'grok', workingDir: '/work', filePath: '', remote: { scope: 'ssh-a', path: 'usage.json', nativeSessionId: ID, identity: ID },
+      inputTokens: 12, outputTokens: 3, cacheCreationTokens: 0, cacheReadTokens: 0, totalCost: 0.02,
+      models: [], messageCount: 1, usageSource: 'grok', observedAt: '2027-01-02T00:00:00.000Z',
+      firstMessageAt: null, lastMessageAt: null, parsedByteOffset: 0,
+    }];
+    const service = new UsageService();
+    try {
+      service.applyRemoteGrok(key, '/work', 'ssh-a', { scope: 'ssh-a', path: 'usage.json', nativeSessionId: ID, identity: ID }, grokUsage({ inputTokens: 12 }));
+      expect(service.getSessionUsage(key)?.inputTokens).toBe(12);
+
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage({
+        models: [{ model: 'grok-4.7', pricingBasis: 'unpriced', inputTokens: 60, outputTokens: 20, cacheCreationTokens: 0, cacheReadTokens: 90, cost: 0 }],
+      }));
+      service.trackSession(ID, '/work', 'grok');
+      service.repriceApproximate();
+      expect(mocks.readGrokSessionUsage).toHaveBeenCalled();
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('reactivates a tracked local Grok session and leaves a remote one alone during backfill', () => {
+    mocks.readGrokSessionUsage.mockReturnValue(grokUsage());
+    const service = new UsageService();
+    try {
+      service.trackSession(ID, '/work', 'grok');
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage({ inputTokens: 70 }));
+      service.trackSession(ID, '/next', 'grok');
+      expect(service.getSessionUsage(ID)).toMatchObject({ workingDir: '/next', inputTokens: 70 });
+
+      const remote = { scope: 'ssh-a', nativeSessionId: ID, path: 'usage.json', identity: ID };
+      service.applyRemoteGrok(ID, '/remote', 'ssh-a', remote, grokUsage({ inputTokens: 15 }));
+      mocks.scanGrokUsageSessions.mockReturnValue([{ sessionId: ID, workingDir: '/repo', filePath: `/grok/${ID}/usage.json` }]);
+      mocks.readGrokSessionUsage.mockReturnValue(grokUsage({ inputTokens: 99 }));
+      backfill(service);
+      expect(service.getSessionUsage(ID)).toMatchObject({ inputTokens: 15, workingDir: '/remote' });
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('leaves a Grok session unwatched when no usage path can be built', () => {
+    mocks.grokUsagePath.mockReturnValue(null as unknown as string);
+    const service = new UsageService();
+    try {
+      service.trackSession('not-a-uuid', '/work', 'grok');
+      expect(service.getSessionUsage('not-a-uuid')).toMatchObject({
+        cliTool: 'grok', collectionStatus: 'unavailable', usageSource: 'grok',
+      });
+    } finally {
+      service.stop();
+    }
+  });
+
+  it('hydrates a persisted Grok summary with no observation as unavailable', () => {
+    mocks.db.usageSummaries = [{
+      sessionId: ID, cliTool: 'grok', workingDir: '/work', filePath: `/grok/${ID}/usage.json`,
+      inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalCost: 0,
+      models: [], messageCount: 0, usageSource: 'grok',
+      firstMessageAt: null, lastMessageAt: null, parsedByteOffset: 0,
+    }];
+    const service = new UsageService();
+    try {
+      service.start();
+      expect(service.getSessionUsage(ID)).toMatchObject({ cliTool: 'grok', collectionStatus: 'unavailable' });
+    } finally {
+      service.stop();
     }
   });
 });

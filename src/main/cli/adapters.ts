@@ -69,6 +69,7 @@ const ADAPTERS: Record<CliToolId, CliAdapter> = {
     id: 'grok',
     assignsIdBeforeLaunch: true,
     supportsRemoteResume: true,
+    trackUsageOnLocalResume: true,
     transcriptExists: (workingDir, sessionId, env) => grokTranscriptExists(workingDir, sessionId, getGrokHome(env)),
     listTranscripts: workingDir => listGrokTranscripts(workingDir),
   },

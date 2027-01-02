@@ -10,9 +10,11 @@ vi.mock('node:fs', () => fsMocks);
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('../codex/integration-service', () => ({ readCodexQuota: vi.fn(), consumeCodexResetCredit: vi.fn() }));
 vi.mock('../antigravity/quota', () => ({ readAntigravityQuota: vi.fn() }));
+vi.mock('../grok/quota', () => ({ readGrokQuota: vi.fn(async () => null) }));
 
 import { consumeCodexResetCredit, readCodexQuota } from '../codex/integration-service';
 import { readAntigravityQuota } from '../antigravity/quota';
+import { readGrokQuota } from '../grok/quota';
 import { normalizeCodexResetAt, parseScopedClaudeLimits, QuotaService } from './quota-service';
 
 beforeEach(() => {
@@ -21,6 +23,7 @@ beforeEach(() => {
   fsMocks.renameSync.mockReset();
   vi.mocked(readCodexQuota).mockReset().mockResolvedValue(null as never);
   vi.mocked(readAntigravityQuota).mockReset().mockResolvedValue({ status: 'unavailable' });
+  vi.mocked(readGrokQuota).mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -288,5 +291,37 @@ describe('Antigravity quota polling', () => {
     vi.mocked(readAntigravityQuota).mockResolvedValueOnce({ status: 'unavailable' });
     const result = await new QuotaService().fetchQuota();
     expect(result.antigravity).toBeNull();
+  });
+});
+
+describe('Grok quota polling', () => {
+  const readyQuota = {
+    plan: 'Premium', period: 'weekly' as const, usedPercent: 12,
+    resetsAt: '2027-01-08T20:28:18Z', lastUpdated: '2027-01-02T05:30:00.000Z', error: null,
+  };
+
+  it('publishes Grok quota and retains the last reading when a later refresh fails', async () => {
+    vi.mocked(readGrokQuota)
+      .mockResolvedValueOnce(readyQuota)
+      .mockResolvedValueOnce({
+        plan: null, period: null, usedPercent: null, resetsAt: null,
+        lastUpdated: '2027-01-02T05:35:00.000Z', error: 'Grok quota is unavailable. Open Grok to check your sign-in.',
+      });
+    const service = new QuotaService();
+
+    const first = await service.fetchQuota();
+    expect(first.grok).toEqual(readyQuota);
+
+    const failed = await service.fetchQuota();
+    expect(failed.grok).toEqual({
+      ...readyQuota,
+      error: 'Grok quota is unavailable. Open Grok to check your sign-in.',
+    });
+  });
+
+  it('reports null when Grok CLI is unavailable', async () => {
+    vi.mocked(readGrokQuota).mockResolvedValueOnce(null);
+    const result = await new QuotaService().fetchQuota();
+    expect(result.grok).toBeNull();
   });
 });

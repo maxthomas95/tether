@@ -15,6 +15,7 @@ import {
 } from '../antigravity/usage-reader';
 import { parseJsonlFile, parseClaudeUsageText, type ClaudeMessageCheckpoint, type ParsedMessage } from './jsonl-parser';
 import { parseCodexJsonl, parseCodexUsageText, type CodexTokenUsageCounters, type CodexRequestUsageCheckpoint } from './codex-jsonl-parser';
+import { grokUsagePath, readGrokSessionUsage, scanGrokUsageSessions } from '../grok/usage-reader';
 import { readCrushSessions } from '../opencode/usage-reader';
 import { readNativeOpenCodeUsage } from '../opencode/native-usage-reader';
 import { NativeOpenCodeUsageSource, openCodeUsageContext, type OpenCodeUsageContext } from '../opencode/native-usage-source';
@@ -80,6 +81,8 @@ interface TrackedSession {
   claudeSubagents?: SubagentUsageCursors;
   antigravityLastResponseKey?: string | null;
   antigravitySubagents?: AntigravitySubagentCursors;
+  /** Grok only: the GROK_HOME this session was launched with, when not the default. */
+  grokHome?: string;
   remoteSubagents?: Record<string, {
     offset: number;
     identity: string;
@@ -137,7 +140,9 @@ function hydrateUsage(summary: PersistedSessionUsage, cliTool: CliToolId, enviro
     cliTool,
     costSource: summary.costSource ?? (cliTool === 'opencode' ? 'reported' : undefined),
     usageSource: summary.usageSource ?? (cliTool === 'opencode' ? 'crush' : undefined),
-    collectionStatus: summary.usageSource === 'native-opencode' ? 'unavailable' : undefined,
+    collectionStatus: summary.usageSource === 'native-opencode' || (summary.cliTool === 'grok' && !summary.observedAt)
+      ? 'unavailable'
+      : undefined,
     environmentId: summary.environmentId ?? environmentId,
     inputTokens: summary.inputTokens,
     outputTokens: summary.outputTokens,
@@ -345,9 +350,10 @@ function isLocalJsonlTool(cliTool: CliToolId): boolean {
   return cliTool === 'claude' || cliTool === 'codex' || cliTool === 'antigravity';
 }
 
-function defaultLocalFilePath(cliTool: CliToolId, workingDir: string, sessionId: string): string {
+function defaultLocalFilePath(cliTool: CliToolId, workingDir: string, sessionId: string, grokHome?: string): string {
   if (cliTool === 'claude') return claudeUsagePath(workingDir, sessionId);
   if (cliTool === 'antigravity') return antigravityTranscriptFilePath(sessionId) ?? '';
+  if (cliTool === 'grok') return grokUsagePath(sessionId, grokHome) ?? '';
   return '';
 }
 
@@ -638,9 +644,35 @@ export class UsageService {
       }
     }
 
+    const grokSessions = scanGrokUsageSessions();
+    for (const discoveredGrok of grokSessions) {
+      const existing = this.tracked.get(discoveredGrok.sessionId);
+      if (!existing) {
+        const usage = this.readTrackedGrokUsage(discoveredGrok.sessionId, discoveredGrok.workingDir);
+        if (!usage) continue;
+        const session: TrackedSession = {
+          sessionId: discoveredGrok.sessionId,
+          cliTool: 'grok',
+          workingDir: discoveredGrok.workingDir,
+          filePath: discoveredGrok.filePath,
+          watching: false,
+          debounceTimer: null,
+          usage,
+        };
+        this.tracked.set(discoveredGrok.sessionId, session);
+        this.persistSession(session);
+        newSessions++;
+        continue;
+      }
+      if (existing.cliTool !== 'grok' || existing.remote || existing.grokHome) continue;
+      existing.filePath = discoveredGrok.filePath;
+      existing.workingDir = discoveredGrok.workingDir;
+      if (this.refreshGrokSession(existing)) updatedSessions++;
+    }
+
     if (newSessions > 0 || updatedSessions > 0 || relabelled > 0) {
       log.info('Transcript scan complete', {
-        total: discovered.length + codexDiscovered.length + antigravity.total + crushSessions.length,
+        total: discovered.length + codexDiscovered.length + antigravity.total + crushSessions.length + grokSessions.length,
         newSessions,
         updatedSessions,
       });
@@ -723,7 +755,11 @@ export class UsageService {
     // Codex stores transcripts at `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`,
     // so the path can't be derived from sessionId + cwd alone. We fall back
     // to the periodic backfill which discovers the file via session_meta.
-    const filePath = persisted?.filePath || defaultLocalFilePath(cliTool, workingDir, sessionId);
+    //
+    // Grok's path follows from the id and this launch's GROK_HOME, which may
+    // differ from the one a saved path was made with.
+    const grokHome = cliTool === 'grok' ? context?.env?.GROK_HOME || undefined : undefined;
+    const filePath = (cliTool !== 'grok' && persisted?.filePath) || defaultLocalFilePath(cliTool, workingDir, sessionId, grokHome);
     const sessionUsage = persisted ? {
       ...markLegacyIfTranscriptUnavailable(hydrateUsage(persisted, (persisted.cliTool as CliToolId) || cliTool, environmentId), filePath),
       workingDir,
@@ -737,6 +773,7 @@ export class UsageService {
       filePath,
       watching: false,
       debounceTimer: null,
+      grokHome,
       usage: sessionUsage,
       lastSeenModel: cliTool === 'codex' && persisted && sessionUsage.dayTiming !== 'legacy'
         ? persisted.currentModel ?? null
@@ -763,6 +800,8 @@ export class UsageService {
       // Codex has no predictable path until session_meta is written; the backfill rescan picks it up.
     } else if (cliTool === 'opencode') {
       this.activateOpenCode(session, context);
+    } else if (cliTool === 'grok') {
+      this.activateGrok(session);
     }
   }
 
@@ -791,6 +830,10 @@ export class UsageService {
       this.notifyUpdate();
     }
     if (cliTool === 'opencode' && !existing.remote) this.activateOpenCode(existing, context);
+    if (cliTool === 'grok' && !existing.remote) {
+      if (context) this.setGrokHome(existing, context.env?.GROK_HOME || undefined);
+      this.activateGrok(existing);
+    }
   }
 
   /** Restore a remote cursor without ever opening/watching its path locally. */
@@ -935,6 +978,49 @@ export class UsageService {
     return false;
   }
 
+  /** Store a remote Grok usage snapshot. The JSON stays on the remote host. */
+  applyRemoteGrok(
+    sessionId: string,
+    workingDir: string,
+    environmentId: string,
+    remote: RemoteUsageSource,
+    usage: SessionUsage | null,
+  ): void {
+    let session = this.tracked.get(sessionId);
+    if (!session) {
+      const saved = getDb().usageSummaries.find(summary => summary.sessionId === sessionId && summary.remote);
+      session = {
+        sessionId,
+        cliTool: 'grok',
+        workingDir,
+        filePath: '',
+        watching: false,
+        debounceTimer: null,
+        remote,
+        usage: saved
+          ? { ...hydrateUsage(saved, 'grok', environmentId), workingDir }
+          : { ...emptySessionUsage(sessionId, 'grok', environmentId), workingDir, usageSource: 'grok', collectionStatus: 'unavailable' },
+      };
+      this.tracked.set(sessionId, session);
+    }
+    session.remote = remote;
+    session.workingDir = workingDir;
+    if (!usage) {
+      if (session.usage.observedAt) {
+        session.usage.collectionStatus = 'unavailable';
+        this.notifyUpdate();
+        return;
+      }
+      session.usage.collectionStatus = 'unavailable';
+      session.usage.usageSource = 'grok';
+      this.notifyUpdate();
+      return;
+    }
+    session.usage = { ...usage, sessionId, environmentId, workingDir };
+    this.persistSession(session);
+    this.notifyUpdate();
+  }
+
   untrackSession(sessionId: string): void {
     const session = this.tracked.get(sessionId);
     if (!session) return;
@@ -944,6 +1030,8 @@ export class UsageService {
     // Final parse/refresh
     if (isLocalJsonlTool(session.cliTool)) {
       if (session.filePath) this.parseSession(session);
+    } else if (session.cliTool === 'grok') {
+      this.refreshGrokSession(session);
     } else if (session.cliTool === 'opencode') {
       this.refreshCrushSession(session);
       const context = this.nativeContexts.get(sessionId);
@@ -1024,6 +1112,8 @@ export class UsageService {
     const refreshOne = (session: TrackedSession): void => {
       if (isLocalJsonlTool(session.cliTool)) {
         if (session.filePath) this.parseSession(session);
+      } else if (session.cliTool === 'grok') {
+        this.refreshGrokSession(session);
       } else if (session.cliTool === 'opencode') {
         this.refreshCrushSession(session);
       }
@@ -1039,7 +1129,48 @@ export class UsageService {
     return this.getAll();
   }
 
+  private readTrackedGrokUsage(sessionId: string, workingDir: string, grokHome?: string): SessionUsage | null {
+    try {
+      return readGrokSessionUsage(sessionId, workingDir, grokHome);
+    } catch (err) {
+      log.warn('Grok usage read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
+      return null;
+    }
+  }
+
+  /** The conversation was started again, maybe with another GROK_HOME. */
+  private setGrokHome(session: TrackedSession, grokHome: string | undefined): void {
+    session.grokHome = grokHome;
+    const filePath = grokUsagePath(session.sessionId, grokHome) ?? '';
+    if (filePath === session.filePath) return;
+    this.closeWatcher(session);
+    session.filePath = filePath;
+  }
+
+  private activateGrok(session: TrackedSession): void {
+    if (this.stopped || session.remote) return;
+    this.refreshGrokSession(session);
+    if (session.filePath) this.startWatching(session);
+  }
+
+  private refreshGrokSession(session: TrackedSession): boolean {
+    if (session.remote || session.cliTool !== 'grok') return false;
+    const usage = this.readTrackedGrokUsage(session.sessionId, session.workingDir, session.grokHome);
+    if (!usage) {
+      if (session.usage.observedAt) return false;
+      const changed = session.usage.collectionStatus !== 'unavailable';
+      session.usage.collectionStatus = 'unavailable';
+      session.usage.usageSource = 'grok';
+      return changed;
+    }
+    session.usage = { ...usage, environmentId: session.usage.environmentId, workingDir: session.workingDir };
+    this.persistSession(session);
+    this.notifyUpdate();
+    return true;
+  }
+
   private parseSession(session: TrackedSession): boolean {
+    if (session.cliTool === 'grok') return this.refreshGrokSession(session);
     if (session.remote || !session.filePath) return false;
     try {
       if (session.cliTool === 'antigravity') return this.parseAntigravitySession(session);
@@ -1533,6 +1664,7 @@ export class UsageService {
       this.persistSession(session, true);
       return true;
     }
+    if (session.cliTool === 'grok') return this.refreshGrokSession(session);
     return false;
   }
 

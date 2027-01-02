@@ -68,10 +68,11 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
       usageService.trackSession(session.claudeSessionId, session.workingDir, 'claude', session.environmentId ?? undefined);
     }
 
-    // Local resumed sessions whose native id is already known (OpenCode, Antigravity).
+    // Local sessions whose native id is already known (OpenCode, Antigravity, Grok).
     // Fresh local sessions get tracked from session-manager once their native id is discovered.
     if (getCliAdapter(session.cliTool).trackUsageOnLocalResume && session.toolSessionId && !session.usageSessionId && isLocalEnvironment(session.environmentId)) {
-      usageService.trackSession(session.toolSessionId, session.workingDir, session.cliTool, session.environmentId ?? undefined);
+      const context = session.cliTool === 'grok' ? [{ env: { GROK_HOME: session.grokHome } }] : [];
+      usageService.trackSession(session.toolSessionId, session.workingDir, session.cliTool, session.environmentId ?? undefined, ...context);
     }
 
     return session;

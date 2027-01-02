@@ -88,7 +88,7 @@ export interface DbData {
 
 export interface PersistedSessionUsage {
   costSource?: 'estimated' | 'reported';
-  usageSource?: 'native-opencode' | 'crush';
+  usageSource?: 'native-opencode' | 'crush' | 'grok';
   /** Remote summaries never refer to a file on the Electron host. */
   remote?: import('../usage/remote-protocol').RemoteUsageSource;
   lastSeenModel?: string | null;

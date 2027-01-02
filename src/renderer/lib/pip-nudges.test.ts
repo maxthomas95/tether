@@ -8,7 +8,7 @@ const at = (ms: number) => new Date(NOW + ms).toISOString();
 const quota = (overrides: Partial<QuotaInfo> = {}): QuotaInfo => ({
   fiveHour: { utilization: 10, resetsAt: at(3_600_000) },
   sevenDay: { utilization: 20, resetsAt: at(86_400_000) },
-  scoped: [], subscriptionType: null, rateLimitTier: null, lastUpdated: null, error: null, codex: null,
+  scoped: [], subscriptionType: null, rateLimitTier: null, lastUpdated: null, error: null, codex: null, grok: null,
   ...overrides,
 });
 const budget = (period: UsageBudgetStatus['period'], crossed: boolean): UsageBudgetStatus =>

@@ -115,6 +115,8 @@ function lookupLiteLLM(modelId: string): ModelPricing | undefined {
     if (!id.includes('/')) {
       candidates.add(`anthropic/${id}`);
       candidates.add(`gemini/${id}`);
+      // Grok Build reports bare ids such as `grok-4.7`; LiteLLM lists `xai/grok-4.7`.
+      candidates.add(`xai/${id}`);
     }
   }
 
@@ -129,8 +131,12 @@ const DATE_SEGMENT_RE = /^\d{8}$/;
 const NUMERIC_SEGMENT_RE = /^\d+(\.\d+)?$/;
 
 function pricedBareKeys(): string[] {
-  bareKeyIndex ??= Object.keys(litellmTable)
-    .filter(key => !key.includes('/') && isLiteLLMEntry(litellmTable[key]));
+  bareKeyIndex ??= Object.keys(litellmTable).flatMap(key => {
+    if (!isLiteLLMEntry(litellmTable[key])) return [];
+    if (!key.includes('/')) return [key];
+    // Native xAI listings are stored as `xai/grok-…`, not as bare ids.
+    return key.startsWith('xai/') ? [key.slice(4)] : [];
+  });
   return bareKeyIndex;
 }
 
@@ -203,17 +209,41 @@ function lookupSibling(modelId: string): { pricing: ModelPricing; sibling: strin
 
   // A dated or suffixed id for a listed model is that model, not a sibling.
   if (undated !== modelId) {
-    const entry = litellmTable[undated];
+    const entry = litellmTable[undated] ?? litellmTable[`xai/${undated}`];
     if (isLiteLLMEntry(entry)) return { pricing: fromLiteLLM(entry), sibling: undated, exact: true };
   }
 
   for (let count = segments.length - 1; count >= 2; count--) {
     const best = newestListedVersion(segments.slice(0, count).join('-'));
     if (best !== undefined) {
-      return { pricing: fromLiteLLM(litellmTable[best] as LiteLLMEntry), sibling: best, exact: false };
+      return siblingPricing(best);
     }
   }
+  // Grok ids are two segments (`grok-4.7`), so the family stem is just `grok`.
+  if (segments[0] === 'grok') {
+    const best = nearestGrokVersion(undated);
+    if (best !== undefined) return siblingPricing(best);
+  }
   return undefined;
+}
+
+const PLAIN_GROK_RE = /^grok-\d+(\.\d+)?$/;
+
+/**
+ * The newest plain `grok-N` release up to `modelId`, or the newest of all when
+ * none is that old. The bare `grok` stem also covers betas and side models
+ * (`grok-5-beta`, `grok-code-fast`), whose prices say nothing about a release.
+ */
+function nearestGrokVersion(modelId: string): string | undefined {
+  const newest = (keys: string[]) => keys.reduce<string | undefined>(
+    (best, key) => best === undefined || compareVersionOrder(key, best) > 0 ? key : best, undefined);
+  const releases = pricedBareKeys().filter(key => PLAIN_GROK_RE.test(key));
+  return newest(releases.filter(key => compareVersionOrder(key, modelId) <= 0)) ?? newest(releases);
+}
+
+function siblingPricing(sibling: string): { pricing: ModelPricing; sibling: string; exact: boolean } {
+  const listed = litellmTable[sibling] ?? litellmTable[`xai/${sibling}`];
+  return { pricing: fromLiteLLM(listed as LiteLLMEntry), sibling, exact: false };
 }
 
 /**

@@ -4,7 +4,7 @@ import { summarizeQuota } from './quota-summary';
 
 const quota = (over: Partial<QuotaInfo> = {}): QuotaInfo => ({
   fiveHour: { utilization: 10, resetsAt: 'five' }, sevenDay: { utilization: 20, resetsAt: 'seven' }, scoped: [],
-  subscriptionType: 'max', rateLimitTier: null, lastUpdated: '', error: null, codex: null, ...over,
+  subscriptionType: 'max', rateLimitTier: null, lastUpdated: '', error: null, codex: null, grok: null, ...over,
 } as QuotaInfo);
 
 it('shows the limit that runs out first', () => {
@@ -44,4 +44,16 @@ it('adds Antigravity from its tightest model group bucket', () => {
     window: 'Gemini Models, 5h',
     error: null,
   });
+});
+
+it('adds Grok from the plan window', () => {
+  expect(summarizeQuota(quota({
+    grok: { plan: 'Premium', period: 'weekly', usedPercent: 12, resetsAt: 'g', lastUpdated: 'now', error: null },
+  })).at(-1)).toEqual({ provider: 'Grok', used: 12, resetsAt: 'g', window: 'Weekly', error: null });
+  expect(summarizeQuota(quota({
+    grok: { plan: 'Premium', period: 'monthly', usedPercent: 40, resetsAt: 'm', lastUpdated: 'now', error: null },
+  })).at(-1)).toEqual({ provider: 'Grok', used: 40, resetsAt: 'm', window: 'Monthly', error: null });
+  expect(summarizeQuota(quota({
+    grok: { plan: null, period: null, usedPercent: null, resetsAt: null, lastUpdated: 'now', error: 'Grok quota is unavailable.' },
+  })).at(-1)).toEqual({ provider: 'Grok', used: null, resetsAt: null, window: '', error: 'Grok quota is unavailable.' });
 });

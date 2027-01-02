@@ -87,6 +87,33 @@ describe('getModelPricing', () => {
     expect(getModelPricing('claude-opus-4-7')).toMatchObject({ inputPerMTok: 5, outputPerMTok: 25 });
   });
 
+  it('prices a bare Grok id from the native xAI listing', () => {
+    load({
+      'xai/grok-4.7': entry({ input: 2, output: 6, cacheRead: 0.5 }),
+      'azure_ai/grok-4.7': entry({ input: 9, output: 9 }),
+    });
+    expect(getModelPricing('grok-4.7')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6, cacheReadPerMTok: 0.5 });
+    expect(getModelPricingSource('grok-4.7')).toBe('table');
+    expect(getModelPricing('grok-4.8')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6 });
+    expect(getModelPricingSource('grok-4.8')).toBe('sibling');
+  });
+
+  it('prices an unlisted Grok release from the release before it, not a beta or side model', () => {
+    load({
+      'xai/grok-4.20': entry({ input: 1.25, output: 2.5 }),
+      'xai/grok-4.6': entry({ input: 1.5, output: 5 }),
+      'xai/grok-4.7': entry({ input: 2, output: 6 }),
+      'xai/grok-5-beta': entry({ input: 1, output: 3 }),
+      'xai/grok-6': entry({ input: 9, output: 9 }),
+      'xai/grok-code-fast': entry({ input: 0.2, output: 1.5 }),
+    });
+    expect(getModelPricing('grok-4.8')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6 });
+    expect(getModelPricing('grok-4.8-fast')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6 });
+    expect(getModelPricing('grok-7')).toMatchObject({ inputPerMTok: 9 });
+    // Older than anything listed: the newest release is the only guess left.
+    expect(getModelPricing('grok-3')).toMatchObject({ inputPerMTok: 9 });
+  });
+
   it('never borrows from another family or a provider-qualified key', () => {
     load({
       'claude-fable-5': entry({ input: 10, output: 50 }),

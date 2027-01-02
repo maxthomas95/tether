@@ -478,6 +478,16 @@ export interface QuotaInfo {
   error: string | null;
   codex: CodexQuota | null;
   antigravity?: AntigravityQuota | null;
+  grok: GrokQuota | null;
+}
+
+export interface GrokQuota {
+  plan: string | null;
+  period: 'weekly' | 'monthly' | null;
+  usedPercent: number | null;
+  resetsAt: string | null;
+  lastUpdated: string | null;
+  error: string | null;
 }
 
 export type UsagePricingBasis = 'exact' | 'approximate' | 'unpriced';
@@ -530,7 +540,7 @@ export interface SessionUsage {
   /** How the cost was obtained; CLI-reported amounts are not provider invoices. */
   costSource?: 'estimated' | 'reported';
   /** Distinguish native OpenCode event accounting from legacy Crush snapshots. */
-  usageSource?: 'native-opencode' | 'crush';
+  usageSource?: 'native-opencode' | 'crush' | 'grok';
   /**
    * Tether environment id this session ran under, when known. Backfilled
    * sessions (out-of-band Claude/Codex transcripts) have no associated

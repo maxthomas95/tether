@@ -8,6 +8,7 @@ vi.mock('../db/environment-repo', () => ({ getEnvironment: () => fake.env }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: (_cwd: string, id: string) => `${fake.root}/${id}.jsonl` }));
 vi.mock('../codex/transcripts', () => ({ getCodexSessionsRoot: () => fake.root }));
 vi.mock('../antigravity/usage-reader', () => ({ antigravityTranscriptFilePath: (id: string) => `${fake.root}/agy-${id}.jsonl` }));
+vi.mock('../grok/usage-reader', () => ({ grokLastTurnSummaryPath: (id: string, home = fake.root) => `${home}/${id}.summary` }));
 vi.mock('../cli-config/remote/ssh-control-connection', () => ({ connectSshControl: vi.fn() }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn() }));
 vi.mock('./remote-shell', async importOriginal => ({
@@ -22,7 +23,9 @@ const ID = '01a2cdf2-a5b8-7cc0-9f36-59c656a7b74f';
 const claude = (text: string, extra = {}) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] }, ...extra });
 const codex = (text: string, role = 'assistant') => JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ type: 'output_text', text }] } });
 const agy = (content: string, type = 'PLANNER_RESPONSE', source = 'MODEL') => JSON.stringify({ type, source, content });
-const session = (cliTool: 'claude' | 'codex' | 'antigravity' | 'copilot', environmentId: string | null = null) => ({ cliTool, environmentId, workingDir: 'dev::/w', toolSessionId: ID });
+const session = (cliTool: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'grok', environmentId: string | null = null) => ({
+  cliTool, environmentId, workingDir: 'dev::/w', toolSessionId: cliTool === 'grok' ? '11111111-2222-4333-8444-555555555555' : ID,
+});
 
 beforeEach(() => { fake.root = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-reply-')); fake.env = null; });
 afterEach(() => fs.rmSync(fake.root, { recursive: true, force: true }));
@@ -63,6 +66,20 @@ describe('lastReply', () => {
     expect(await lastReply(session('antigravity'))).toBe('Ready to review.');
   });
 
+  it('reads the last Grok turn summary', async () => {
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    fs.writeFileSync(path.join(fake.root, `${grokId}.summary`), 'Finished the usage reader.\n');
+    expect(await lastReply(session('grok'))).toBe('Finished the usage reader.');
+  });
+
+  it('has nothing to say when the Grok summary is missing, empty, or the id is not a UUID', async () => {
+    expect(await lastReply(session('grok'))).toBeNull();
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    fs.writeFileSync(path.join(fake.root, `${grokId}.summary`), '   \n');
+    expect(await lastReply(session('grok'))).toBeNull();
+    expect(await lastReply({ ...session('grok'), toolSessionId: '../etc' })).toBeNull();
+  });
+
   it('has nothing to say for other CLIs and odd ids', async () => {
     expect(await lastReply(session('copilot'))).toBeNull();
     expect(await lastReply({ ...session('claude'), toolSessionId: '../../etc' })).toBeNull();
@@ -78,6 +95,41 @@ describe('lastReply', () => {
     expect(await lastReply(session('claude', 'e'))).toBeNull();
     fs.writeFileSync(path.join(project, `${ID}.jsonl`), `${claude('Cleaned 12 GB')}\n`);
     expect(await lastReply(session('claude', 'e'))).toBe('Cleaned 12 GB');
+    expect(fake.workspace).toBe('dev');
+  });
+
+  it.skipIf(!sh)('reads the last Grok turn summary on the remote machine', async () => {
+    fake.env = { id: 'e', type: 'ssh' };
+    fake.shell = localShell(sh!, posixPath(sh!, fake.root));
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    const dir = path.join(fake.root, '.grok', 'agent-host', 'sessions', grokId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Shipped the usage reader.\n');
+    expect(await lastReply(session('grok', 'e'))).toBe('Shipped the usage reader.');
+  });
+
+  it.skipIf(!sh)('looks in the GROK_HOME the session was launched with', async () => {
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    const other = path.join(fake.root, 'other');
+    const dir = path.join(other, 'agent-host', 'sessions', grokId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(other, `${grokId}.summary`), 'Local override.');
+    fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Remote override.');
+    expect(await lastReply({ ...session('grok'), grokHome: other })).toBe('Local override.');
+    fake.env = { id: 'e', type: 'ssh' };
+    const root = posixPath(sh!, fake.root);
+    fake.shell = localShell(sh!, root);
+    expect(await lastReply({ ...session('grok', 'e'), grokHome: `${root}/other` })).toBe('Remote override.');
+  });
+
+  it.skipIf(!sh)('reads the last Grok turn summary from a Coder workspace path', async () => {
+    fake.env = { id: 'e', type: 'coder' };
+    fake.shell = localShell(sh!, posixPath(sh!, fake.root));
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    const dir = path.join(fake.root, '.grok', 'agent-host', 'sessions', grokId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Ready on Coder.\n');
+    expect(await lastReply(session('grok', 'e'))).toBe('Ready on Coder.');
     expect(fake.workspace).toBe('dev');
   });
 });

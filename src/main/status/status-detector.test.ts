@@ -765,7 +765,7 @@ describe('StatusDetector', () => {
       expect(sources.at(-1)).toBe('reported');
     });
 
-    it.each(['claude', 'codex', 'opencode', 'custom'] as const)('works for %s without hooks', cli => {
+    it.each(['claude', 'codex', 'grok', 'antigravity', 'opencode', 'custom'] as const)('works for %s without hooks', cli => {
       detector.register('s', cli, { hookCapable: false });
       detector.feedData('s', report('state=working'));
       detector.feedData('s', 'streamed text');

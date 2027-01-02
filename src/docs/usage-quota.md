@@ -1,6 +1,6 @@
 # Usage & Quota
 
-Tether reads local CLI metadata and sanitized Claude Code, Codex, and Antigravity CLI usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code, Codex, and Antigravity costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
+Tether reads local CLI metadata and sanitized Claude Code, Codex, Antigravity CLI, and Grok Build usage records collected over SSH or Coder. Terminal output continues directly to the terminal; usage tracking does not intercept it. Claude Code, Codex, Antigravity, and Grok Build costs are estimates at API rates, using a cached [LiteLLM](https://github.com/BerriAI/litellm) pricing table, unless Grok reports a cost of its own. Native OpenCode and legacy Crush costs are reported by those CLIs. Neither source represents a subscription invoice.
 
 For API-equivalent estimates, a listed table price is **exact**. Tether labels a newer version priced from its newest listed family member, a prefix fallback, or a default fallback as **approximate**. Claude's zero-token synthetic records count as exact (their price is zero). The pane cost label says `API equivalent (approx. pricing)` when a session includes an approximate or unpriced model; the inspector lists those model IDs, and the usage ledger marks them beside the model name. CLI-reported costs do not receive a pricing label because Tether did not price them. When a listed price arrives for a model that had only an approximate one, Tether works out the saved cost again. If the price list has not been updated for a week or a refresh fails, the usage history shows the reason with a **Refresh prices** button to retry immediately, and the pane status strip / session details note when API prices are stale or failed to refresh. Usage recorded before Tether 0.8 has no pricing label until the session records new usage.
 
@@ -13,12 +13,12 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 | OpenCode | Native local SQLite database | Completed `step-finish` records with provider/model, input, output, cache and reasoning tokens, and CLI-reported cost. |
 | Legacy Crush | Local `crush.db` | Session snapshots with CLI-reported cost; exact event-day timing may be unavailable. |
 | Copilot CLI | Not available | Its supported history source does not report token usage. |
-| Grok Build | Not available yet | Use `/usage` inside Grok. |
+| Grok Build | Local or remote `usage.json` beside each conversation | Input, output, cache and reasoning tokens per turn. Costs are API-equivalent estimates unless the file reports a cost. |
 | Antigravity CLI | Local or remote transcript JSONL (`brain/<id>/…/transcript_full.jsonl`) | Input, output, and cache-read tokens per model step, including subagents. Listed models use API estimates; unlisted models show token counts with `$0.00` (**unpriced**). |
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 
-Backfill runs at startup and filesystem watchers update local Claude Code, Codex, and Antigravity usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, and Antigravity reads `~/.gemini/antigravity-cli`. Remote usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one shared resident reader for usage, subagents, and on-demand health checks, so an elevated host authenticates once per connection rather than per poll or per feature, and Coder keeps a single command per workspace.
+Backfill runs at startup and filesystem watchers update local Claude Code, Codex, Antigravity, and Grok Build usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, Antigravity reads `~/.gemini/antigravity-cli`, and Grok uses `GROK_HOME` when set (also when only the session's environment sets it), otherwise `~/.grok`. Grok's `inputTokens` includes cache reads; Tether stores the uncached remainder as input. Bare Grok model ids such as `grok-4.7` are priced from LiteLLM's `xai/` listing. Remote Claude, Codex, and Antigravity usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one shared resident reader for usage, subagents, and on-demand health checks, so an elevated host authenticates once per connection rather than per poll or per feature, and Coder keeps a single command per workspace. Remote Grok usage reads `usage.json` over the same login-user command connection as folder browsing.
 
 Claude Code writes one API message as several transcript lines, and each line repeats the usage of the whole message. Tether counts each message once. Versions released before 2027 counted every line, so their Claude tokens and costs were too high, often two to three times. Tether recounts those sessions when their transcript is available. Claude Code deletes old transcripts, so some sessions cannot be recounted: they keep their old numbers and are marked **too high** in the usage history and `repeated_counts` in the CSV export.
 
@@ -44,7 +44,7 @@ OpenCode usage collection is local-only; SSH/Coder usage and OpenCode quota trac
 
 ### SSH and Coder sessions
 
-Claude Code, Codex, and Antigravity sessions launched through Tether also collect usage on remote
+Claude Code, Codex, Antigravity, and Grok Build sessions launched through Tether also collect usage on remote
 hosts. Totals appear in the same pane strip, environment breakdown, history,
 budget warnings, and CSV/JSON exports as local sessions.
 
@@ -54,6 +54,15 @@ a dropped connection can catch up without counting the same records twice. This
 works independently of the **CLI status hooks** settings and does not install a
 helper or modify the remote CLI's configuration. Coder collection keeps
 one `coder ssh` command open per workspace and does not start stopped workspaces.
+
+Grok Build remote collection reads the conversation's `usage.json` on the host
+every 10 seconds. It uses the same login-user command connection as folder
+browsing, honors `GROK_HOME` from the session environment, and does not need
+Node on the host. It reads as the login user, so a **sudo** session whose Grok
+home is root's is not collected. When a session ends, Tether reads the file once
+more to include the last turn. If the host refuses the sign-in, Tether stops
+reading until you edit the environment or a new session connects; after other
+failures it waits longer between tries, up to 10 minutes.
 
 Requirements and limits:
 
@@ -137,6 +146,8 @@ Codex quota uses the installed Codex CLI's supported app-server interface. Tethe
 When the Codex account has free rate-limit resets, the Codex section shows how many are available and when the soonest one expires. **Use reset** spends one after you confirm. If your Codex limits are less than 80% used, the confirmation warns that the reset may be wasted. Codex restores the eligible limits immediately, and a reset cannot be undone. If Codex reports that nothing can be reset, the reset is not used. If Tether cannot confirm the result, for example after a timeout, it says so and re-reads the count rather than trying again. Resets require a Codex CLI that supports them.
 
 Antigravity quota runs `agy usage --json` locally through the installed CLI and shows each reported model group's weekly and 5-hour windows, retaining the last successful reading when a refresh fails. Availability depends on an installed, signed-in Antigravity CLI.
+
+Grok quota uses `grok usage --json` from the installed Grok Build CLI. Tether shows the plan name, the weekly or monthly window, and the percentage left. Availability depends on the installed CLI and sign-in. API-key logins and team-managed limits stay unavailable.
 
 OpenCode quota tracking is not supported, locally or remotely.
 
