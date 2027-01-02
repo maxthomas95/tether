@@ -29,13 +29,10 @@ When you pick a folder you have started before, **same settings as last time** a
 
 Other fields:
 
-- **Environment** — Local, SSH, or Coder (see [Environments](environments.md))
-- **CLI tool** — [Claude Code](#multi-cli-support), [Codex CLI](#multi-cli-support), [Grok Build](#multi-cli-support), [Antigravity CLI](#multi-cli-support), [OpenCode](#multi-cli-support), [GitHub Copilot CLI](#multi-cli-support), or a [Custom](#multi-cli-support) binary
+- **Environment** and **CLI tool** — placed side-by-side at the top of the dialog for quick switching ([Environments](environments.md), [Multi-CLI support](#multi-cli-support))
 - **Label** — optional display name (defaults to the directory name)
-- **Always on** — keep this session running whenever Tether is open (see [Always-on sessions](#always-on-sessions))
-- **Launch profile** — preset env vars and CLI flags (see [Settings](settings.md#launch-profiles))
-- **Environment variables** — key-value pairs passed to the CLI process. Values can be `vault://` references; see [Vault](vault.md).
-- **CLI flags** — additional command-line arguments. Multi-token flags like `--permission-mode plan` are tokenized at the transport boundary.
+- **Behavior** (collapsible section with a live summary badge) — **Create as new git worktree**, **Always on** (see [Always-on sessions](#always-on-sessions)), and **Keep running after Tether closes** (see [Sessions that keep running](#sessions-that-keep-running))
+- **Overrides & Profile** (collapsible section with a live summary badge) — **Launch profile** (see [Settings](settings.md#launch-profiles)), **Environment variables** (`vault://` refs supported; see [Vault](vault.md)), and **CLI flags** (tokenized at the transport boundary)
 
 ### Resume from the launcher
 
@@ -381,6 +378,10 @@ Press **Ctrl+Shift+F**, choose **Session → Find in Terminal**, or click the fi
 - **Aa** toggles match case
 - **W** toggles whole-word matching
 - **Esc** closes the bar, clears search highlights, and returns focus to the terminal
+
+### Jumping between prompts (OSC 133)
+
+When a shell or CLI emits standard `OSC 133` shell-integration markers (`133;A` prompt start and `133;D` command completion), Tether passively records markers along the terminal's scrollbar overview ruler (accent ticks for prompt starts, subtle red ticks for non-zero exit codes) without modifying terminal bytes. Press **Ctrl+Shift+↑** (**Session → Previous Prompt**) or **Ctrl+Shift+↓** (**Session → Next Prompt**) to jump cleanly between turns. Both shortcuts are remappable in [Settings → Shortcuts](settings.md#shortcuts).
 
 ## Named Groups
 

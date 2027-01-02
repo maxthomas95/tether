@@ -20,7 +20,7 @@ let host: HTMLDivElement;
 const termManager = {
   getOrCreate: vi.fn(), peek: vi.fn(), writeData: vi.fn(), attachToPane: vi.fn(),
   detachPane: vi.fn(), fitPane: vi.fn(), focusPane: vi.fn(), findInPane: vi.fn(),
-  clearFindInPane: vi.fn(), onFindResultsInPane: vi.fn(), setSessionFontSize: vi.fn(),
+  clearFindInPane: vi.fn(), onFindResultsInPane: vi.fn(), jumpPromptInPane: vi.fn(() => false), setSessionFontSize: vi.fn(),
   setBroadcastTargets: vi.fn(), pasteInto: vi.fn(), remove: vi.fn(),
 };
 

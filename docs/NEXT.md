@@ -25,6 +25,11 @@
 - **Cross-CLI handoff:** choose **Hand off to another CLI…** to launch another CLI in the same folder or a sibling local worktree with an opt-in context prompt (git status, diff stat, last reply, note) pasted ready for Enter.
 - **One-shot Send Once:** choose **Session → Send Once to Selected Sessions…** to fan out a single prompt with automatic guardrails disabling permission-blocked, waiting-for-question, parked, and stopped sessions.
 - **Cross-CLI history search (`?` in Ctrl+P):** prefix a **Ctrl+P** query with `?` to search local Claude Code, Codex CLI, and Antigravity CLI transcripts with CLI filter chips, `Enter` to resume, and `Shift+Enter` for a read-only preview.
+- **Streamlined New Session dialog:** Environment and CLI sit side-by-side at the top, while Behavior (Worktree, Always on, Keep running) and Overrides & Profile fold into collapsible disclosure rows with live summary badges.
+- **Compact single-pane bar:** turn on **View → Compact Single-Pane Bar** (or **Settings → Appearance**) to fold the top header and bottom usage strip into one slim bar in 1-pane mode, reclaiming extra terminal rows.
+- **OSC 133 prompt-jump & scrollbar ticks:** press **Ctrl+Shift+↑ / ↓** (remappable) to jump between prompts in shells and CLIs that emit `OSC 133`, with subtle overview ticks along the scrollbar (red ticks for non-zero exit codes).
+- **Optional WebGL terminal renderer:** opt in under **Settings → Terminal** for WebGL rendering on visible panes (zero GPU contexts for background sessions) with automatic DOM fallback on GPU context loss or Display Repair.
+- **Separate `usage-cache.json` storage:** historical usage summaries now migrate automatically out of `data.json` into atomic `usage-cache.json`, keeping `data.json` small and routine workspace/config saves fast.
 
 Next is built on the 1.0 release candidate. It has the fixes that were on `main` when it was built, plus the features above, which are planned for 1.1 at the earliest.
 

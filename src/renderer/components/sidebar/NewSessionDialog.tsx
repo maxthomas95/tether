@@ -17,6 +17,8 @@ import { submitAndClose } from '../../utils/submit-and-close';
 import { MAX_ALWAYS_ON_NAME_LENGTH, messageName, supportsMessaging, type CreateAlwaysOnOptions } from '../../../shared/always-on';
 import { suggestAlwaysOnName } from '../../utils/always-on';
 import { buildLaunchRequest } from '../../utils/create-session-request';
+import { formatBehaviorSummary, formatOverridesSummary } from './NewSessionSummaryBadges';
+import '../../styles/new-session-compact.css';
 
 type CliFlagsPerTool = Partial<Record<CliToolId, string[]>>;
 
@@ -1059,6 +1061,45 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
   const dialogClass = `dialog ${isProviderTab ? 'dialog--wide' : ''}`;
 
   const matchingProviders = gitProviders.filter(p => p.type === activeTab);
+  const behaviorSummary = formatBehaviorSummary({
+    alwaysOn,
+    keepRunning: keepRunning && offersKeepRunning && !hasVariables,
+    createWorktree: createWorktree && !alwaysOn && !isSSH && !isCoder && dirIsRepo,
+  });
+  const activeFlagCount = effectiveDefaultFlags.filter(f => !disabledFlags.has(f)).length
+    + selectedProfileFlags.filter(f => !disabledFlags.has(f)).length
+    + sessionCliFlags.length;
+  const envCount = Object.keys(inheritedVars).length + Object.keys(sessionEnvVars).length;
+  const overridesSummary = formatOverridesSummary({
+    profileName: selectedProfile?.name ?? null,
+    activeFlagCount,
+    envCount,
+  });
+
+  const profilePicker = profiles.length > 0 ? (
+    <div className="form-group">
+      <div className="form-label" id={`${formId}-profile`}>Profile</div>
+      <fieldset className="repo-picker" aria-labelledby={`${formId}-profile`} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        <button
+          className={`repo-picker-item ${profileId === null ? 'repo-picker-item--selected' : ''}`}
+          aria-pressed={profileId === null}
+          onClick={() => setProfileId(null)}
+        >
+          None
+        </button>
+        {profiles.map(p => (
+          <button
+            key={p.id}
+            className={`repo-picker-item ${profileId === p.id ? 'repo-picker-item--selected' : ''}`}
+            aria-pressed={profileId === p.id}
+            onClick={() => setProfileId(p.id)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </fieldset>
+    </div>
+  ) : null;
 
   return (
     <>
@@ -1106,36 +1147,37 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
             )}
           </div>
 
-          {/* Environment selector (shared across tabs) */}
-          {environments.length > 1 && (
+          {/* Environment + CLI tool (side-by-side when multiple environments exist) */}
+          <div className={environments.length > 1 ? 'ns-grid-2 form-group' : undefined}>
+            {environments.length > 1 && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="new-session-environment">Environment</label>
+                <select id="new-session-environment"
+                  className="form-input"
+                  value={envId}
+                  onChange={e => changeEnvironment(e.target.value)}
+                >
+                  {environments.map(env => (
+                    <option key={env.id} value={env.id}>
+                      {env.name} ({env.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="form-group">
-              <label className="form-label" htmlFor="new-session-environment">Environment</label>
-              <select id="new-session-environment"
+              <label className="form-label" htmlFor="new-session-cli">CLI tool</label>
+              <select id="new-session-cli"
                 className="form-input"
-                value={envId}
-                onChange={e => changeEnvironment(e.target.value)}
+                value={cliTool}
+                onChange={e => setCliTool(e.target.value as CliToolId)}
               >
-                {environments.map(env => (
-                  <option key={env.id} value={env.id}>
-                    {env.name} ({env.type})
-                  </option>
+                {Object.values(CLI_TOOL_REGISTRY).map((tool: CliToolDef) => (
+                  <option key={tool.id} value={tool.id}>{tool.displayName}</option>
                 ))}
               </select>
             </div>
-          )}
-
-          {/* CLI tool selector */}
-          <div className="form-group">
-            <label className="form-label" htmlFor="new-session-cli">CLI tool</label>
-            <select id="new-session-cli"
-              className="form-input"
-              value={cliTool}
-              onChange={e => setCliTool(e.target.value as CliToolId)}
-            >
-              {Object.values(CLI_TOOL_REGISTRY).map((tool: CliToolDef) => (
-                <option key={tool.id} value={tool.id}>{tool.displayName}</option>
-              ))}
-            </select>
           </div>
 
           {cliTool === 'custom' && (
@@ -1153,99 +1195,19 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
             </div>
           )}
 
-          {activeTab === 'local' && (
-            <div className="form-group">
-              <div className="always-on-toggle">
-                <label className="form-radio-label">
-                  <input type="checkbox" checked={alwaysOn} onChange={e => toggleAlwaysOn(e.target.checked)} />
-                  <span>Always on</span>
-                </label>
-                <HelpAnchor page="sessions" anchor="always-on-sessions" label="Always-on sessions" />
-              </div>
-              <span className="form-hint">Keeps this session running in the background whenever Tether is open.</span>
-              {alwaysOn && (
-                <div className="always-on-options">
-                  <div className="always-on-explainer">
-                    <strong>How it works</strong>
-                    <ul>
-                      <li>Starts by itself when you open Tether, and restarts if it crashes.</li>
-                      <li>{canMessage && reachable
-                        ? 'Waits for work. It does nothing until you type in it or another session messages it.'
-                        : 'Waits for work. It does nothing until you open it and type.'}</li>
-                      <li>Stops when you quit Tether. Next time, it starts a new conversation.</li>
-                    </ul>
-                    {canMessage && <span>Good for a helper that is always there, such as one that runs builds on this machine for your other sessions.</span>}
-                  </div>
-                  <div>
-                    <label className="form-label" htmlFor={`${formId}-always-on-name`}>Name</label>
-                    <input id={`${formId}-always-on-name`}
-                      className="form-input"
-                      value={alwaysOnNameInput ?? defaultAlwaysOnName}
-                      maxLength={MAX_ALWAYS_ON_NAME_LENGTH}
-                      onChange={e => setAlwaysOnNameInput(e.target.value)}
-                      placeholder={defaultAlwaysOnName}
-                    />
-                  </div>
-                  {canMessage ? (
-                    <div>
-                      <label className="form-radio-label">
-                        <input type="checkbox" checked={reachable} onChange={e => setReachable(e.target.checked)} />
-                        <span>Let other Claude Code sessions message this one</span>
-                      </label>
-                      <span className="form-hint">
-                        {messageName(alwaysOnName) && <>They reach it as <code>{messageName(alwaysOnName)}</code>. </>}
-                        Turns on Remote Control, so sessions on your other machines can reach it through your Claude account.
-                        {reachable && ' To use it, choose Copy handoff instructions from its menu in the sidebar and paste them into the session that should send it work.'}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="form-hint">Other sessions can only message Claude Code. You give this one work by opening it.</span>
-                  )}
-                </div>
-              )}
-              {offersKeepRunning && (
-                <>
-                  <div className="always-on-toggle">
-                    <label className="form-radio-label">
-                      <input type="checkbox" checked={keepRunning && !hasVariables} disabled={hasVariables} onChange={e => setKeepRunning(e.target.checked)} />
-                      <span>Keep running after Tether closes</span>
-                    </label>
-                    <HelpAnchor page="sessions" anchor="sessions-that-keep-running" label="Sessions that keep running" />
-                  </div>
-                  <span className="form-hint">
-                    {hasVariables
-                      ? 'Not available for a session with environment variables.'
-                      : 'Claude goes on working, and the session is back when you open Tether again.'}
-                  </span>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Profile picker */}
-          {profiles.length > 0 && (
-            <div className="form-group">
-              <div className="form-label" id={`${formId}-profile`}>Profile</div>
-              <fieldset className="repo-picker" aria-labelledby={`${formId}-profile`} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-                <button
-                  className={`repo-picker-item ${profileId === null ? 'repo-picker-item--selected' : ''}`}
-                  aria-pressed={profileId === null}
-                  onClick={() => setProfileId(null)}
-                >
-                  None
-                </button>
-                {profiles.map(p => (
-                  <button
-                    key={p.id}
-                    className={`repo-picker-item ${profileId === p.id ? 'repo-picker-item--selected' : ''}`}
-                    aria-pressed={profileId === p.id}
-                    onClick={() => setProfileId(p.id)}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </fieldset>
-            </div>
+          {activeTab !== 'local' && profilePicker && (
+            <details className="ns-disclosure" open={Boolean(selectedProfile) || undefined}>
+              <summary className="ns-disclosure__summary">
+                <span className="ns-disclosure__title">
+                  <span className="ns-disclosure__chev" aria-hidden="true">▸</span>
+                  Launch profile
+                </span>
+                <span className={`ns-disclosure__badge ${selectedProfile ? 'ns-disclosure__badge--lit' : ''}`}>
+                  {selectedProfile?.name ?? 'None'}
+                </span>
+              </summary>
+              <div className="ns-disclosure__body">{profilePicker}</div>
+            </details>
           )}
 
           {/* === LOCAL TAB === */}
@@ -1396,48 +1358,6 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                 </div>
               )}
 
-              {!isSSH && !isCoder && !alwaysOn && dirIsRepo && (
-                <div className="form-group">
-                  <label className="form-radio-label" style={{ cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={createWorktree}
-                      onChange={e => setCreateWorktree(e.target.checked)}
-                    />
-                    <span>Create as new git worktree</span>
-                  </label>
-                  <span className="form-hint">
-                    Recommended when running multiple sessions on the same repo — each gets its own branch checkout.
-                  </span>
-                  {createWorktree && (
-                    <div style={{ marginTop: 8, paddingLeft: 12, borderLeft: '2px solid var(--accent)' }}>
-                      <label className="form-label" htmlFor={`${formId}-branch`}>New branch name</label>
-                      <input id={`${formId}-branch`}
-                        className="form-input"
-                        value={worktreeBranch}
-                        onChange={e => setWorktreeBranch(e.target.value)}
-                        placeholder="feat/my-change"
-                        disabled={creatingWorktree}
-                        autoFocus
-                      />
-                      <label className="form-label" htmlFor={`${formId}-worktree-path`} style={{ marginTop: 8 }}>Worktree path</label>
-                      <input id={`${formId}-worktree-path`}
-                        className="form-input"
-                        value={worktreePath}
-                        onChange={e => { setWorktreePath(e.target.value); setWorktreePathEdited(true); }}
-                        placeholder="C:\repo\myrepo-feat-my-change"
-                        disabled={creatingWorktree}
-                      />
-                      {worktreeError && (
-                        <span className="form-hint" style={{ color: 'var(--status-dead)', marginTop: 4, display: 'block' }}>
-                          {worktreeError}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {!alwaysOn && (
                 <div className="form-group">
                   <label className="form-label" htmlFor="new-session-label">Label (optional)</label>
@@ -1450,112 +1370,251 @@ export function NewSessionDialog({ isOpen, environments, profiles, onClose, onCr
                 </div>
               )}
 
-              {/* Env var overrides */}
-              <details className="form-group">
-                <summary className="form-label" style={{ cursor: 'pointer' }}>
-                  Environment variables
-                  {Object.keys(inheritedVars).length > 0 && (
-                    <span className="form-hint" style={{ display: 'inline', marginLeft: 8 }}>
-                      ({Object.keys(inheritedVars).length} inherited)
-                    </span>
-                  )}
+              {/* Behavior disclosure: Worktree, Always on, Keep running */}
+              <details className="ns-disclosure" open={behaviorSummary.active || undefined}>
+                <summary className="ns-disclosure__summary">
+                  <span className="ns-disclosure__title">
+                    <span className="ns-disclosure__chev" aria-hidden="true">▸</span>
+                    Behavior
+                  </span>
+                  <span className={`ns-disclosure__badge ${behaviorSummary.active ? 'ns-disclosure__badge--lit' : ''}`}>
+                    {behaviorSummary.text}
+                  </span>
                 </summary>
-                <div style={{ marginTop: 8 }}>
-                  <EnvVarEditor
-                    vars={sessionEnvVars}
-                    onChange={setSessionEnvVars}
-                    inheritedVars={inheritedVars}
-                    cliTool={cliTool}
-                    compact
-                    vaultEnabled={vaultEnabled}
-                  />
+                <div className="ns-disclosure__body">
+                  {!isSSH && !isCoder && !alwaysOn && dirIsRepo && (
+                    <div className="form-group">
+                      <label className="form-radio-label" style={{ cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={createWorktree}
+                          onChange={e => setCreateWorktree(e.target.checked)}
+                        />
+                        <span>Create as new git worktree</span>
+                      </label>
+                      <span className="form-hint">
+                        Recommended when running multiple sessions on the same repo — each gets its own branch checkout.
+                      </span>
+                      {createWorktree && (
+                        <div style={{ marginTop: 8, paddingLeft: 12, borderLeft: '2px solid var(--accent)' }}>
+                          <label className="form-label" htmlFor={`${formId}-branch`}>New branch name</label>
+                          <input id={`${formId}-branch`}
+                            className="form-input"
+                            value={worktreeBranch}
+                            onChange={e => setWorktreeBranch(e.target.value)}
+                            placeholder="feat/my-change"
+                            disabled={creatingWorktree}
+                            autoFocus
+                          />
+                          <label className="form-label" htmlFor={`${formId}-worktree-path`} style={{ marginTop: 8 }}>Worktree path</label>
+                          <input id={`${formId}-worktree-path`}
+                            className="form-input"
+                            value={worktreePath}
+                            onChange={e => { setWorktreePath(e.target.value); setWorktreePathEdited(true); }}
+                            placeholder="C:\repo\myrepo-feat-my-change"
+                            disabled={creatingWorktree}
+                          />
+                          {worktreeError && (
+                            <span className="form-hint" style={{ color: 'var(--status-dead)', marginTop: 4, display: 'block' }}>
+                              {worktreeError}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="form-group">
+                    <div className="always-on-toggle">
+                      <label className="form-radio-label">
+                        <input type="checkbox" checked={alwaysOn} onChange={e => toggleAlwaysOn(e.target.checked)} />
+                        <span>Always on</span>
+                      </label>
+                      <HelpAnchor page="sessions" anchor="always-on-sessions" label="Always-on sessions" />
+                    </div>
+                    <span className="form-hint">Keeps this session running in the background whenever Tether is open.</span>
+                    {alwaysOn && (
+                      <div className="always-on-options">
+                        <div className="always-on-explainer">
+                          <strong>How it works</strong>
+                          <ul>
+                            <li>Starts by itself when you open Tether, and restarts if it crashes.</li>
+                            <li>{canMessage && reachable
+                              ? 'Waits for work. It does nothing until you type in it or another session messages it.'
+                              : 'Waits for work. It does nothing until you open it and type.'}</li>
+                            <li>Stops when you quit Tether. Next time, it starts a new conversation.</li>
+                          </ul>
+                          {canMessage && <span>Good for a helper that is always there, such as one that runs builds on this machine for your other sessions.</span>}
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor={`${formId}-always-on-name`}>Name</label>
+                          <input id={`${formId}-always-on-name`}
+                            className="form-input"
+                            value={alwaysOnNameInput ?? defaultAlwaysOnName}
+                            maxLength={MAX_ALWAYS_ON_NAME_LENGTH}
+                            onChange={e => setAlwaysOnNameInput(e.target.value)}
+                            placeholder={defaultAlwaysOnName}
+                          />
+                        </div>
+                        {canMessage ? (
+                          <div>
+                            <label className="form-radio-label">
+                              <input type="checkbox" checked={reachable} onChange={e => setReachable(e.target.checked)} />
+                              <span>Let other Claude Code sessions message this one</span>
+                            </label>
+                            <span className="form-hint">
+                              {messageName(alwaysOnName) && <>They reach it as <code>{messageName(alwaysOnName)}</code>. </>}
+                              Turns on Remote Control, so sessions on your other machines can reach it through your Claude account.
+                              {reachable && ' To use it, choose Copy handoff instructions from its menu in the sidebar and paste them into the session that should send it work.'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="form-hint">Other sessions can only message Claude Code. You give this one work by opening it.</span>
+                        )}
+                      </div>
+                    )}
+                    {offersKeepRunning && (
+                      <>
+                        <div className="always-on-toggle">
+                          <label className="form-radio-label">
+                            <input type="checkbox" checked={keepRunning && !hasVariables} disabled={hasVariables} onChange={e => setKeepRunning(e.target.checked)} />
+                            <span>Keep running after Tether closes</span>
+                          </label>
+                          <HelpAnchor page="sessions" anchor="sessions-that-keep-running" label="Sessions that keep running" />
+                        </div>
+                        <span className="form-hint">
+                          {hasVariables
+                            ? 'Not available for a session with environment variables.'
+                            : 'Claude goes on working, and the session is back when you open Tether again.'}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </details>
 
-              {/* CLI flags */}
-              <details className="form-group">
-                <summary className="form-label" style={{ cursor: 'pointer' }}>
-                  CLI flags
-                  {effectiveDefaultFlags.length > 0 && (
-                    <span className="form-hint" style={{ display: 'inline', marginLeft: 8 }}>
-                      ({effectiveDefaultFlags.length} from defaults)
-                    </span>
-                  )}
+              {/* Overrides & Profile disclosure */}
+              <details className="ns-disclosure" open={overridesSummary.active || undefined}>
+                <summary className="ns-disclosure__summary">
+                  <span className="ns-disclosure__title">
+                    <span className="ns-disclosure__chev" aria-hidden="true">▸</span>
+                    Overrides &amp; Profile
+                  </span>
+                  <span className={`ns-disclosure__badge ${overridesSummary.active ? 'ns-disclosure__badge--lit' : ''}`}>
+                    {overridesSummary.text}
+                  </span>
                 </summary>
-                <div style={{ marginTop: 8 }}>
-                  {effectiveDefaultFlags.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
-                      <span className="form-hint">Inherited from defaults (uncheck to disable):</span>
-                      {effectiveDefaultFlags.map(f => (
-                        <label key={f} className="form-radio-label" style={{ marginTop: 4, opacity: disabledFlags.has(f) ? 0.4 : 0.7 }}>
-                          <input
-                            type="checkbox"
-                            checked={!disabledFlags.has(f)}
-                            onChange={() => setDisabledFlags(prev => {
-                              const next = new Set(prev);
-                              next.has(f) ? next.delete(f) : next.add(f);
-                              return next;
-                            })}
-                          />
-                          <code className="cli-flag-code">{f}</code>
-                        </label>
+                <div className="ns-disclosure__body">
+                  {profilePicker}
+
+                  {/* Env var overrides */}
+                  <div className="form-group">
+                    <div className="form-label">
+                      Environment variables
+                      {Object.keys(inheritedVars).length > 0 && (
+                        <span className="form-hint" style={{ display: 'inline', marginLeft: 8 }}>
+                          ({Object.keys(inheritedVars).length} inherited)
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                      <EnvVarEditor
+                        vars={sessionEnvVars}
+                        onChange={setSessionEnvVars}
+                        inheritedVars={inheritedVars}
+                        cliTool={cliTool}
+                        compact
+                        vaultEnabled={vaultEnabled}
+                      />
+                    </div>
+                  </div>
+
+                  {/* CLI flags */}
+                  <div className="form-group">
+                    <div className="form-label">
+                      CLI flags
+                      {effectiveDefaultFlags.length > 0 && (
+                        <span className="form-hint" style={{ display: 'inline', marginLeft: 8 }}>
+                          ({effectiveDefaultFlags.length} from defaults)
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                      {effectiveDefaultFlags.length > 0 && (
+                        <div style={{ marginBottom: 8 }}>
+                          <span className="form-hint">Inherited from defaults (uncheck to disable):</span>
+                          {effectiveDefaultFlags.map(f => (
+                            <label key={f} className="form-radio-label" style={{ marginTop: 4, opacity: disabledFlags.has(f) ? 0.4 : 0.7 }}>
+                              <input
+                                type="checkbox"
+                                checked={!disabledFlags.has(f)}
+                                onChange={() => setDisabledFlags(prev => {
+                                  const next = new Set(prev);
+                                  next.has(f) ? next.delete(f) : next.add(f);
+                                  return next;
+                                })}
+                              />
+                              <code className="cli-flag-code">{f}</code>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {selectedProfile && selectedProfileFlags.length > 0 && (
+                        <div style={{ marginBottom: 8 }}>
+                          <span className="form-hint">From profile (uncheck to disable):</span>
+                          {selectedProfileFlags.map(f => (
+                            <label key={`p-${f}`} className="form-radio-label" style={{ marginTop: 4, opacity: disabledFlags.has(f) ? 0.4 : 0.7 }}>
+                              <input
+                                type="checkbox"
+                                checked={!disabledFlags.has(f)}
+                                onChange={() => setDisabledFlags(prev => {
+                                  const next = new Set(prev);
+                                  next.has(f) ? next.delete(f) : next.add(f);
+                                  return next;
+                                })}
+                              />
+                              <code className="cli-flag-code">{f}</code>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {sessionCliFlags.map(flag => (
+                        <div key={flag} className="cli-flag-custom">
+                          <code className="cli-flag-code">{flag}</code>
+                          <button
+                            className="env-editor-btn env-editor-btn--remove"
+                            onClick={() => setSessionCliFlags(prev => prev.filter(f => f !== flag))}
+                          >&times;</button>
+                        </div>
                       ))}
-                    </div>
-                  )}
-                  {selectedProfile && selectedProfileFlags.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
-                      <span className="form-hint">From profile (uncheck to disable):</span>
-                      {selectedProfileFlags.map(f => (
-                        <label key={`p-${f}`} className="form-radio-label" style={{ marginTop: 4, opacity: disabledFlags.has(f) ? 0.4 : 0.7 }}>
-                          <input
-                            type="checkbox"
-                            checked={!disabledFlags.has(f)}
-                            onChange={() => setDisabledFlags(prev => {
-                              const next = new Set(prev);
-                              next.has(f) ? next.delete(f) : next.add(f);
-                              return next;
-                            })}
-                          />
-                          <code className="cli-flag-code">{f}</code>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  {sessionCliFlags.map(flag => (
-                    <div key={flag} className="cli-flag-custom">
-                      <code className="cli-flag-code">{flag}</code>
-                      <button
-                        className="env-editor-btn env-editor-btn--remove"
-                        onClick={() => setSessionCliFlags(prev => prev.filter(f => f !== flag))}
-                      >&times;</button>
-                    </div>
-                  ))}
-                  <div className="form-row">
-                    <input
-                      className="form-input"
-                      value={customFlag}
-                      aria-label="Additional CLI flag"
-                      onChange={e => setCustomFlag(e.target.value)}
-                      placeholder="--flag-name"
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          e.stopPropagation();
+                      <div className="form-row">
+                        <input
+                          className="form-input"
+                          value={customFlag}
+                          aria-label="Additional CLI flag"
+                          onChange={e => setCustomFlag(e.target.value)}
+                          placeholder="--flag-name"
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const f = customFlag.trim();
+                              if (f && !sessionCliFlags.includes(f)) {
+                                setSessionCliFlags(prev => [...prev, f]);
+                                setCustomFlag('');
+                              }
+                            }
+                          }}
+                        />
+                        <button className="form-btn" onClick={() => {
                           const f = customFlag.trim();
                           if (f && !sessionCliFlags.includes(f)) {
                             setSessionCliFlags(prev => [...prev, f]);
                             setCustomFlag('');
                           }
-                        }
-                      }}
-                    />
-                    <button className="form-btn" onClick={() => {
-                      const f = customFlag.trim();
-                      if (f && !sessionCliFlags.includes(f)) {
-                        setSessionCliFlags(prev => [...prev, f]);
-                        setCustomFlag('');
-                      }
-                    }}>Add</button>
+                        }}>Add</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </details>

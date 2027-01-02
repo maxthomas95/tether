@@ -2,6 +2,7 @@ import { app } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { atomicWriteFileSync, cleanupOrphanTmp } from './atomic-write';
+import { getUsageCachePath, loadAndMigrateUsageCache, writeUsageCacheFile } from './usage-cache';
 import { migrateStoredCredentials } from './credential-migration';
 import { createLogger } from '../logger';
 import type { CliToolId } from '../../shared/cli-tools';
@@ -207,6 +208,7 @@ export interface EnvironmentRow {
 
 let data: DbData | null = null;
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingUsageSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let dbPath: string | null = null;
 const CLI_TOOL_IDS: CliToolId[] = ['claude', 'codex', 'grok', 'antigravity', 'opencode', 'copilot', 'custom'];
 
@@ -419,7 +421,10 @@ export function getDb(): DbData {
     log.warn('Found orphan data.json.tmp with no data.json — leaving in place; starting from defaults');
   }
   if (!fs.existsSync(filePath)) {
-    data = emptyDbData();
+    const empty = emptyDbData();
+    const { usageSummaries } = loadAndMigrateUsageCache(path.dirname(filePath), []);
+    empty.usageSummaries = usageSummaries;
+    data = empty;
     return data;
   }
   let loadedData: DbData;
@@ -442,10 +447,19 @@ export function getDb(): DbData {
   // Keychain or write failures are not corruption: preserve the original and
   // fail visibly without caching a partially migrated database or a plaintext backup.
   const migrated = migrateStoredCredentials(loadedData);
-  if (JSON.stringify(migrated) !== JSON.stringify(loadedData)) {
+  const credentialsChanged = JSON.stringify(migrated) !== JSON.stringify(loadedData);
+  if (credentialsChanged) {
     atomicWriteFileSync(filePath, JSON.stringify(migrated, null, 2));
   }
   backUpBeforeNext(filePath, migrated);
+  const { usageSummaries, migratedFromDataJson } = loadAndMigrateUsageCache(
+    path.dirname(filePath),
+    migrated.usageSummaries,
+  );
+  migrated.usageSummaries = usageSummaries;
+  if (migratedFromDataJson) {
+    atomicWriteFileSync(filePath, JSON.stringify({ ...migrated, usageSummaries: [] }, null, 2));
+  }
   data = migrated;
   return data;
 }
@@ -456,7 +470,7 @@ export function saveDb(): void {
     pendingSaveTimer = null;
   }
   if (data) {
-    atomicWriteFileSync(getDbPath(), JSON.stringify(data, null, 2));
+    atomicWriteFileSync(getDbPath(), JSON.stringify({ ...data, usageSummaries: [] }, null, 2));
   }
 }
 
@@ -473,11 +487,40 @@ export function flushPendingSave(): void {
   if (pendingSaveTimer) saveDb();
 }
 
+export function saveUsageCache(): void {
+  if (pendingUsageSaveTimer) {
+    clearTimeout(pendingUsageSaveTimer);
+    pendingUsageSaveTimer = null;
+  }
+  if (!data) return;
+  const cachePath = getUsageCachePath(path.dirname(getDbPath()));
+  if (data.usageSummaries.length === 0 && !fs.existsSync(cachePath)) return;
+  writeUsageCacheFile(cachePath, data.usageSummaries);
+}
+
+export function scheduleSaveUsageCache(delayMs = 1_500): void {
+  if (!data || pendingUsageSaveTimer) return;
+  pendingUsageSaveTimer = setTimeout(() => {
+    pendingUsageSaveTimer = null;
+    saveUsageCache();
+  }, delayMs);
+  pendingUsageSaveTimer.unref?.();
+}
+
+export function flushPendingUsageCache(): void {
+  if (pendingUsageSaveTimer) saveUsageCache();
+}
+
 export function closeDb(): void {
   if (pendingSaveTimer) {
     flushPendingSave();
   } else {
     saveDb();
+  }
+  if (pendingUsageSaveTimer) {
+    flushPendingUsageCache();
+  } else {
+    saveUsageCache();
   }
   data = null;
 }

@@ -18,6 +18,7 @@ export interface PaneWorkflowProps {
   onKillShell: (sessionId: string) => void;
   xtermTheme: ITheme;
   terminalFontFamily: string;
+  compactSinglePane?: boolean;
 }
 
 interface UseWorkflowModalsOptions {

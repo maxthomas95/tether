@@ -62,7 +62,7 @@ The channel takes effect on the next update check.
 
 Two quick-access buttons for support and troubleshooting:
 
-- **Open user data folder** — reveals the directory holding `data.json` (environments, sessions, profiles, git providers, known hosts) and the cached LiteLLM pricing table. This is `%APPDATA%/Tether` on Windows.
+- **Open user data folder** — reveals the directory holding `data.json` (environments, sessions, profiles, git providers, known hosts), `usage-cache.json` (historical usage summaries, stored separately so routine config and workspace saves stay fast), and the cached LiteLLM pricing table. This is `%APPDATA%/Tether` on Windows.
 - **Open logs folder** — reveals Tether's runtime log files. Useful when filing a bug or tailing what the app is doing. Pair with **About → Export diagnostics for support** to bundle a scrubbed copy of these for a bug report.
 
 Both buttons hand off to your OS file manager (Explorer on Windows, Finder on macOS, `xdg-open` on Linux).
@@ -133,6 +133,10 @@ Pick the font used in the sidebar, dialogs, and menus:
 
 **Comfortable** provides a wider initial sidebar and roomier pane headers. **Compact** reduces sidebar spacing and header height. Density and UI font changes apply when you save; terminal text keeps its independent font size. You can still resize the sidebar manually.
 
+### Compact single-pane bar
+
+Off by default. Also toggleable from **View → Compact Single-Pane Bar**. When using **Single pane** layout, folds the pane header and bottom usage strip into one slim bar along the top of the terminal to reclaim extra vertical lines while keeping model/cost details, Git Changes, Companion Shell, and Find one click away. Multi-pane and Canvas layouts keep full per-pane headers.
+
 ### Show subagents in sidebar
 
 On by default. Lists the subagents a Claude Code or Antigravity CLI session (local, SSH or Coder) has started under that session, and the `codex exec` runs a session has launched (on a local session, when Codex lifecycle hooks are tracked and trusted), with their status, model and token use; click one to read its transcript in a panel docked beside the terminals. Turn it off to hide the rows, close that panel and stop Tether reading subagent files and Codex rollout files on this machine and on remote hosts (runs already found on a remote session are kept, so they are back when you turn it on again). Applies when you save. See [Subagents](sessions.md#subagents) and [Codex exec runs](sessions.md#codex-exec-runs).
@@ -172,6 +176,10 @@ Hides the xterm.js cursor. On by default to avoid a second cursor in CLIs that d
 ### Cursor shape & blink
 
 When the xterm.js cursor is visible, pick its shape (block / underline / bar) and whether it blinks.
+
+### Hardware-accelerated terminal renderer (WebGL)
+
+Off by default. Uses xterm.js's WebGL renderer for mounted panes for smoother high-throughput output. Background sessions stay off-DOM with zero GPU contexts. If Chromium resets the GPU process (for example on Windows graphics resets or **Ctrl+Shift+F5** Repair display), Tether automatically disposes the WebGL addon and falls back cleanly to the DOM renderer without losing scrollback.
 
 ## Sessions
 

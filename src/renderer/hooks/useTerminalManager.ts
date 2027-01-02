@@ -8,6 +8,8 @@ import { canWriteOsc52Clipboard, decodeOsc52Write } from '../utils/osc52';
 import { DEFAULT_TERMINAL_FONT, loadTerminalFont } from '../styles/terminal-fonts';
 import { EarlyOutput } from '../lib/early-output';
 import { isTypedText, reportPipActivity } from '../lib/pip-activity';
+import { PromptMarkerTracker } from '../lib/prompt-markers';
+import { attachWebglRenderer, type AttachedWebgl, type WebglFallbackReason } from '../lib/terminal-webgl';
 import { encodeShiftEnter } from '../utils/terminal-input';
 import type { SessionInfo } from '../../shared/types';
 
@@ -16,6 +18,7 @@ interface ManagedTerminal {
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
   linksAddon: WebLinksAddon;
+  promptMarkers: PromptMarkerTracker;
 }
 
 interface PaneEntry {
@@ -26,6 +29,8 @@ interface PaneEntry {
   searchResultsDisposable?: { dispose: () => void };
   lastFindOptions?: NormalizedFindOptions;
   linksAddon: WebLinksAddon;
+  promptMarkers: PromptMarkerTracker;
+  webgl?: AttachedWebgl | null;
   container: HTMLDivElement | null;
 }
 
@@ -152,6 +157,8 @@ export interface TerminalManagerAPI {
   findInPane: (paneId: PaneId, term: string, options?: { caseSensitive?: boolean; wholeWord?: boolean; previous?: boolean; incremental?: boolean }) => boolean;
   clearFindInPane: (paneId: PaneId) => void;
   onFindResultsInPane: (paneId: PaneId, listener: (event: ISearchResultChangeEvent) => void) => () => void;
+  /** Jump to the previous or next OSC 133 prompt marker in this pane. Returns false when none exists. */
+  jumpPromptInPane: (paneId: PaneId, direction: 'prev' | 'next') => boolean;
   setSessionFontSize: (sessionId: string, fontSize: number) => void;
   setBroadcastTargets: (sessionIds: readonly string[]) => void;
   /** Paste text into this one session, even while typing goes to several. */
@@ -166,6 +173,8 @@ export function useTerminalManager(
   cursorBlink: boolean = true,
   scrollback?: number,
   sessions: readonly Pick<SessionInfo, 'id' | 'cliTool'>[] = [],
+  webglEnabled: boolean = false,
+  onWebglFallback?: (reason: WebglFallbackReason) => void,
 ): TerminalManagerAPI {
   const panes = useRef(new Map<PaneId, PaneEntry>());
   const backgroundTerminals = useRef(new Map<string, ManagedTerminal>());
@@ -179,6 +188,10 @@ export function useTerminalManager(
   const cursorStyleRef = useRef<TerminalCursorStyle>(cursorStyle);
   const cursorBlinkRef = useRef<boolean>(cursorBlink);
   const scrollbackRef = useRef<number>(clampScrollback(scrollback));
+  const webglEnabledRef = useRef<boolean>(webglEnabled);
+  webglEnabledRef.current = webglEnabled;
+  const onWebglFallbackRef = useRef(onWebglFallback);
+  onWebglFallbackRef.current = onWebglFallback;
   const resolvedFontFamily = fontFamilyTrigger === undefined
     ? getTerminalFontFamily()
     : fontFamilyTrigger.trim() || DEFAULT_TERMINAL_FONT;
@@ -243,6 +256,24 @@ export function useTerminalManager(
       managed.terminal.options.scrollback = next;
     }
   }, [scrollback]);
+
+  // Attach or dispose the optional WebGL renderer across currently mounted panes
+  // whenever the setting toggles. Background terminals remain DOM-only (0 GPU contexts).
+  useEffect(() => {
+    for (const entry of panes.current.values()) {
+      if (webglEnabled) {
+        if (!entry.webgl && entry.terminal.element) {
+          entry.webgl = attachWebglRenderer(entry.terminal, reason => {
+            entry.webgl = null;
+            onWebglFallbackRef.current?.(reason);
+          });
+        }
+      } else if (entry.webgl) {
+        entry.webgl.dispose();
+        entry.webgl = null;
+      }
+    }
+  }, [webglEnabled]);
 
   const sendInput = useCallback((sessionId: string, data: string) => {
     const targets = broadcastTargets.current;
@@ -318,6 +349,14 @@ export function useTerminalManager(
       return true;
     });
 
+    const promptMarkers = new PromptMarkerTracker();
+    // Passive OSC 133 prompt/command boundary tracking for jump navigation and
+    // scrollbar ticks. Returning false keeps every terminal byte untouched.
+    terminal.parser.registerOscHandler(133, (data: string) => {
+      promptMarkers.recordOsc133(terminal, data, getPromptOverviewColors(themeRef.current));
+      return false;
+    });
+
     // Observe terminal input negotiation through xterm's parser. Returning
     // false leaves normal terminal processing and all PTY output untouched.
     for (const [final, enabled] of [['h', true], ['l', false]] as const) {
@@ -385,7 +424,7 @@ export function useTerminalManager(
     const early = earlyOutput.take(sessionId);
     if (early) terminal.write(early);
 
-    return { terminal, fitAddon, searchAddon, linksAddon };
+    return { terminal, fitAddon, searchAddon, linksAddon, promptMarkers };
   }, [earlyOutput, sendInput, sendNewline]);
 
   // Get or create a background terminal for sessions not in any visible pane
@@ -443,6 +482,7 @@ export function useTerminalManager(
     let fitAddon: FitAddon;
     let searchAddon: SearchAddon;
     let linksAddon: WebLinksAddon;
+    let promptMarkers: PromptMarkerTracker;
 
     // Reuse background terminal if it exists — it has the scrollback buffer
     const bg = backgroundTerminals.current.get(sessionId);
@@ -452,6 +492,7 @@ export function useTerminalManager(
       fitAddon = bg.fitAddon;
       searchAddon = bg.searchAddon;
       linksAddon = bg.linksAddon;
+      promptMarkers = bg.promptMarkers;
       backgroundTerminals.current.delete(sessionId);
       wasBackground = true;
 
@@ -467,10 +508,17 @@ export function useTerminalManager(
       fitAddon = managed.fitAddon;
       searchAddon = managed.searchAddon;
       linksAddon = managed.linksAddon;
+      promptMarkers = managed.promptMarkers;
       terminal.open(container);
     }
 
-    const paneEntry: PaneEntry = { sessionId, terminal, fitAddon, searchAddon, linksAddon, container };
+    const paneEntry: PaneEntry = { sessionId, terminal, fitAddon, searchAddon, linksAddon, promptMarkers, container };
+    if (webglEnabledRef.current) {
+      paneEntry.webgl = attachWebglRenderer(terminal, reason => {
+        paneEntry.webgl = null;
+        onWebglFallbackRef.current?.(reason);
+      });
+    }
     paneEntry.searchResultsDisposable = searchAddon.onDidChangeResults((event) => {
       const listeners = searchResultListeners.current.get(paneId);
       if (!listeners) return;
@@ -506,7 +554,9 @@ export function useTerminalManager(
     const entry = panes.current.get(paneId);
     if (!entry) return;
 
-    const { sessionId, terminal, fitAddon, searchAddon, linksAddon } = entry;
+    const { sessionId, terminal, fitAddon, searchAddon, linksAddon, promptMarkers } = entry;
+    entry.webgl?.dispose();
+    entry.webgl = null;
     entry.searchResultsDisposable?.dispose();
     searchResultListeners.current.delete(paneId);
 
@@ -526,8 +576,9 @@ export function useTerminalManager(
       if (terminal.element?.parentElement) {
         terminal.element.parentElement.removeChild(terminal.element);
       }
-      backgroundTerminals.current.set(sessionId, { terminal, fitAddon, searchAddon, linksAddon });
+      backgroundTerminals.current.set(sessionId, { terminal, fitAddon, searchAddon, linksAddon, promptMarkers });
     } else {
+      promptMarkers.dispose();
       terminal.dispose();
     }
 
@@ -609,12 +660,20 @@ export function useTerminalManager(
     };
   }, []);
 
+  const jumpPromptInPane = useCallback<TerminalManagerAPI['jumpPromptInPane']>((paneId, direction) => {
+    const entry = panes.current.get(paneId);
+    if (!entry) return false;
+    return entry.promptMarkers.jump(entry.terminal, direction);
+  }, []);
+
   // Remove ALL terminals for a session (panes + background)
   const remove = useCallback((sessionId: string) => {
     win32InputModes.current.delete(sessionId);
     // Remove from panes
     for (const [paneId, entry] of panes.current.entries()) {
       if (entry.sessionId === sessionId) {
+        entry.webgl?.dispose();
+        entry.promptMarkers.dispose();
         entry.searchResultsDisposable?.dispose();
         searchResultListeners.current.delete(paneId);
         entry.terminal.dispose();
@@ -624,6 +683,7 @@ export function useTerminalManager(
     // Remove background terminal
     const bg = backgroundTerminals.current.get(sessionId);
     if (bg) {
+      bg.promptMarkers.dispose();
       bg.terminal.dispose();
       backgroundTerminals.current.delete(sessionId);
     }
@@ -633,11 +693,14 @@ export function useTerminalManager(
   useEffect(() => {
     return () => {
       for (const entry of panes.current.values()) {
+        entry.webgl?.dispose();
+        entry.promptMarkers.dispose();
         entry.searchResultsDisposable?.dispose();
         entry.terminal.dispose();
       }
       panes.current.clear();
       for (const managed of backgroundTerminals.current.values()) {
+        managed.promptMarkers.dispose();
         managed.terminal.dispose();
       }
       backgroundTerminals.current.clear();
@@ -656,11 +719,12 @@ export function useTerminalManager(
     findInPane,
     clearFindInPane,
     onFindResultsInPane,
+    jumpPromptInPane,
     setSessionFontSize,
     setBroadcastTargets,
     pasteInto,
     remove,
-  }), [getOrCreate, peek, writeData, attachToPane, detachPane, fitPane, focusPane, findInPane, clearFindInPane, onFindResultsInPane, setSessionFontSize, setBroadcastTargets, pasteInto, remove]);
+  }), [getOrCreate, peek, writeData, attachToPane, detachPane, fitPane, focusPane, findInPane, clearFindInPane, onFindResultsInPane, jumpPromptInPane, setSessionFontSize, setBroadcastTargets, pasteInto, remove]);
 }
 
 function clearFindEntry(entry: PaneEntry): void {
@@ -671,6 +735,13 @@ function clearFindEntry(entry: PaneEntry): void {
 
 function hasFindOptionChange(previous: NormalizedFindOptions | undefined, next: NormalizedFindOptions): boolean {
   return Boolean(previous && (previous.caseSensitive !== next.caseSensitive || previous.wholeWord !== next.wholeWord));
+}
+
+function getPromptOverviewColors(theme: ITheme | undefined): { promptColor: string; errorColor: string } {
+  return {
+    promptColor: normalizeHexColor(theme?.blue) ?? normalizeHexColor(theme?.cyan) ?? '#5fa8ff',
+    errorColor: normalizeHexColor(theme?.red) ?? '#f87171',
+  };
 }
 
 function getSearchDecorations(theme: ITheme | undefined): ISearchDecorationOptions {

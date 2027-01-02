@@ -3,6 +3,8 @@ export type KeybindingAction =
   | 'session.stop'
   | 'search.open'
   | 'terminal.find'
+  | 'terminal.prevPrompt'
+  | 'terminal.nextPrompt'
   | 'sidebar.toggle'
   | 'settings.open'
   | 'shortcuts.show'
@@ -40,6 +42,8 @@ export const ALL_ACTIONS: KeybindingAction[] = [
   'session.stop',
   'search.open',
   'terminal.find',
+  'terminal.prevPrompt',
+  'terminal.nextPrompt',
   'sidebar.toggle',
   'settings.open',
   'shortcuts.show',
@@ -74,6 +78,8 @@ export const DEFAULT_KEYBINDINGS: Record<KeybindingAction, Chord> = {
   'session.stop': 'ctrl+shift+w',
   'search.open': 'ctrl+p',
   'terminal.find': 'ctrl+shift+f',
+  'terminal.prevPrompt': 'ctrl+shift+arrowup',
+  'terminal.nextPrompt': 'ctrl+shift+arrowdown',
   'sidebar.toggle': 'ctrl+b',
   'settings.open': 'ctrl+,',
   'shortcuts.show': 'ctrl+/',
@@ -108,6 +114,8 @@ export const ACTION_LABELS: Record<KeybindingAction, string> = {
   'session.stop': 'Stop current session',
   'search.open': 'Go to a session, project or command',
   'terminal.find': 'Find in terminal',
+  'terminal.prevPrompt': 'Jump to previous prompt',
+  'terminal.nextPrompt': 'Jump to next prompt',
   'sidebar.toggle': 'Toggle sidebar',
   'settings.open': 'Open settings',
   'shortcuts.show': 'Show keyboard shortcuts',
@@ -144,6 +152,8 @@ export const ACTION_GROUPS: Record<KeybindingAction, ActionGroup> = {
   'session.stop': 'Session',
   'search.open': 'Session',
   'terminal.find': 'Session',
+  'terminal.prevPrompt': 'Session',
+  'terminal.nextPrompt': 'Session',
   'session.next': 'Panes',
   'session.prev': 'Panes',
   'session.nextWaiting': 'Session',

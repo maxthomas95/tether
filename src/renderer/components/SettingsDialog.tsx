@@ -190,9 +190,11 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
   const [terminalCursorBlink, setTerminalCursorBlink] = useState(true);
   const [terminalFontSize, setTerminalFontSize] = useState(14);
   const [terminalScrollback, setTerminalScrollback] = useState(10000);
+  const [terminalWebgl, setTerminalWebgl] = useState(false);
   const [terminalFontFamily, setTerminalFontFamily] = useState<string>('');
   const [uiFontFamily, setUiFontFamily] = useState<string>('');
   const [uiDensity, setUiDensity] = useState('comfortable');
+  const [compactSinglePane, setCompactSinglePane] = useState(false);
   const openingTheme = useRef<string | null>(null);
   const [sectionQuery, setSectionQuery] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -280,7 +282,9 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       window.electronAPI.config.get?.('updateChannel')?.catch(() => null),
       window.electronAPI.config.get('uiDensity').catch(() => null),
       window.electronAPI.config.get?.('showSubagentsInSidebar')?.catch(() => null),
-    ]).then(([vars, restore, perToolFlags, cliToolSetting, customCliBinarySetting, resumeChats, badge, picker, updateCheck, confirmQuit, quota, codexQuotaWarning, usageStrip, globalUsage, cliBreakdown, dailyBudget, weeklyBudget, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback, cliHooks, codexLifecycleHooks, updateCh, densityValue, subagentsSetting]) => {
+      window.electronAPI.config.get?.('terminalWebgl')?.catch(() => null),
+      window.electronAPI.config.get?.('compactSinglePane')?.catch(() => null),
+    ]).then(([vars, restore, perToolFlags, cliToolSetting, customCliBinarySetting, resumeChats, badge, picker, updateCheck, confirmQuit, quota, codexQuotaWarning, usageStrip, globalUsage, cliBreakdown, dailyBudget, weeklyBudget, hideCursor, fontSize, fontFamily, uiFont, cursorStyle, cursorBlink, scrollback, cliHooks, codexLifecycleHooks, updateCh, densityValue, subagentsSetting, webglSetting, compactSinglePaneSetting]) => {
       if (cancelled) return;
       setEnvVars(vars || {});
       setRestoreOnLaunch(restore !== 'false');
@@ -317,6 +321,8 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
       setCodexLifecycleHooksEnabled(codexLifecycleHooks === 'true');
       setUpdateChannel(parseUpdateChannel(updateCh));
       setUiDensity(densityValue === 'compact' ? 'compact' : 'comfortable');
+      setTerminalWebgl(webglSetting === 'true');
+      setCompactSinglePane(compactSinglePaneSetting === 'true');
       setLoaded(true);
     });
     window.electronAPI.session.list().then(setSessions).catch(() => {});
@@ -380,11 +386,13 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
         codexLifecycleHooksEnabled: codexLifecycleHooksEnabled ? 'true' : 'false',
         terminalFontSize: String(terminalFontSize),
         terminalScrollback: String(terminalScrollback),
+        terminalWebgl: terminalWebgl ? 'true' : 'false',
         terminalFontFamily,
         uiFontFamily,
         defaultCliTool,
         defaultCustomCliBinary: defaultCliTool === 'custom' ? defaultCustomCliBinary.trim() : '',
         uiDensity,
+        compactSinglePane: compactSinglePane ? 'true' : 'false',
         theme: currentTheme,
       });
       await window.electronAPI.config.setDefaultEnvVars?.(envVars);
@@ -402,7 +410,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
     } finally {
       setSaving(false);
     }
-  }, [saving, loaded, currentTheme, uiDensity, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, onClose]);
+  }, [saving, loaded, currentTheme, uiDensity, compactSinglePane, envVars, restoreOnLaunch, resumePreviousChats, showResumeBadge, showSubagents, enableResumePicker, updateCheckEnabled, confirmQuitWithActiveSessions, updateChannel, quotaEnabled, codexQuotaWarningPercent, usageStripEnabled, globalUsageEnabled, cliToolBreakdownEnabled, dailyBudgetUsd, weeklyBudgetUsd, hideTerminalCursor, terminalCursorStyle, terminalCursorBlink, cliHooksEnabled, codexLifecycleHooksEnabled, terminalFontSize, terminalScrollback, terminalWebgl, terminalFontFamily, uiFontFamily, defaultCliTool, defaultCustomCliBinary, cliFlagsPerTool, vaultConfig, notificationPrefs, onClose]);
 
   const handleExportUsage = async (format: UsageExportFormat) => {
     setExportBusy(format);
@@ -550,9 +558,9 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
 
 
   const sectionTerms: Record<SettingsSection, string> = {
-    appearance: 'theme color dark light font interface density comfortable compact sidebar subagents',
-    general: 'restore resume startup launch update quit close folder logs',
-    terminal: 'terminal cursor font size scrollback blink',
+    appearance: 'theme color dark light font interface density comfortable compact single pane bar sidebar subagents',
+    general: 'restore resume startup launch update quit close folder logs usage cache',
+    terminal: 'terminal cursor font size scrollback blink webgl gpu hardware renderer',
     sessions: 'profiles environment variables hooks advanced',
     'cli-tools': 'claude codex grok antigravity agy gemini google opencode copilot cli default flags update account usage quota configuration model agent reasoning profile hooks lifecycle mcp skill',
     notifications: 'notifications alerts sound chime taskbar badge waiting idle webhook',
@@ -681,6 +689,20 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
                   <option value="compact">Compact</option>
                 </select>
                 <p className="form-hint">Adjusts sidebar spacing and pane headers. Terminal text keeps its own size.</p>
+              </div>
+
+              <div className="form-group">
+                <label className="form-radio-label">
+                  <input
+                    type="checkbox"
+                    checked={compactSinglePane}
+                    onChange={e => setCompactSinglePane(e.target.checked)}
+                  />
+                  Compact single-pane bar
+                </label>
+                <p className="form-hint">
+                  In single-pane mode, folds the pane header and bottom usage strip into one slim bar along the top to reclaim extra terminal lines. Multi-pane and Canvas layouts keep full per-pane headers.
+                </p>
               </div>
 
               <div className="form-group">
@@ -837,7 +859,7 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
             </div>
             <p className="form-hint">
               <strong>User data</strong> holds <code>data.json</code> (environments, sessions, profiles, git
-              providers, known hosts) and the cached LiteLLM pricing table.{' '}
+              providers, known hosts), <code>usage-cache.json</code> (historical usage summaries), and the cached LiteLLM pricing table.{' '}
               <strong>Logs</strong> holds Tether&rsquo;s runtime log files — handy when filing a bug or
               tailing what the app is doing.
             </p>
@@ -983,6 +1005,20 @@ export function SettingsDialog({ isOpen, initialSection, onClose, currentTheme, 
               JetBrains Mono, Iosevka Fixed, and IBM Plex Mono are bundled with Tether.
               Other fonts use installed system
               faces, with fallback fonts if the selected face is unavailable.
+            </p>
+          </div>
+
+          <div className="form-group">
+            <label className="form-radio-label">
+              <input
+                type="checkbox"
+                checked={terminalWebgl}
+                onChange={e => setTerminalWebgl(e.target.checked)}
+              />
+              Hardware-accelerated terminal renderer (WebGL)
+            </label>
+            <p className="form-hint">
+              Uses xterm.js WebGL rendering for visible panes for smoother high-throughput output. Background sessions stay off-DOM with zero GPU contexts, and Tether automatically falls back to the DOM renderer if the GPU resets or you run Repair display.
             </p>
           </div>
 
