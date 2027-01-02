@@ -68,11 +68,12 @@ For repeatable multi-session setups, choose **File → Workspaces…** after arr
 
 For an optional local GIF viewer, choose **View → GIF Panel**, then **Add GIF folder**. It supports GIF, APNG, and WebP collections with shuffle and rotation controls. See [GIF panel settings](settings.md#gif-panel).
 
-The left sidebar groups sessions by environment and then by working directory. Use **New session** at the top, the **+** beside **Environments** to add a connection, and **Settings** at the bottom. The title bar's **Find session** button opens the same switcher as **Ctrl+P** and displays your remapped shortcut if you change it.
+The left sidebar groups sessions by environment and then by working directory. Use **New session** at the top, the **+** beside **Environments** to add a connection, and **Settings** at the bottom. The box in the title bar opens the same [search](sessions.md#finding-a-session) as **Ctrl+P**: type a session, a project or a command.
 
 Each session row shows:
 
-- A **status dot** — green (running), amber (waiting on you), gray (idle), dim gray (stopped cleanly), red (failed)
+- A **status dot**: green (working), amber with **!** or **?** (needs you), the accent color (finished, not seen yet), a hollow gray ring (idle), dim gray (stopped cleanly), red (failed)
+- **How long** it has been in that state
 - The **CLI badge and readable state**, with the shared path available on the repo group and row tooltip
 - The **label** (auto-named from the directory, or rename inline by double-clicking)
 - A **pane badge** when the session is currently mounted in a split pane
@@ -86,10 +87,10 @@ To keep a terminal open for later without reminders, right-click it and choose [
 Along the bottom of the sidebar, from top to bottom:
 
 - The [GIF panel](settings.md#gif-panel) and [Pip](settings.md#pip-sidebar-pet), when you have turned them on from the **View** menu
-- Today's [cost and 7-day usage sparkline](usage-quota.md#global-usage-footer)
-- [Subscription quota](usage-quota.md#quota-tracking) status (if you've enabled it)
+- One line per provider with the [subscription quota](usage-quota.md#quota-tracking) that runs out first (if you've enabled it). Click it to see every limit.
+- [Today's cost and the last 7 days](usage-quota.md#global-usage-footer)
 - [Vault](vault.md) auth and expiry status
-- A **waiting** pill with the number of sessions waiting on you (click it to jump to the next one; see [Attention queue](sessions.md#attention-queue)), beside the **Settings** button
+- A pill with how many sessions need you and how many have finished (click it for the list; see [Attention queue](sessions.md#attention-queue)), beside the **Settings** button
 
 ### Terminal Panel
 

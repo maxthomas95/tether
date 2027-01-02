@@ -1,6 +1,6 @@
 # Keyboard Shortcuts
 
-The title bar's **Find session** button opens the session switcher and displays its current shortcut, including custom bindings. Press **F2** on a focused session or repo group header to rename it. Press **Enter** to save or **Escape** to cancel. Both support **Shift+F10** for their action menu. On session rows, use arrow keys to move and **Escape** to dismiss it.
+The box in the title bar opens the same search as **Ctrl+P** and shows its current shortcut, including custom bindings. Press **F2** on a focused session or repo group header to rename it. Press **Enter** to save or **Escape** to cancel. Both support **Shift+F10** for their action menu. On session rows, use arrow keys to move and **Escape** to dismiss it.
 
 The app-action shortcuts below are defaults and are **remappable** in [Settings → Shortcuts](settings.md#shortcuts). Click a row, press a new chord, and it saves immediately. Reserved chords (e.g. **Ctrl+C** for copy / SIGINT) prompt for confirmation before rebinding. Clipboard shortcuts, **Shift+F10**, and mouse gestures such as **Ctrl+scroll** and **Ctrl+click** are not entries in that editor.
 
@@ -11,7 +11,7 @@ A shortcut that Tether uses is not also sent to the CLI. For example, **Ctrl+B**
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+N** | Create a new session |
-| **Ctrl+P** | Find a session. Type `is:parked` to see only [parked sessions](sessions.md#parking-a-session). |
+| **Ctrl+P** | Go to a [session, project or command](sessions.md#finding-a-session). **Shift+Enter** on a project lets you change its settings first. |
 | **Ctrl+Shift+F** | Find text in the focused terminal |
 | **Ctrl+Shift+W** | Stop the active session (asks first if it is still working) |
 
@@ -20,7 +20,7 @@ A shortcut that Tether uses is not also sent to the CLI. For example, **Ctrl+B**
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+1** through **Ctrl+9** | Switch to the first through ninth visible session in sidebar order; sessions in collapsed groups are skipped |
-| **Ctrl+Shift+A** | Jump to the next waiting session in the [attention queue](sessions.md#attention-queue), skipping parked sessions. |
+| **Ctrl+Shift+A** | Jump to the next session that needs you or has finished, in the [attention queue](sessions.md#attention-queue), skipping parked sessions. |
 
 ## Split Panes
 

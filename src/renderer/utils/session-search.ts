@@ -1,5 +1,5 @@
 /**
- * Fuzzy matcher for the Ctrl+P session quick switcher.
+ * Fuzzy matcher for the Ctrl+P launcher.
  *
  * Pure, dependency-free, and deliberately regex-free: the query comes straight
  * from a user-controlled input, so building a `RegExp` from it would risk both
@@ -156,59 +156,4 @@ export function matchFields(query: string, fields: NamedSearchField[]): MatchRes
     return { matched: false, score: 0, fields: [] };
   }
   return { matched: true, score: best + rest, fields: matchedFields };
-}
-
-/** A candidate session reduced to the fields the switcher searches. */
-export interface SearchableSession {
-  id: string;
-  label: string;
-  workingDir: string;
-  environmentName: string;
-  cliToolId: string;
-  parked?: boolean;
-}
-
-/** A ranked search hit: the original candidate plus its match metadata. */
-export interface SearchHit<T extends SearchableSession> {
-  session: T;
-  score: number;
-  fields: MatchedField[];
-}
-
-/**
- * Rank `sessions` against `query`, returning only matches, best first. With an
- * empty query the original order is preserved (stable). The sort is stable on
- * ties via the candidates' original index so results don't jitter as the user
- * types.
- */
-export function searchSessions<T extends SearchableSession>(
-  query: string,
-  sessions: T[],
-): Array<SearchHit<T>> {
-  const hits: Array<{ hit: SearchHit<T>; index: number }> = [];
-  const trimmed = query.trim();
-  const parkedOnly = trimmed.split(' ', 1)[0].toLowerCase() === 'is:parked';
-  const text = parkedOnly ? trimmed.slice('is:parked'.length).trimStart() : trimmed;
-
-  sessions.forEach((session, index) => {
-    if (parkedOnly && !session.parked) return;
-    const result = matchFields(text, [
-      { key: 'label', text: session.label, weight: FIELD_WEIGHTS.label },
-      { key: 'dir', text: session.workingDir, weight: FIELD_WEIGHTS.dir },
-      { key: 'env', text: session.environmentName, weight: FIELD_WEIGHTS.env },
-      { key: 'cli', text: session.cliToolId, weight: FIELD_WEIGHTS.cli },
-    ]);
-    if (!result.matched) return;
-    hits.push({
-      hit: { session, score: result.score, fields: result.fields },
-      index,
-    });
-  });
-
-  hits.sort((a, b) => {
-    if (b.hit.score !== a.hit.score) return b.hit.score - a.hit.score;
-    return a.index - b.index; // stable on ties
-  });
-
-  return hits.map(h => h.hit);
 }

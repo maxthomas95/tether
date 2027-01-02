@@ -141,9 +141,9 @@ export function MenuBar({ menus, onSearch, searchShortcut, paneLimit, layoutRead
           <option value="canvas">Canvas</option>
         </select>
       </label>
-      <button className="menubar-search" aria-label="Find session" onClick={() => { setOpenIndex(null); onSearch(); }} title={searchShortcut ? `Find session (${searchShortcut})` : 'Find session'}>
+      <button className="menubar-search" onClick={() => { setOpenIndex(null); onSearch(); }} aria-label="Go to a session, project or command" title="Go to a session, project or command">
         <Icon name="search" size={14} />
-        <span>Find session</span>
+        <span>Go to a session, project or command</span>
         {searchShortcut && <kbd>{searchShortcut}</kbd>}
       </button>
     </div>

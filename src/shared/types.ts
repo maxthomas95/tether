@@ -761,6 +761,12 @@ export interface TetherAPI {
     /** `null` when the folder does not exist or cannot be opened. `workspace` is for Coder only. */
     list(environmentId: string, workspace: string, folder: string): Promise<RemoteFolderListing | null>;
   };
+  /** How each recent folder was last started. Every call answers with the current list, most recent first. */
+  projects: {
+    list(): Promise<import('./project-launches').ProjectLaunch[]>;
+    remember(sessionId: string): Promise<import('./project-launches').ProjectLaunch[]>;
+    forget(environmentId: string | undefined, workingDir: string): Promise<import('./project-launches').ProjectLaunch[]>;
+  };
   workspace: {
     save(sessions: SavedSession[], activeIndex: number, canvas?: SavedWorkspace['canvas'], split?: SavedWorkspace['split']): Promise<void>;
     load(): Promise<SavedWorkspace | null>;

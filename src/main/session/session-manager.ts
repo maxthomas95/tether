@@ -23,7 +23,7 @@ import { getGrokHome, grokTranscriptExists } from '../grok/transcripts';
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../opencode/session-watcher';
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
-import { getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../shared/cli-tools';
+import { CLI_TOOL_REGISTRY, getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../shared/cli-tools';
 import { normalizeGroupId } from '../../shared/session-groups';
 import type { CodexLifecycleEventType, CodexLifecycleMetadata, CodexSessionActivity } from '../../shared/codex-activity';
 import { reduceCodexSessionActivity } from '../codex/activity';
@@ -265,6 +265,12 @@ export class Session {
       codexLaunch: this.codexLaunch,
     };
   }
+}
+
+/** The folder's name. The home folder has none worth showing, so its sessions are named after their CLI. */
+function defaultSessionLabel(workingDir: string, cliTool: CliToolId): string {
+  const folder = workingDir.split(/[\\/]/).pop();
+  return folder && folder !== '~' ? folder : CLI_TOOL_REGISTRY[cliTool]?.displayName ?? 'Untitled';
 }
 
 function hasInlineLaunchIntent(opts: CreateSessionOptions): boolean {
@@ -854,8 +860,8 @@ export class SessionManager {
       : resolveLaunchOptions(opts, true);
     opts = prepared.opts;
     const id = uuidv4();
-    const label = opts.label || opts.workingDir.split(/[\\/]/).pop() || 'Untitled';
     const cliTool: CliToolId = opts.cliTool || 'claude';
+    const label = opts.label || defaultSessionLabel(opts.workingDir, cliTool);
     log.info('Creating session', { id, label, workingDir: opts.workingDir, environmentId: opts.environmentId, cliTool });
     const session = new Session(id, label, opts.workingDir, {
       environmentId: opts.environmentId,

@@ -23,7 +23,7 @@ import { CliMaintenanceDialog } from './components/CliMaintenanceDialog';
 import { WorkspaceRecipesDialog } from './components/WorkspaceRecipesDialog';
 import { MenuBar } from './components/MenuBar';
 import { KeyboardShortcutsDialog } from './components/KeyboardShortcutsDialog';
-import { SessionSearchDialog } from './components/SessionSearchDialog';
+import { Launcher } from './components/Launcher';
 import { UsageHistoryDialog } from './components/UsageHistoryDialog';
 import { AboutDialog } from './components/AboutDialog';
 import { HostKeyVerifyDialog } from './components/HostKeyVerifyDialog';
@@ -60,7 +60,8 @@ import type { PaneLocation } from './lib/layout-tree';
 import { CLI_TOOL_REGISTRY, toolSupportsHistory } from '../shared/cli-tools';
 import { extractErrorMessage, formatSessionExitMessage } from './utils/errors';
 import { initializeWorkspace, reconnectWorkspace } from './utils/workspace-initialization';
-import { nextDuplicateLabel } from './utils/duplicate-label';
+import { nextDuplicateLabel, nextNumberedLabel } from './utils/duplicate-label';
+import type { RecentProject } from './utils/recent-projects';
 import { buildSessionRestartOptions } from './utils/session-restart';
 import { attentionQueue, nextInQueue } from './utils/attention-queue';
 import { isSessionActive, isSessionWorking } from './utils/session-status';
@@ -92,6 +93,9 @@ import type { MenuDef } from './components/MenuBar';
 import { WelcomePane } from './components/WelcomePane';
 import { Icon } from './components/Icon';
 import { useRecentProjects } from './hooks/useRecentProjects';
+import { useProjectLaunches } from './hooks/useProjectLaunches';
+import { projectKey, type ProjectLaunch } from '../shared/project-launches';
+import { commandItems, folderName, projectItems, sessionItems } from './utils/launcher';
 import { useChildAgents } from './hooks/useChildAgents';
 import { useChildAgentViewer } from './hooks/useChildAgentViewer';
 import { countRunningChildren } from './utils/child-agents';
@@ -139,6 +143,7 @@ export function App() {
   const [usageExpanded, toggleUsageExpanded] = useSavedFlag('sidebarUsageExpanded');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const closeLauncher = useCallback(() => setSearchOpen(false), []);
   const [welcomeInitialDirectory, setWelcomeInitialDirectory] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [usageHistoryOpen, setUsageHistoryOpen] = useState(false);
@@ -335,6 +340,11 @@ export function App() {
   const { seenIds: seenSessionIds, markSeen } = useSeenSessions(sessions, visibleSessionIds);
   const environmentById = useMemo(() => new Map(environments.map(env => [env.id, env])), [environments]);
   const { recentProjects, dismissProject, recordSession } = useRecentProjects(workspaceSessions, environments);
+  const { launches: projectLaunches, rememberLaunch, forgetLaunch } = useProjectLaunches();
+  const handleDismissProject = useCallback((project: RecentProject) => {
+    dismissProject(project);
+    forgetLaunch(project.environmentId, project.workingDir);
+  }, [dismissProject, forgetLaunch]);
   const childAgents = useChildAgents(sessions, environmentById);
   const childAgentViewer = useChildAgentViewer(
     childAgents.lists,
@@ -682,12 +692,17 @@ export function App() {
     }
   }, [termManager, recordSession, ensureVaultLogin]);
 
+  const showLaunchedSession = useCallback((session: SessionInfo) => {
+    setSessions(prev => [...prev, session]);
+    openCreatedSession(session.id);
+    rememberLaunch(session.id);
+  }, [openCreatedSession, rememberLaunch]);
+
   const handleCreateSession = useCallback(async (request: CreateSessionOptions): Promise<boolean> => {
     const createOpts = withLegacyClaudeResume(request);
     const outcome = await createSessionFromOptions(createOpts);
     if (outcome.status === 'created') {
-      setSessions(prev => [...prev, outcome.session]);
-      openCreatedSession(outcome.session.id);
+      showLaunchedSession(outcome.session);
       return true;
     } else if (outcome.status === 'failed') {
       console.error('Failed to create session:', outcome.error);
@@ -695,7 +710,33 @@ export function App() {
     }
     // 'cancelled': the user declined the Vault login — silent abort.
     return false;
-  }, [createSessionFromOptions, notifyError, openCreatedSession]);
+  }, [createSessionFromOptions, notifyError, showLaunchedSession]);
+
+  const openNewSessionIn = useCallback((environmentId: string, workingDir: string) => {
+    setWelcomeInitialEnvId(environmentId);
+    setWelcomeInitialDirectory(workingDir);
+    setSessionDialogOpen(true);
+  }, []);
+
+  /** Start a folder the way it was last started, without asking anything. */
+  const handleStartProject = useCallback(async (launch: ProjectLaunch) => {
+    const environment = launch.environmentId ? environmentById.get(launch.environmentId) : environments.find(env => env.type === 'local');
+    if (!environment) return;
+    const key = projectKey(environment.id, launch.workingDir);
+    const siblings = sessions.filter(s => projectKey(s.environmentId ?? environment.id, s.workingDir) === key).map(s => s.label);
+    const name = folderName(launch.workingDir, environment.type, globalThis.electronAPI.homeDir);
+    const outcome = await createSessionFromOptions(relaunchRequest(
+      { ...launch, environmentId: environment.id, groupId: undefined },
+      { label: nextNumberedLabel(name, siblings) },
+    ));
+    if (outcome.status === 'created') {
+      showLaunchedSession(outcome.session);
+    } else if (outcome.status === 'failed') {
+      notifyError(`Could not start a session in ${name}`, outcome.error);
+      // The saved settings are gone, for example because their profile was deleted.
+      if (String(outcome.error).includes('Saved launch')) openNewSessionIn(environment.id, launch.workingDir);
+    }
+  }, [environmentById, environments, sessions, createSessionFromOptions, showLaunchedSession, notifyError, openNewSessionIn]);
 
   const registerRecipeSession = useCallback((session: SessionInfo) => {
     recordSession(session.id);
@@ -1171,7 +1212,7 @@ export function App() {
   }, [layoutState.root, layoutState.focusedPaneId, layoutDispatch, termManager, canvasEnabled, canvasState.panels, canvasDispatch]);
 
   /**
-   * Activate a session chosen from the Ctrl+P quick switcher. Deliberately
+   * Activate a session chosen from the Ctrl+P launcher. Deliberately
    * reuses the sidebar's selection path (handleSelectSession) so search and
    * click behave identically — including replacing the focused/empty pane when
    * the session isn't already mounted. The only addition is the pane-location
@@ -1730,7 +1771,7 @@ export function App() {
     {
       label: 'Session',
       items: [
-        { label: 'Find Session...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true), disabled: sessions.length === 0 },
+        { label: 'Go to Session, Project or Command...', shortcut: formatChord(resolvedBindings['search.open']) || undefined, onClick: () => setSearchOpen(true) },
         { label: 'Find in Terminal', shortcut: formatChord(resolvedBindings['terminal.find']) || undefined, onClick: () => handleOpenTerminalSearch(), disabled: modalOpen || !(canvasEnabled ? canvasState.focusedPaneId : layoutState.focusedPaneId) },
         { label: 'Jump to Next Waiting', shortcut: formatChord(resolvedBindings['session.nextWaiting']) || undefined, onClick: handleJumpToNextWaiting, disabled: attention.length === 0 },
         { separator: true },
@@ -1777,25 +1818,51 @@ export function App() {
         { label: 'About Tether', onClick: () => setAboutOpen(true) },
       ],
     },
-  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, sessions.length, handleJumpToNextWaiting, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+  ], [activeSessionId, activeSession, isAlive, layoutState.root, layoutState.focusedPaneId, themeName, themeList, setTheme, handleToggleParked, handleStopActive, handleRemove, handleDuplicate, shortcutActions, handleCheckForUpdates, resolvedBindings, handleClearBroadcastTargets, broadcastPaneIds.size, handleJumpToNextWaiting, attention.length, canvasEnabled, canvasState.focusedPaneId, handleCanvasMode, workspaceReady, gifPanel.settings, gifPanel.toggle, pip.settings, pip.busy, pip.toggle, handleOpenTerminalSearch, modalOpen, workspaceRecipes.open, workspaceRecipes.busy, maintenanceTarget, handleRepairDisplay]);
+
+  const handlePaneLimitChange = useCallback((limit: number | 'canvas') => {
+    if (limit === 'canvas') { handleCanvasMode(true); return; }
+    void (async () => {
+      try {
+        await window.electronAPI.config.set('maxPanes', String(limit));
+        await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
+        setMaxPanes(limit);
+        handleCanvasMode(false);
+      } catch (error) {
+        notifyError('Could not update the pane layout', error);
+      }
+    })();
+  }, [handleCanvasMode, setMaxPanes, notifyError]);
+
+  const launcherItems = useMemo(() => {
+    if (!searchOpen) return [];
+    const { homeDir } = globalThis.electronAPI;
+    const resume = () => {
+      if (activeSession && canResumePrevious(activeSession)) handleOpenResumePicker(activeSession.id);
+      else handleWelcomeResume();
+    };
+    const panes = (name: string, limit: number | 'canvas') => ({ name: `Panes: ${name}`, run: () => handlePaneLimitChange(limit) });
+    return [
+      ...sessionItems(sessions, environments, homeDir, handleActivateFromSearch),
+      ...projectItems(projectLaunches, recentProjects, environments, homeDir, {
+        start: launch => { void handleStartProject(launch); }, openDialog: openNewSessionIn,
+      }),
+      ...commandItems(menus, [
+        { name: 'Resume a previous conversation', keywords: 'history transcript chat', featured: true, run: resume },
+        { name: 'Show usage history', keywords: 'cost spend tokens price', featured: true, run: () => setUsageHistoryOpen(true) },
+        { name: 'Change the number of panes', keywords: 'split layout canvas', featured: true, narrowTo: 'Panes: ' },
+        { name: 'Change theme', keywords: 'color dark light', featured: true, narrowTo: 'Theme: ' },
+        panes('single', 1), panes('up to 2', 2), panes('up to 4', 4), panes('canvas', 'canvas'),
+      ], new Set(themeList.map(theme => theme.label))),
+    ];
+  }, [searchOpen, sessions, environments, handleActivateFromSearch, projectLaunches, recentProjects, handleStartProject, openNewSessionIn,
+    menus, activeSession, canResumePrevious, handleOpenResumePicker, handleWelcomeResume, handlePaneLimitChange, themeList]);
 
   return (
     <div className="app-layout" data-density={uiDensity}>
       <MenuBar menus={menus} onSearch={() => setSearchOpen(true)} searchShortcut={formatChord(resolvedBindings['search.open'])}
         paneLimit={canvasEnabled ? 'canvas' : effectiveMaxPanes} layoutReady={workspaceReady}
-        onPaneLimitChange={limit => {
-          if (limit === 'canvas') { handleCanvasMode(true); return; }
-          void (async () => {
-            try {
-              await window.electronAPI.config.set('maxPanes', String(limit));
-              await window.electronAPI.config.set('enablePaneSplitting', limit > 1 ? 'true' : 'false');
-              setMaxPanes(limit);
-              handleCanvasMode(false);
-            } catch (error) {
-              notifyError('Could not update the pane layout', error);
-            }
-          })();
-        }} />
+        onPaneLimitChange={handlePaneLimitChange} />
       <div className="app-body">
       <aside
         className="sidebar"
@@ -2014,12 +2081,8 @@ export function App() {
               environments={environments}
               enableResumePicker={enableResumePicker}
               recentProjects={recentProjects}
-              onDismissProject={dismissProject}
-              onOpenProject={project => {
-                setWelcomeInitialEnvId(project.environmentId);
-                setWelcomeInitialDirectory(project.workingDir);
-                setSessionDialogOpen(true);
-              }}
+              onDismissProject={handleDismissProject}
+              onOpenProject={project => openNewSessionIn(project.environmentId, project.workingDir)}
               onNewLocalSession={handleWelcomeNewLocal}
               onConnectSsh={handleWelcomeConnectSsh}
               onOpenCoder={handleWelcomeOpenCoder}
@@ -2108,13 +2171,7 @@ export function App() {
         initialSessionId={maintenanceTarget.sessionId}
         onClose={() => setMaintenanceTarget(null)}
       />}
-      <SessionSearchDialog
-        isOpen={searchOpen}
-        sessions={sessions}
-        environments={environments}
-        onClose={() => setSearchOpen(false)}
-        onActivate={handleActivateFromSearch}
-      />
+      <Launcher isOpen={searchOpen} items={launcherItems} onClose={closeLauncher} />
       <UsageHistoryDialog
         isOpen={usageHistoryOpen}
         onClose={() => setUsageHistoryOpen(false)}

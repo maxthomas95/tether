@@ -116,7 +116,7 @@ describe('MenuBar', () => {
 
     await click(button(view.container, 'File'));
     const search = view.container.querySelector<HTMLButtonElement>('.menubar-search')!;
-    expect(search.title).toBe('Find session (Ctrl+P)');
+    expect(search.textContent).toBe('Go to a session, project or commandCtrl+P');
     await click(search);
     expect(props.onSearch).toHaveBeenCalledOnce();
     expect(openMenu()).toBeNull();
@@ -127,7 +127,7 @@ describe('MenuBar', () => {
     await view.render(element);
 
     expect(view.container.querySelector<HTMLSelectElement>('select')!.disabled).toBe(true);
-    expect(view.container.querySelector<HTMLButtonElement>('.menubar-search')!.title).toBe('Find session');
+    expect(view.container.querySelector('.menubar-search')!.textContent).toBe('Go to a session, project or command');
     expect(view.container.querySelector('kbd')).toBeNull();
   });
 });
@@ -202,7 +202,7 @@ describe('KeybindingsEditor', () => {
     expect(row('New session').querySelector('.shortcut-conflict')?.textContent).toBe('Conflicts with: Toggle sidebar');
     expect(row('Toggle sidebar').querySelector('.shortcut-conflict')?.textContent).toBe('Conflicts with: New session');
     expect(row('Open settings').querySelector('.shortcut-reserved')?.getAttribute('aria-label')).toBe('Reserved: Terminal interrupt (SIGINT)');
-    expect(row('Find session').querySelector('.shortcut-conflict')).toBeNull();
+    expect(row('Go to a session, project or command').querySelector('.shortcut-conflict')).toBeNull();
   });
 });
 

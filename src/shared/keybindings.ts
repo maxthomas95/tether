@@ -103,7 +103,7 @@ export const DEFAULT_KEYBINDINGS: Record<KeybindingAction, Chord> = {
 export const ACTION_LABELS: Record<KeybindingAction, string> = {
   'session.new': 'New session',
   'session.stop': 'Stop current session',
-  'search.open': 'Find session',
+  'search.open': 'Go to a session, project or command',
   'terminal.find': 'Find in terminal',
   'sidebar.toggle': 'Toggle sidebar',
   'settings.open': 'Open settings',

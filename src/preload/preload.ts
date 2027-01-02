@@ -160,6 +160,14 @@ const api: TetherAPI = {
       ipcRenderer.invoke(IPC.REMOTE_FOLDERS_LIST, environmentId, workspace, folder),
   },
 
+  projects: {
+    list: (): Promise<import('../shared/project-launches').ProjectLaunch[]> => ipcRenderer.invoke(IPC.PROJECTS_LIST),
+    remember: (sessionId: string): Promise<import('../shared/project-launches').ProjectLaunch[]> =>
+      ipcRenderer.invoke(IPC.PROJECTS_REMEMBER, sessionId),
+    forget: (environmentId: string | undefined, workingDir: string): Promise<import('../shared/project-launches').ProjectLaunch[]> =>
+      ipcRenderer.invoke(IPC.PROJECTS_FORGET, environmentId, workingDir),
+  },
+
   workspace: {
     save: (sessions: import('../shared/types').SavedSession[], activeIndex: number, canvas?: import('../shared/canvas-types').SavedCanvas, split?: import('../shared/workspace-recipes').RecipeSplitNode): Promise<void> =>
       ipcRenderer.invoke(IPC.WORKSPACE_SAVE, sessions, activeIndex, canvas, split),

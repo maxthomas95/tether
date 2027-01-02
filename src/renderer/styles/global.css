@@ -214,7 +214,7 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: min(240px, 30vw);
+  width: min(360px, 34vw);
   min-width: 130px;
   height: 28px;
   margin-left: 0;
@@ -228,6 +228,7 @@ textarea:focus-visible,
   -webkit-app-region: no-drag;
 }
 .menubar-search:hover { border-color: var(--accent); color: var(--text-primary); }
+.menubar-search > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menubar-search kbd { margin-left: auto; color: var(--text-muted); font-size: var(--text-2xs); }
 @media (max-width: 850px) {
   .menubar-search { width: auto; min-width: 28px; }
@@ -1250,12 +1251,6 @@ textarea:focus-visible,
   border-radius: 1px;
   background: var(--text-secondary);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
-}
-
-.parked-label {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  flex-shrink: 0;
 }
 
 /* Keep "Parked" legible beside long CLI names at the minimum sidebar width. */
@@ -2374,87 +2369,108 @@ textarea:focus-visible,
 .dialog-footer--hint { align-items: center; }
 .dialog-footer--hint > .form-hint { flex: 1; margin: 0; }
 
-/* Session search (Ctrl+P quick switcher) — a compact VS Code-style quick-open:
- * query input on top, scrollable result list below. Pinned slightly above
- * center so it reads as a launcher rather than a full modal. */
-.session-search-dialog {
-  width: 560px;
+/* Launcher (Ctrl+P): a query on top, sections of results below. Pinned above
+ * center so the list can grow without the box moving. */
+.launcher {
+  width: 640px;
   max-width: 90vw;
   align-self: flex-start;
   margin-top: 12vh;
-  padding: var(--space-2);
-  gap: var(--space-2);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
 }
 
-.session-search-input-row {
-  padding: var(--space-1);
+.launcher-search {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
 }
 
-.session-search-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-base);
-  color: var(--text-primary);
-  background: var(--surface-2);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
+.launcher-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 var(--space-4);
+  border: 0;
   outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15px;
 }
 
-.session-search-input:focus {
-  border-color: var(--accent);
-}
-
-.session-search-input::placeholder {
+.launcher-search > input::placeholder {
   color: var(--text-secondary);
 }
 
-.session-search-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 50vh;
+.launcher-close {
+  margin-right: 10px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.launcher-close:hover {
+  color: var(--text-primary);
+}
+
+.launcher-list {
+  max-height: 56vh;
+  padding: var(--space-1) 0 var(--space-2);
   overflow-y: auto;
 }
 
-.session-search-empty {
-  padding: var(--space-3);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  text-align: center;
+.launcher-heading {
+  padding: 10px var(--space-4) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
-.session-search-option {
+.launcher-option {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: 6px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 var(--space-4);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.session-search-option--selected {
+.launcher-option[aria-selected="true"] {
   background: var(--bg-active);
 }
 
-.session-search-label {
+.launcher-name {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--text-base);
   color: var(--text-primary);
 }
 
-.session-search-dir {
-  flex: 1 1 auto;
+.launcher-detail {
+  flex: 1 2 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: right;
+  color: var(--text-secondary);
   font-size: var(--text-xs);
+}
+
+.launcher-hint {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.launcher-empty {
+  padding: 20px var(--space-4);
   color: var(--text-secondary);
 }
 

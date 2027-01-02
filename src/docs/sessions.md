@@ -135,15 +135,20 @@ Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Inst
 
 ## Session States
 
-Each session has a state, shown by the colored dot in the sidebar:
+Each session has a state, shown by the dot and the text in its sidebar row and pane header, with how long it has lasted:
 
-| State | Color | Meaning |
-|-------|-------|---------|
-| **Running** | Green | The CLI is working, including model calls, tools and tracked subagents |
-| **Waiting** | Amber | The CLI is paused. The row says why: **Needs permission**, **Asks a question**, **Needs you to sign in**, **Stopped on an error**, **Finished**, or **Waiting for you** at an empty prompt |
-| **Idle** | Gray | Session is alive but quiet |
+| State | Dot | Meaning |
+|-------|-----|---------|
+| **Working** | Green | The CLI is working, including model calls, tools and tracked subagents |
+| **Needs permission** | Amber **!** | The CLI cannot go on without you. Also **Needs you to sign in** and **Stopped on an error** |
+| **Asks a question** | Amber **?** | The CLI waits for your answer |
+| **Finished** | Accent color | The turn is done and you have not looked at it yet. It turns into **Idle** once you have |
+| **Possibly waiting** | Amber | Tether guesses from a quiet terminal that the CLI waits for you |
+| **Idle** | Hollow gray ring | Alive at its prompt, with nothing new to see |
 | **Stopped** | Gray (dim) | Session was stopped gracefully |
-| **Dead** | Red | The process exited with an error, or the transport failed. Shown as **Failed** in the sidebar |
+| **Failed** | Red | The process exited with an error, or the connection failed |
+
+Names of sessions that are working or want you are bold, so the quiet ones recede.
 
 **Session details → Status source** shows where a session's state comes from. Tether uses the best source it has:
 
@@ -327,6 +332,8 @@ Right-click a repo-group header for the actions below. When the group includes [
 
 Sessions are grouped by environment in the sidebar. Within each environment they are further grouped by working directory, or by a [named group](#named-groups) you put them in. Groups are collapsible and reorderable.
 
+Sessions in your home folder have no group heading. They sit directly under their environment, above the folders, and **Stop all**, **Restart all** and **Clear all** for them are in the environment's **⋯** menu. To give them a heading, put them in a [named group](#named-groups).
+
 To reorder environments (Local, SSH hosts and Coder deployments), drag an environment's header above or below another, or choose **Move up** or **Move down** from its **⋯** menu. Drag a repo-group header to reorder groups inside its environment. The order is remembered and new environments are added at the bottom. The New Session dialog lists environments in the same order and preselects the top one when you start from **New session**. **Ctrl+1–9** follow the order shown in the sidebar.
 
 Group names are display preferences saved separately for each environment and folder. Use **Reset group name** or clear the name to restore its default. A managed worktree shows its source project and a worktree marker. Hover the header for the actual checkout path. Renaming never changes directories, merges groups, or changes which sessions a group action affects.
@@ -388,14 +395,17 @@ All Codex exec rows count toward the 50-row limit and follow the same **Show sub
 
 ## Finding a Session
 
-Press **Ctrl+P** (or **Session → Find Session…**) to open the quick switcher — a VS Code-style finder for jumping straight to any session without scrolling the sidebar. Start typing to fuzzy-match across the session label, working directory, environment name, and CLI tool. Matching is forgiving: the characters you type just have to appear in order, so `apsv` finds *api-server*. Results rank label hits above directory hits, contiguous matches above scattered ones, and start-of-word matches above mid-word ones.
+Press **Ctrl+P**, or click the box in the title bar, to get anywhere by typing. It lists three things:
 
-- **↑ / ↓** move the highlight
-- **Enter** opens the highlighted session
-- **Esc** closes the switcher
-- Clicking a row opens it too
+- **Open sessions**, with their machine, folder and status. They are found by name, folder, environment or CLI. Start with `is:parked` to see only parked ones.
+- **Start a session in**: folders you started a session in before. **Enter** starts one right away with the CLI, launch profile, flags and variables you used there last time. **Shift+Enter** opens **New session** with that folder filled in, so you can change something first. A folder marked **Choose settings** always opens that dialog, because Tether has not started it since it began keeping these settings.
+- **Commands**: everything in the menus that you can use right now, plus resuming a conversation, usage history, the number of panes, and every theme. Exit and Remove Session are left out on purpose.
 
-Opening a session from the switcher behaves exactly like clicking it in the sidebar: if it's already mounted in a pane, that pane is focused (and un-maximized if it was hidden behind a maximized pane); otherwise it replaces the focused/empty pane in a standard layout or adds a panel in Canvas. **Ctrl+1** through **Ctrl+9** open the first through ninth visible session in sidebar order the same way; sessions inside collapsed repo groups or environments are skipped.
+The characters you type only have to appear in order, so `apsv` finds *api-server*. **↑ / ↓** move, **Esc** closes, and clicking a row works too.
+
+Tether remembers the last 12 folders on each machine. Their launch settings are stored encrypted, like those of a saved workspace. Removing a folder from the recent projects on the welcome screen removes it here as well.
+
+Opening a session this way behaves exactly like clicking it in the sidebar: if it's already mounted in a pane, that pane is focused (and un-maximized if it was hidden behind a maximized pane); otherwise it replaces the focused/empty pane in a standard layout or adds a panel in Canvas. **Ctrl+1** through **Ctrl+9** open the first through ninth visible session in sidebar order the same way; sessions inside collapsed repo groups or environments are skipped.
 
 Focus never rests on a hidden pane. Any action that moves focus to a pane behind a maximized one, including a notification click and **Ctrl+ArrowDown** / **Ctrl+ArrowUp**, restores the split first.
 
@@ -405,9 +415,11 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 ## Attention queue
 
-With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or click **Session → Jump to Next Waiting**, or the amber **N waiting** pill beside **Settings** at the bottom of the sidebar) to jump straight to the next session that's amber — **Waiting** — sorted with sessions that are stuck without you first (a permission prompt, a question, a sign-in or an error), then oldest-waiting first. Repeated presses cycle through the whole queue, wrapping back to the start once you've seen them all, so it doubles as a "drain the queue" loop across a busy sidebar.
+With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or **Session → Jump to Next Waiting**) to jump to the next session that wants you. Sessions that are stuck without you come first (a permission prompt, a question, a sign-in or an error), then estimated waits, then finished ones you haven't looked at. Within each, the oldest comes first. Repeated presses cycle through the whole queue.
 
-The pill counts waiting sessions and disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
+The pill beside **Settings** at the bottom of the sidebar shows the same queue as two numbers: **N need you** in amber and **N finished** in the accent color. Click it to open **While you were away**, which lists each session with how long ago it happened and either what it asks for or the start of its last reply. Click one to open it, or choose **Mark finished as seen** to clear the finished ones. Last replies are shown for Claude Code and Codex.
+
+Finished work counts as seen once its terminal has been on screen while Tether was the window in use. The pill disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 
 The shortcut is remappable like any other; see [Keyboard Shortcuts](keyboard-shortcuts.md).
 
