@@ -166,7 +166,7 @@ describe('canvas workspace', () => {
       [{ type: 'CLOSE_PANE', paneId: 'p2' }],
     ]);
     expect(paneProps[0].environment).toMatchObject({ id: 'local' });
-    expect(paneProps[1].environment).toBeUndefined();
+    expect(paneProps[1].environment).toMatchObject({ id: 'local' });
   });
 });
 

@@ -233,6 +233,15 @@ describe('editing', () => {
     expect(onUpdate.mock.calls[0][4]).toEqual({ A: '1' });
   });
 
+  it('keeps the color and saves another one', async () => {
+    const { onUpdate } = await render({ editing: { id: 'e1', name: 'Here', type: 'local', config: {}, envVars: {}, color: 'pink' } });
+    const choice = (color: string) => view.container.querySelector<HTMLInputElement>(`input[type="radio"][value="${color}"]`)!;
+    expect(choice('pink').checked).toBe(true);
+    await click(choice('teal'));
+    await click(primary());
+    expect(onUpdate).toHaveBeenCalledWith('e1', 'Here', 'local', {}, {}, 'teal');
+  });
+
   it('pre-fills Coder config and shows saving progress', async () => {
     let finish!: (ok: boolean) => void;
     const onUpdate = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));

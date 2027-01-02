@@ -21,6 +21,12 @@ Removing or force-killing a session while it starts cancels that launch. Closing
 Tether also cancels pending launches and cleans up resources that finish starting
 during shutdown.
 
+On an SSH machine, the folders you used there before are one click away, with a list of the machine's folders below them. Click through the list, or type: while you type a name, the list narrows to what fits. Folders that are Git repositories say so, and hidden folders appear once you type a dot. The first time you use a machine, click **Browse folders** to connect. For a Coder workspace you can also choose a folder, and Tether only connects when you click **Browse folders**, because connecting can start a stopped workspace.
+
+The list shows what the user Tether signs in as can open, on machines with a POSIX shell. If the environment uses **sudo**, sessions run as root, so picking a folder fills in its full path instead of `~`.
+
+When you pick a folder you have started before, **same settings as last time** appears with a **Start** button. It uses the CLI, launch profile, flags and variables from that time instead of what the dialog shows.
+
 Other fields:
 
 - **Environment** — Local, SSH, or Coder (see [Environments](environments.md))

@@ -9,6 +9,8 @@
 - **Exact status:** Claude Code and Codex now tell Tether themselves when they work, need a permission, ask a question or finish, on this PC and over SSH, without hooks. Notifications for "needs you" and "finished" have their own switches in **Settings → Notifications**.
 - **Finished or needs you:** the sidebar tells them apart, shows how long each session has been in its state, and keeps quiet sessions quiet. Click the pill beside **Settings** for a **While you were away** list. Sessions in your home folder no longer sit under a `~` heading.
 - **Go anywhere with Ctrl+P:** type a session, a command, or a folder you used before. Pressing Enter on a folder starts a session with the settings you used there last time.
+- **Folders on SSH machines:** New session lists the folders on the machine and the ones you used there before, so you don't have to type the path.
+- **A color per machine:** a small mark in the sidebar and a line on top of each terminal. Change it by editing the environment.
 - **Smaller usage block:** one line per provider at the bottom of the sidebar. Click it for the details.
 - **Grok Build:** run xAI's `grok` CLI as a built-in tool, with resume, history, status and updates. It needs Grok Build 2.x and your own Grok sign-in. Usage and limits aren't shown in Tether yet. Pick **Grok Build** as the CLI tool in New session to try it.
 

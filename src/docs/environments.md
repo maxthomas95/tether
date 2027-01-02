@@ -85,6 +85,7 @@ If an environment cannot be created or saved, the dialog stays open with your se
 Each environment can have:
 
 - **Environment variables** — key-value pairs applied to all sessions in this environment. Merged with global defaults and per-session overrides (session-level wins). Values can be `vault://` references.
+- **Color** — a small square beside the name in the sidebar and a thin line on top of its terminals, so you can tell machines apart at a glance. Each environment gets its own; change it under **Edit**.
 - **Default working directory** — starting directory for new sessions when none is specified
 
 ## Managing Environments

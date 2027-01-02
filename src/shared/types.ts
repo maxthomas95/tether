@@ -163,6 +163,7 @@ export interface EnvironmentInfo {
   type: EnvironmentType;
   config: Record<string, unknown>;
   envVars: Record<string, string>;
+  color?: import('./environment-colors').EnvironmentColor;
   sessionCount: number;
 }
 
@@ -680,6 +681,8 @@ export interface CreateEnvironmentOptions {
   type: EnvironmentType;
   config?: Record<string, unknown>;
   envVars?: Record<string, string>;
+  /** Chosen automatically when absent. */
+  color?: import('./environment-colors').EnvironmentColor;
 }
 
 export interface TetherAPI {

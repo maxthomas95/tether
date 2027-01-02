@@ -10,6 +10,7 @@ import type { KeybindingAction, Chord } from '../../shared/keybindings';
 import type { WorkspaceRecipe } from '../../shared/workspace-recipes';
 import { normalizeWorkspaceRecipes } from '../workspace-recipes/normalize';
 import type { ProjectLaunch } from '../../shared/project-launches';
+import type { EnvironmentColor } from '../../shared/environment-colors';
 import { normalizeProjectLaunches } from '../session/project-launches-normalize';
 import type { AlwaysOnSession } from '../../shared/always-on';
 import { normalizeAlwaysOnSessions } from '../always-on/normalize';
@@ -183,6 +184,8 @@ export interface EnvironmentRow {
   type: 'local' | 'ssh' | 'coder';
   config: string;
   env_vars: string; // JSON-encoded Record<string, string>
+  /** Absent in rows saved before colors existed; filled in at startup. */
+  color?: EnvironmentColor;
   auth_mode: string | null;
   model: string | null;
   small_model: string | null;

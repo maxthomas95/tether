@@ -1,4 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import type { EnvironmentColor } from '../../shared/environment-colors';
 import type { EnvironmentInfo, EnvironmentType } from '../../shared/types';
 import { moveEnvironmentId, orderEnvironments } from '../utils/sidebar-order';
 
@@ -12,9 +13,9 @@ export function useEnvironmentActions(
   setEnvironments: Dispatch<SetStateAction<EnvironmentInfo[]>>,
   notifyError: (title: string, err: unknown) => void,
 ) {
-  const handleCreateEnvironment = useCallback(async (name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>): Promise<boolean> => {
+  const handleCreateEnvironment = useCallback(async (name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>, color?: EnvironmentColor): Promise<boolean> => {
     try {
-      const env = await window.electronAPI.environment.create({ name, type, config, envVars });
+      const env = await window.electronAPI.environment.create({ name, type, config, envVars, ...(color && { color }) });
       setEnvironments(prev => [...prev, env]);
       return true;
     } catch (err) {
@@ -24,11 +25,11 @@ export function useEnvironmentActions(
     }
   }, [setEnvironments, notifyError]);
 
-  const handleUpdateEnvironment = useCallback(async (id: string, name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>): Promise<boolean> => {
+  const handleUpdateEnvironment = useCallback(async (id: string, name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>, color?: EnvironmentColor): Promise<boolean> => {
     try {
-      await window.electronAPI.environment.update(id, { name, type, config, envVars });
+      await window.electronAPI.environment.update(id, { name, type, config, envVars, ...(color && { color }) });
       setEnvironments(prev => prev.map(env =>
-        env.id === id ? { ...env, name, type, config, envVars } : env,
+        env.id === id ? { ...env, name, type, config, envVars, color: color ?? env.color } : env,
       ));
       return true;
     } catch (err) {

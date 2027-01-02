@@ -22,6 +22,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
       type: env.type as EnvironmentInfo['type'],
       config: decryptConfigPassword(JSON.parse(env.config)),
       envVars: JSON.parse(env.env_vars || '{}'),
+      color: env.color,
       sessionCount: sessions.filter(s => {
         if (s.environmentId === env.id) return true;
         if (env.type === 'local' && !s.environmentId) return true;
@@ -37,6 +38,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
       type: opts.type,
       config: encryptConfigPassword(opts.config),
       envVars: opts.envVars,
+      color: opts.color,
     });
     return {
       id: env.id,
@@ -44,6 +46,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
       type: env.type,
       config: decryptConfigPassword(JSON.parse(env.config)),
       envVars: JSON.parse(env.env_vars || '{}'),
+      color: env.color,
       sessionCount: 0,
     } as EnvironmentInfo;
   });
@@ -54,6 +57,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
       type: opts.type,
       config: encryptConfigPassword(opts.config),
       envVars: opts.envVars,
+      color: opts.color,
     });
     // New credentials deserve a fresh attempt by the background readers.
     clearRemoteAuthFailure(id);

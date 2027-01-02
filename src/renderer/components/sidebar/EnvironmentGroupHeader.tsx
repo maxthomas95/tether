@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import type { EnvironmentInfo } from '../../../shared/types';
 import { onKeyActivate, stopPropagationOnKey } from '../../utils/a11y';
+import { EnvironmentMark } from '../EnvironmentMark';
 import { Icon } from '../Icon';
 
 /** Drag payload type, so environment drags never mix with session or repo-group drags. */
@@ -17,7 +18,7 @@ export interface HomeFolderAction {
 }
 
 interface EnvironmentGroupHeaderProps {
-  environment: Pick<EnvironmentInfo, 'id' | 'name'>;
+  environment: Pick<EnvironmentInfo, 'id' | 'name' | 'color'>;
   collapsed: boolean;
   runningCount: number;
   menuOpen: boolean;
@@ -132,6 +133,7 @@ export function EnvironmentGroupHeader({
     >
       <span className="env-group-label">
         <Icon name="chevron" size={14} style={{ transform: collapsed ? undefined : 'rotate(90deg)' }} />
+        <EnvironmentMark color={environment.color} />
         <span className="env-group-name" title={environment.name}>{environment.name}</span>
         {runningCount > 0 && (
           <span className="env-group-active"> {runningCount} active</span>

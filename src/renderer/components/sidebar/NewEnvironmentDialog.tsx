@@ -4,6 +4,7 @@ import { HelpAnchor } from '../HelpAnchor';
 import { VaultPickerDialog } from '../VaultPickerDialog';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { ENVIRONMENT_COLORS, type EnvironmentColor } from '../../../shared/environment-colors';
 import type { EnvironmentType } from '../../../shared/types';
 import { suggestVaultPath, VAULT_REF_PREFIX } from '../../utils/vault-path';
 import { submitAndClose } from '../../utils/submit-and-close';
@@ -13,10 +14,10 @@ const isVaultRef = (v: string): boolean => v.startsWith(VAULT_REF_PREFIX);
 interface NewEnvironmentDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>) => Promise<boolean>;
+  onCreate: (name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>, color?: EnvironmentColor) => Promise<boolean>;
   /** When set, the dialog opens in edit mode with pre-filled values. */
-  editing?: { id: string; name: string; type: EnvironmentType; config: Record<string, unknown>; envVars: Record<string, string> } | null;
-  onUpdate?: (id: string, name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>) => Promise<boolean>;
+  editing?: { id: string; name: string; type: EnvironmentType; config: Record<string, unknown>; envVars: Record<string, string>; color?: EnvironmentColor } | null;
+  onUpdate?: (id: string, name: string, type: EnvironmentType, config: Record<string, unknown>, envVars: Record<string, string>, color?: EnvironmentColor) => Promise<boolean>;
   /** Optional environment type to preselect on open (creation mode only). Used by welcome-pane CTAs. */
   initialType?: EnvironmentType;
 }
@@ -25,6 +26,7 @@ export function NewEnvironmentDialog({ isOpen, onClose, onCreate, editing, onUpd
   const formId = useId();
   const [name, setName] = useState('');
   const [type, setType] = useState<EnvironmentType>('ssh');
+  const [color, setColor] = useState<EnvironmentColor | undefined>(undefined);
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [username, setUsername] = useState('');
@@ -52,6 +54,7 @@ export function NewEnvironmentDialog({ isOpen, onClose, onCreate, editing, onUpd
     if (!isOpen || !editing) return;
     setName(editing.name);
     setType(editing.type);
+    setColor(editing.color);
     setEnvVars(editing.envVars || {});
     const cfg = editing.config || {};
     if (editing.type === 'ssh') {
@@ -169,8 +172,8 @@ export function NewEnvironmentDialog({ isOpen, onClose, onCreate, editing, onUpd
 
     const created = await submitAndClose(
       () => editing && onUpdate
-        ? onUpdate(editing.id, name.trim(), type, config, envVars)
-        : onCreate(name.trim(), type, config, envVars),
+        ? onUpdate(editing.id, name.trim(), type, config, envVars, ...(color ? [color] : []))
+        : onCreate(name.trim(), type, config, envVars, ...(color ? [color] : [])),
       () => {
         resetForm();
         onClose();
@@ -182,7 +185,7 @@ export function NewEnvironmentDialog({ isOpen, onClose, onCreate, editing, onUpd
   };
 
   const resetForm = () => {
-    setName(''); setHost(''); setPort('22'); setUsername('');
+    setName(''); setColor(undefined); setHost(''); setPort('22'); setUsername('');
     setKeyPath(''); setPassword(''); setAuthMethod('agent'); setDefaultDir('~'); setEnvVars({});
     setStoreInVault(false); setVaultPath(''); setCreateError(null); setCreating(false); setUseSudo(false);
     setRemoteCliHooks(false);
@@ -218,6 +221,16 @@ export function NewEnvironmentDialog({ isOpen, onClose, onCreate, editing, onUpd
               autoFocus
             />
           </div>
+
+          <fieldset className="form-group environment-colors">
+            <legend className="form-label">Color {!editing && '(picked for you if you choose none)'}</legend>
+            {ENVIRONMENT_COLORS.map(option => (
+              <label key={option} className={`environment-color-choice environment-color--${option}`} title={option === 'accent' ? 'Theme accent' : option}>
+                <input type="radio" name={`${formId}-color`} value={option} checked={color === option} onChange={() => setColor(option)}
+                  aria-label={option === 'accent' ? 'Theme accent' : option} />
+              </label>
+            ))}
+          </fieldset>
 
           <div className="form-group">
             <label className="form-label" htmlFor={`${formId}-type`}>Type</label>

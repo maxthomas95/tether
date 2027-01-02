@@ -255,7 +255,7 @@ export function TerminalPane({
       onMouseDown={handleFocus}
     >
       <div
-        className="terminal-pane-header"
+        className={`terminal-pane-header ${environment && !isPlaceholder ? `terminal-pane-header--marked environment-color--${environment.color ?? 'accent'}` : ''}`}
         style={canDragPane || canvas ? undefined : { cursor: 'default' }}
         draggable={canDragPane}
         onDragStart={(e) => {

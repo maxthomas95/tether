@@ -719,15 +719,15 @@ export function App() {
   }, []);
 
   /** Start a folder the way it was last started, without asking anything. */
-  const handleStartProject = useCallback(async (launch: ProjectLaunch) => {
+  const handleStartProject = useCallback(async (launch: ProjectLaunch, { label, groupId }: { label?: string; groupId?: string } = {}) => {
     const environment = launch.environmentId ? environmentById.get(launch.environmentId) : environments.find(env => env.type === 'local');
     if (!environment) return;
     const key = projectKey(environment.id, launch.workingDir);
     const siblings = sessions.filter(s => projectKey(s.environmentId ?? environment.id, s.workingDir) === key).map(s => s.label);
     const name = folderName(launch.workingDir, environment.type, globalThis.electronAPI.homeDir);
     const outcome = await createSessionFromOptions(relaunchRequest(
-      { ...launch, environmentId: environment.id, groupId: undefined },
-      { label: nextNumberedLabel(name, siblings) },
+      { ...launch, environmentId: environment.id, groupId },
+      { label: label || nextNumberedLabel(name, siblings) },
     ));
     if (outcome.status === 'created') {
       showLaunchedSession(outcome.session);
@@ -1039,6 +1039,11 @@ export function App() {
       ? { ...request, groupId: newSessionGroup.groupId }
       : request,
   ), [handleCreateSession, newSessionGroup]);
+
+  const handleStartAgain = useCallback((launch: ProjectLaunch, label: string) => {
+    const groupId = newSessionGroup && newSessionGroup.environmentId === launch.environmentId ? newSessionGroup.groupId : undefined;
+    void handleStartProject(launch, { label, groupId });
+  }, [handleStartProject, newSessionGroup]);
 
   const groupActionTargets = useCallback((environmentId: string, groupKey: string): SessionInfo[] => {
     const env = environments.find(e => e.id === environmentId);
@@ -2122,6 +2127,9 @@ export function App() {
         onCreate={handleCreateFromDialog}
         onCreateAlwaysOn={alwaysOn.create}
         alwaysOnNames={alwaysOn.rows.map(row => row.name)}
+        launches={projectLaunches}
+        recentFolders={recentProjects}
+        onStartAgain={handleStartAgain}
       />
       {moveTarget && movingSession && <MoveToGroupDialog
         session={movingSession}
