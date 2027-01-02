@@ -31,13 +31,14 @@ export interface FakePty {
 export function createPtyHarness(spawnSpy: ReturnType<typeof vi.fn>) {
   let current: FakePty | null = null;
   let autoReady = true;
+  let pid: number | undefined = 1234;
 
   function makePty(): FakePty {
     let dataCb: ((data: string) => void) | null = null;
     let exitCb: ((info: PtyExitInfo) => void) | null = null;
 
     return {
-      pid: 1234,
+      pid: pid as number,
       write: vi.fn((command: string) => {
         const ready = bootstrapReady(command);
         if (ready && autoReady) queueMicrotask(() => dataCb?.(ready));
@@ -67,12 +68,15 @@ export function createPtyHarness(spawnSpy: ReturnType<typeof vi.fn>) {
   });
 
   return {
+    /** Windows reports no pid until the process has really been created. */
+    setPid(value: number | undefined) { pid = value; },
     setAutoReady(enabled: boolean) { autoReady = enabled; },
     get current(): FakePty | null {
       return current;
     },
     reset() {
       autoReady = true;
+      pid = 1234;
       current = null;
       spawnSpy.mockClear();
     },

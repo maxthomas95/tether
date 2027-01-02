@@ -230,6 +230,48 @@ describe('LocalTransport', () => {
     expect(cb).toHaveBeenCalledWith({ exitCode: 0, signal: '15' });
   });
 
+  describe('when the process is created after spawn returns (Windows)', () => {
+    const startPending = () => {
+      platform.set('win32');
+      ptyHarness.setPid(undefined);
+      const t = new LocalTransport();
+      const exitCb = vi.fn();
+      t.onExit(exitCb);
+      return { t, exitCb, started: t.start(baseOptions()) };
+    };
+
+    it('starts once the first output arrives', async () => {
+      const { t, exitCb, started } = startPending();
+      ptyHarness.current!.emitData('hello');
+      await started;
+      expect(t.connected).toBe(true);
+      ptyHarness.current!.emitExit({ exitCode: 3 });
+      expect(exitCb).toHaveBeenCalledWith({ exitCode: 3, signal: undefined });
+    });
+
+    it('rejects a failed launch instead of reporting a session that exited', async () => {
+      const { t, exitCb, started } = startPending();
+      ptyHarness.current!.emitExit({ exitCode: 267 });
+      await expect(started).rejects.toThrow('Cannot create process, error code: 267');
+      expect(t.connected).toBe(false);
+      expect(exitCb).not.toHaveBeenCalled();
+    });
+
+    it('reports a normal exit when the process ran without any output', async () => {
+      const { exitCb, started } = startPending();
+      ptyHarness.current!.pid = 42;
+      ptyHarness.current!.emitExit({ exitCode: 0 });
+      await started;
+      expect(exitCb).toHaveBeenCalledOnce();
+    });
+
+    it('does not leave start pending when it is disposed first', async () => {
+      const { t, started } = startPending();
+      t.dispose();
+      await expect(started).rejects.toThrow('Session launch cancelled');
+    });
+  });
+
   it('write delegates to PTY when started', async () => {
     platform.set('linux');
     const t = new LocalTransport();

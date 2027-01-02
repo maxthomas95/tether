@@ -17,11 +17,6 @@ const executable = path.resolve(process.env.TETHER_E2E_APP
 const diagnosticsRoot = path.join(root, 'out', 'e2e');
 const TIMEOUT = 20_000;
 const FAKE_CLI = 'e2e-cli.cjs';
-// Quitting after a session was stopped sometimes crashes in native code once the
-// app has started shutting down. Report it without failing an unrelated
-// scenario; what was saved is still checked after the relaunch. Remove this when
-// the crash is fixed.
-const KNOWN_QUIT_CRASHES = new Set([0xC0000005, 0xC0000409]);
 
 /** Poll until `check` returns something truthy, and return it. */
 export async function until(check, description, timeout = TIMEOUT) {
@@ -123,16 +118,12 @@ export class TetherApp {
     });
   }
 
-  /** Quit through File > Exit. Any exit code but 0 or the known crash fails. */
+  /** Quit through File > Exit. Any exit code but 0 fails. */
   async quit() {
     const exited = once(this.child, 'exit');
     await this.chooseMenu('File', /^Exit/);
     const [code] = await Promise.race([exited, delay(TIMEOUT, ['timeout'], { ref: false })]);
-    if (KNOWN_QUIT_CRASHES.has(code)) {
-      console.log(`::warning title=Tether crashed while quitting::exit code 0x${code.toString(16)}`);
-    } else {
-      assert.equal(code, 0, 'the app exits cleanly');
-    }
+    assert.equal(code, 0, 'the app exits cleanly');
     await this.browser.close().catch(() => {});
   }
 

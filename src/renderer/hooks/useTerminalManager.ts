@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect, useMemo } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon, type ISearchDecorationOptions, type ISearchResultChangeEvent } from '@xterm/addon-search';
@@ -6,6 +6,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { PaneId } from '../../shared/layout-types';
 import { canWriteOsc52Clipboard, decodeOsc52Write } from '../utils/osc52';
 import { DEFAULT_TERMINAL_FONT, loadTerminalFont } from '../styles/terminal-fonts';
+import { EarlyOutput } from '../lib/early-output';
 import { isTypedText, reportPipActivity } from '../lib/pip-activity';
 import { encodeShiftEnter } from '../utils/terminal-input';
 import type { SessionInfo } from '../../shared/types';
@@ -168,6 +169,7 @@ export function useTerminalManager(
   const backgroundTerminals = useRef(new Map<string, ManagedTerminal>());
   const searchResultListeners = useRef(new Map<PaneId, Set<(event: ISearchResultChangeEvent) => void>>());
   const broadcastTargets = useRef(new Set<string>());
+  const [earlyOutput] = useState(() => new EarlyOutput());
   const win32InputModes = useRef(new Map<string, boolean>());
   const sessionCliTools = useRef(new Map<string, SessionInfo['cliTool']>());
   sessionCliTools.current = new Map(sessions.map(session => [session.id, session.cliTool ?? 'claude']));
@@ -375,8 +377,11 @@ export function useTerminalManager(
       return true;
     });
 
+    const early = earlyOutput.take(sessionId);
+    if (early) terminal.write(early);
+
     return { terminal, fitAddon, searchAddon, linksAddon };
-  }, [sendInput, sendNewline]);
+  }, [earlyOutput, sendInput, sendNewline]);
 
   // Get or create a background terminal for sessions not in any visible pane
   const getOrCreate = useCallback((sessionId: string): ManagedTerminal => {
@@ -404,17 +409,21 @@ export function useTerminalManager(
   const writeData = useCallback((sessionId: string, data: string) => {
     // Write to background terminal if exists
     const bg = backgroundTerminals.current.get(sessionId);
+    let written = false;
     if (bg) {
       bg.terminal.write(data);
+      written = true;
     }
 
     // Write to all panes showing this session
     for (const entry of panes.current.values()) {
       if (entry.sessionId === sessionId) {
         entry.terminal.write(data);
+        written = true;
       }
     }
-  }, []);
+    if (!written) earlyOutput.hold(sessionId, data);
+  }, [earlyOutput]);
 
   // Attach a terminal to a pane container
   const attachToPane = useCallback((paneId: PaneId, sessionId: string | null, container: HTMLDivElement, focusOnAttach = true) => {
