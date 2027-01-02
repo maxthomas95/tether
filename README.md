@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Tether is a Windows desktop app for running Claude Code, Codex CLI, and OpenCode side by side,<br/>
+  Tether is a Windows desktop app for running Claude Code, Codex CLI, Grok Build, Antigravity CLI, and OpenCode side by side,<br/>
   on your PC, over SSH, and in Coder workspaces.
 </p>
 
@@ -55,7 +55,7 @@ Tether puts them all in one sidebar, grouped by project, and shows you who needs
 - **Arrange it your way.** Use split panes or a free-form [canvas](src/docs/sessions.md#canvas-workspace), and save a setup as a [workspace recipe](src/docs/sessions.md#workspace-recipes).
 - **Pick up where you left off.** [Restore your workspace](src/docs/sessions.md#workspace-persistence) on launch, or [resume an old conversation](src/docs/sessions.md#resume-conversation).
 - **Watch the subagents.** Claude's [child agents](src/docs/sessions.md#subagents) appear under their session, with a transcript you can open.
-- **Know what it costs.** Track [usage](src/docs/usage-quota.md) for Claude, Codex, and local OpenCode sessions, plus Claude and Codex subscription limits.
+- **Know what it costs.** Track [usage](src/docs/usage-quota.md) for Claude, Codex, Antigravity, Grok Build, and local OpenCode sessions, plus Claude, Codex, Antigravity, and Grok subscription limits.
 - **Keep secrets out of config.** Point environment variables at [HashiCorp Vault](src/docs/vault.md).
 - **Make it yours.** Choose from 11 themes or add your own, and remap any [shortcut](src/docs/keyboard-shortcuts.md).
 - **Meet Pip.** An optional [cable gremlin](src/docs/settings.md#pip-sidebar-pet) who lives in your sidebar and reacts to your agents.

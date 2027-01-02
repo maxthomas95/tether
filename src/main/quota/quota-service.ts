@@ -2,10 +2,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createLogger } from '../logger';
-import type { AntigravityQuota, QuotaInfo, CodexQuota, ScopedQuotaWindow } from '../../shared/types';
+import type { AntigravityQuota, QuotaInfo, CodexQuota, GrokQuota, ScopedQuotaWindow } from '../../shared/types';
 import type { CodexResetResult } from '../../shared/codex-types';
 import { consumeCodexResetCredit, readCodexQuota } from '../codex/integration-service';
 import { readAntigravityQuota } from '../antigravity/quota';
+import { readGrokQuota } from '../grok/quota';
 
 const log = createLogger('quota');
 
@@ -88,6 +89,7 @@ function emptyQuota(error: string | null = null): QuotaInfo {
     error,
     codex: null,
     antigravity: null,
+    grok: null,
   };
 }
 
@@ -179,11 +181,12 @@ export class QuotaService {
   }
 
   private async collectQuota(generation: number): Promise<QuotaInfo> {
-    // Fetch Claude, Codex, and Antigravity in parallel
-    const [claudeResult, codexResult, antigravityResult] = await Promise.all([
+    // Fetch Claude, Codex, Antigravity, and Grok in parallel
+    const [claudeResult, codexResult, antigravityResult, grokResult] = await Promise.all([
       this.fetchClaude(),
       this.fetchCodex(),
       this.fetchAntigravity(),
+      this.fetchGrok(),
     ]);
     if (!this._enabled || generation !== this.generation) return this.lastQuota;
 
@@ -191,13 +194,14 @@ export class QuotaService {
       ...claudeResult,
       codex: codexResult,
       antigravity: antigravityResult,
+      grok: grokResult,
     };
 
     this.update(info);
     return info;
   }
 
-  private async fetchClaude(): Promise<Omit<QuotaInfo, 'codex' | 'antigravity'>> {
+  private async fetchClaude(): Promise<Omit<QuotaInfo, 'codex' | 'antigravity' | 'grok'>> {
     const creds = this.readClaudeCredentials();
     if (!creds) {
       return { ...emptyQuota('No Claude credentials found') };
@@ -283,6 +287,16 @@ export class QuotaService {
     }
   }
 
+  private async fetchGrok(): Promise<GrokQuota | null> {
+    const snapshot = await readGrokQuota().catch(() => null);
+    const previous = this.lastQuota.grok;
+    if (!snapshot) return previous;
+    if (snapshot.error && previous && previous.usedPercent !== null) {
+      return { ...previous, error: snapshot.error };
+    }
+    return snapshot;
+  }
+
   private async fetchCodex(): Promise<CodexQuota | null> {
     const snapshot = await readCodexQuota().catch(() => null);
     const previous = this.lastQuota.codex;
@@ -339,7 +353,7 @@ export class QuotaService {
     }
   }
 
-  private pausedClaudeQuota(creds: ClaudeCredentials, error: string): Omit<QuotaInfo, 'codex' | 'antigravity'> {
+  private pausedClaudeQuota(creds: ClaudeCredentials, error: string): Omit<QuotaInfo, 'codex' | 'antigravity' | 'grok'> {
     return {
       fiveHour: this.lastQuota.fiveHour,
       sevenDay: this.lastQuota.sevenDay,

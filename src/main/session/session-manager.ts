@@ -29,6 +29,7 @@ import { envForSession as hookEnvForSession, revokeSessionToken as revokeHookSes
 import { envForRemoteSession, detachRemoteSession } from '../cli-config/remote/remote-hook-service';
 import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
+import { grokRemoteUsageKey, grokRemoteUsageService } from '../grok/remote-usage';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
 import { remoteShells } from '../remote-files/remote-shell';
@@ -670,7 +671,16 @@ export class SessionManager {
     if (event.type !== 'session_start' && event.type !== 'turn_start') return false;
     if (!NATIVE_SESSION_ID_RE.test(nativeId)) return false;
     if (statusDetector.isHookTurnOpen(session.id)) return false;
+    const previousId = session.toolSessionId;
     session.toolSessionId = nativeId;
+    const environment = session.environmentId ? getEnvironment(session.environmentId) : null;
+    if (session.cliTool === 'grok' && (!environment || environment.type === 'local')) {
+      if (previousId) usageService.untrackSession(previousId);
+      usageService.trackSession(nativeId, session.workingDir, 'grok', session.environmentId ?? undefined);
+    } else if (session.cliTool === 'grok' && session.restartRemoteUsage) {
+      session.usageSessionId = `remote-pending:${session.id}`;
+      session.restartRemoteUsage(nativeId);
+    }
     log.info('Pane moved to another conversation', { id: session.id, cliTool: session.cliTool });
     if (session.cliTool === 'antigravity' && session.transport instanceof LocalTransport) {
       usageService.trackSession(nativeId, session.workingDir, 'antigravity', session.environmentId ?? undefined);
@@ -985,6 +995,7 @@ export class SessionManager {
       log.info('Session exited', { id, exitCode });
       session.activity = null;
       remoteUsageService.stop(id);
+      grokRemoteUsageService.stop(id);
       // A Codex rollout or Antigravity conversation is written by exit, or never.
       if (getCliAdapter(session.cliTool).finalCheckOnExit) {
         session.sessionDetect?.finalCheck();
@@ -1134,6 +1145,7 @@ export class SessionManager {
     }
 
     const remoteUsage = remote && adapter.supportsRemoteUsage === true;
+    const remoteGrokUsage = remote && cliTool === 'grok';
     if (remoteUsage) {
       // A non-secret process marker lets the side channel identify the CLI's
       // open transcript without reading or injecting PTY output.
@@ -1229,6 +1241,46 @@ export class SessionManager {
       }
     }
 
+    if (remoteGrokUsage && session.transport && this.sessions.has(id) && opts.environmentId && toolSessionId) {
+      const coder = transport instanceof CoderTransport;
+      const separator = opts.workingDir.indexOf('::');
+      let workspace = '';
+      let workingDir = opts.workingDir;
+      if (coder && separator < 0) {
+        workspace = opts.workingDir.trim();
+        workingDir = '.';
+      } else if (coder) {
+        workspace = opts.workingDir.slice(0, separator).trim();
+        workingDir = opts.workingDir.slice(separator + 2) || '.';
+      }
+      session.usageSessionId = grokRemoteUsageKey(opts.environmentId, workspace, toolSessionId);
+      session.remoteUsageStatus = 'pending';
+      let usageGeneration = 0;
+      const startRemoteGrokUsage = (nativeSessionId: string | undefined) => {
+        if (!nativeSessionId) return;
+        const generation = ++usageGeneration;
+        const isCurrentReader = () => generation === usageGeneration && this.sessions.has(id);
+        session.usageSessionId = grokRemoteUsageKey(opts.environmentId!, workspace, nativeSessionId);
+        grokRemoteUsageService.start({
+          sessionId: id,
+          nativeSessionId,
+          environmentId: opts.environmentId!,
+          workspace,
+          workingDir,
+          grokHome: resolvedEnv.GROK_HOME,
+          onStatus: status => {
+            if (!isCurrentReader() || session.remoteUsageStatus === status) return;
+            session.remoteUsageStatus = status;
+            callbacks.onUpdate?.(id, session.toInfo());
+          },
+        });
+      };
+      session.restartRemoteUsage = nativeSessionId => {
+        if (this.sessions.get(id) === session && session.transport) startRemoteGrokUsage(nativeSessionId);
+      };
+      startRemoteGrokUsage(toolSessionId);
+    }
+
     // For CLIs that mint their conversation id on first prompt, watch for it
     // locally so resume, usage, and child-agent tracking attach to this pane.
     if (transport instanceof LocalTransport && !resumeId) {
@@ -1314,6 +1366,7 @@ export class SessionManager {
       this.creatingSessions.delete(session);
       log.info('Removing session', { id });
       remoteUsageService.stop(id);
+      grokRemoteUsageService.stop(id);
       statusDetector.unregister(id);
       // Revoke any per-session hook token. No-op for local sessions (they use
       // the boot-global token); remote sessions get scoped tokens, so a
@@ -1492,6 +1545,7 @@ export class SessionManager {
     if (session?.transport) {
       log.warn('Force-killing session', { id });
       remoteUsageService.stop(id);
+      grokRemoteUsageService.stop(id);
       this.stoppingIds.add(id);
       try { session.transport.kill(); } finally { this.stoppingIds.delete(id); }
       // kill() may fire the transport's onExit synchronously; if it did, the
@@ -1534,6 +1588,7 @@ export class SessionManager {
     this.callbacksMap.clear();
     this.creatingSessions.clear();
     remoteUsageService.dispose();
+    grokRemoteUsageService.dispose();
     remoteProbeChannels.dispose();
     remoteShells.dispose();
     statusDetector.dispose();

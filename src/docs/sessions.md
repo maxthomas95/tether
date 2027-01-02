@@ -143,7 +143,7 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 |------|-------|
 | **Claude Code** | Full integration: resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection. |
 | **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures the conversation ID once the first prompt is sent, hooks-based status detection. |
-| **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions. No usage or quota tracking yet. See [Grok Build](#grok-build). |
+| **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions, local and remote usage, and plan quota. See [Grok Build](#grok-build). |
 | **Antigravity CLI** | Google's replacement for Gemini CLI. Resume (`--conversation <id>`), transcript browsing, exact status, local and remote usage/subagent tracking and `agy usage` quota limits. See [Antigravity CLI](#antigravity-cli). |
 | **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
 | **GitHub Copilot CLI** | Resume support, transcript browsing. |
@@ -156,9 +156,10 @@ You can install a CLI while Tether is open. On Windows, Tether checks for folder
 Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview). The first session opens your browser to sign in.
 
 - **Folder trust:** Grok asks once per folder whether you trust it. Your hooks, including Tether's status hooks, run only in folders you trust. With **CLI hooks** on, Grok may ask in folders where it otherwise would not.
-- **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
+- **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. Grok can also report status in the terminal stream (OSC 7501) when its `program_status` setting is on, or when default `auto` mode gets an answer to its support query. Tether answers that query. On a Windows ConPTY probe of Grok 2.0.31, default `auto` did not send reports, so hooks remain the reliable local source. SSH and Coder sessions use a report when Grok sends one, otherwise they estimate status from output.
 - **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
 - **Clearing:** when hooks are on, Tether follows `/clear` to the new conversation, so a restart resumes that one.
+- **Usage:** sessions read the conversation's `usage.json` for tokens and an API-equivalent cost. The pane strip says **Usage unavailable** until that file exists. SSH and Coder sessions read the same file on the remote host as the login user.
 - **Remote sessions:** SSH and Coder sessions resume their saved conversation ID. If it no longer exists there, Grok opens its own session picker.
 
 ### Antigravity CLI
@@ -193,13 +194,13 @@ Names of sessions that are working or want you are bold, so the quiet ones reced
 
 **Session details → Status source** shows where a session's state comes from. Tether uses the best source it has:
 
-1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later), Codex CLI and Antigravity CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set.
+1. **Reported by the CLI.** Recent versions of Claude Code (2.1.295 or later), Codex CLI and Antigravity CLI say in the terminal stream when they are working, blocked, done or back at the prompt. That needs no setup and no hooks, works the same on this PC, over SSH and in Coder, and also covers interruptions and background agents. Hover over the status dot of a blocked session to see what it asks for, when the CLI says so. tmux drops these reports, and Claude Code does not send them when `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is set. Grok Build can send the same reports; with Grok's default `auto` setting they appear only after Grok asks whether the terminal supports them. Local Grok sessions still use hooks when no report has arrived.
 2. **CLI hook.** Used when the CLI does not report its own status.
 3. **Estimated from terminal activity.** Used when there are no hooks either. A row marked **Possibly waiting** is such an estimate.
 
 State detection is passive: Tether reads a copy of the terminal stream and never filters or changes what you see. The one thing it sends by itself is the answer when a CLI asks whether the terminal understands status reports.
 
-The rest of this section is about hooks and estimates. With [CLI hooks](settings.md#cli-hooks) enabled, Claude/Codex sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions are cadence-only for now.
+The rest of this section is about hooks and estimates. With [CLI hooks](settings.md#cli-hooks) enabled, Claude, Codex, and Grok sessions get hook-grade detection on top: local sessions automatically, SSH sessions when their environment opts in via [CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts). Coder sessions stay on reported status when the CLI sends it, otherwise on terminal activity.
 
 Hook-confirmed completion and permission waits survive terminal redraws, typing
 echo and window resizing. Claude stays running while tracked subagents are
@@ -230,10 +231,10 @@ It cannot reliably distinguish a quiet model or remote subagent from an idle
 prompt. A user-owned Codex `notify` command is preserved; without Tether's notify
 or opted-in lifecycle hooks, that session uses these estimates too.
 
-Claude and Codex panes can show [usage totals from SSH and Coder hosts](usage-quota.md#ssh-and-coder-sessions)
+Claude, Codex, and Grok Build panes can show [usage totals from SSH and Coder hosts](usage-quota.md#ssh-and-coder-sessions)
 even when status hooks are off. Collection uses a separate connection and leaves
-the terminal stream untouched. **Waiting for remote usage** means the transcript
-has not been identified yet; **Last collected** means collection is temporarily
+the terminal stream untouched. **Waiting for remote usage** means the usage file
+has not been found yet; **Last collected** means collection is temporarily
 unavailable and the displayed totals may be stale.
 
 ## Managing Sessions
@@ -458,7 +459,7 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or **Session → Jump to Next Waiting**) to jump to the next session that wants you. Sessions that are stuck without you come first (a permission prompt, a question, a sign-in or an error), then estimated waits, then finished ones you haven't looked at. Within each, the oldest comes first. Repeated presses cycle through the whole queue.
 
-The pill beside **Settings** at the bottom of the sidebar shows the same queue as two numbers: **N need you** in amber and **N finished** in the accent color. Click it to open **While you were away**, which lists each session with how long ago it happened and either what it asks for or the start of its last reply. Click one to open it, or choose **Mark finished as seen** to clear the finished ones. Last replies are shown for Claude Code, Codex, and Antigravity sessions.
+The pill beside **Settings** at the bottom of the sidebar shows the same queue as two numbers: **N need you** in amber and **N finished** in the accent color. Click it to open **While you were away**, which lists each session with how long ago it happened and either what it asks for or the start of its last reply. Click one to open it, or choose **Mark finished as seen** to clear the finished ones. Last replies are shown for Claude Code, Codex, Antigravity, and Grok Build sessions, including Grok sessions on SSH and Coder.
 
 Finished work counts as seen once its terminal has been on screen while Tether was the window in use. The pill disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 

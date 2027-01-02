@@ -94,7 +94,7 @@ describe('Pip nudge feed', () => {
   it('reports quota and budget from the hooks the footers use', async () => {
     sources.quota = {
       fiveHour: { utilization: 93, resetsAt: null }, sevenDay: { utilization: 5, resetsAt: null },
-      scoped: [], subscriptionType: null, rateLimitTier: null, lastUpdated: null, error: null, codex: null,
+      scoped: [], subscriptionType: null, rateLimitTier: null, lastUpdated: null, error: null, codex: null, grok: null,
     };
     sources.usage = { daily: [] };
     await render();

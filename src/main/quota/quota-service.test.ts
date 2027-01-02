@@ -10,6 +10,7 @@ vi.mock('node:fs', () => fsMocks);
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('../codex/integration-service', () => ({ readCodexQuota: vi.fn(), consumeCodexResetCredit: vi.fn() }));
 vi.mock('../antigravity/quota', () => ({ readAntigravityQuota: vi.fn() }));
+vi.mock('../grok/quota', () => ({ readGrokQuota: vi.fn(async () => null) }));
 
 import { consumeCodexResetCredit, readCodexQuota } from '../codex/integration-service';
 import { readAntigravityQuota } from '../antigravity/quota';

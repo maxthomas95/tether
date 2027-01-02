@@ -164,6 +164,11 @@ vi.mock('../usage/usage-service', () => ({
   },
 }));
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
+vi.mock('../grok/remote-usage', () => ({
+  grokRemoteUsageKey: (environmentId: string, workspace: string, nativeSessionId: string) =>
+    `remote:${JSON.stringify([environmentId, workspace, 'grok', nativeSessionId])}`,
+  grokRemoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() },
+}));
 vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
 const claudeCli = vi.hoisted(() => ({ run: vi.fn<(args: string[]) => Promise<{ code: number | null; output: string }>>() }));
@@ -180,6 +185,7 @@ import { detectNewAntigravitySession, releaseAntigravitySessionClaim } from '../
 import { opencodeTranscriptExists } from '../opencode/transcripts';
 import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
+import { grokRemoteUsageService } from '../grok/remote-usage';
 import { buildSessionRestartOptions } from '../../renderer/utils/session-restart';
 import { statusDetector } from '../status/status-detector';
 import { PROGRAM_STATUS_REPLY } from '../status/program-status';
@@ -212,6 +218,8 @@ describe('SessionManager', () => {
     envState.type = '';
     vi.mocked(remoteUsageService.start).mockClear();
     vi.mocked(remoteUsageService.stop).mockClear();
+    vi.mocked(grokRemoteUsageService.start).mockClear();
+    vi.mocked(grokRemoteUsageService.stop).mockClear();
     vi.mocked(opencodeTranscriptExists).mockClear();
     vi.mocked(detectNewOpencodeSession).mockClear();
     vi.mocked(detectNewCodexSession).mockClear();
@@ -369,6 +377,7 @@ describe('SessionManager', () => {
       await manager.createSession({ environmentId: 'env', workingDir: 'ws::/work', cliTool: 'grok' }, callbacks());
       expect(startOptions().toolSessionId).toMatch(/^[0-9a-f-]{36}$/);
       expect(remoteUsageService.start).not.toHaveBeenCalled();
+      expect(grokRemoteUsageService.start).toHaveBeenCalled();
     });
 
     it('follows a turn through permission, completion and interruption', async () => {

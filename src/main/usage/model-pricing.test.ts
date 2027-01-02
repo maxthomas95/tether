@@ -87,6 +87,17 @@ describe('getModelPricing', () => {
     expect(getModelPricing('claude-opus-4-7')).toMatchObject({ inputPerMTok: 5, outputPerMTok: 25 });
   });
 
+  it('prices a bare Grok id from the native xAI listing', () => {
+    load({
+      'xai/grok-4.7': entry({ input: 2, output: 6, cacheRead: 0.5 }),
+      'azure_ai/grok-4.7': entry({ input: 9, output: 9 }),
+    });
+    expect(getModelPricing('grok-4.7')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6, cacheReadPerMTok: 0.5 });
+    expect(getModelPricingSource('grok-4.7')).toBe('table');
+    expect(getModelPricing('grok-4.8')).toMatchObject({ inputPerMTok: 2, outputPerMTok: 6 });
+    expect(getModelPricingSource('grok-4.8')).toBe('sibling');
+  });
+
   it('never borrows from another family or a provider-qualified key', () => {
     load({
       'claude-fable-5': entry({ input: 10, output: 50 }),

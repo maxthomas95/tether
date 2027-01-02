@@ -55,6 +55,12 @@ vi.mock('../claude/transcripts', () => ({
   readTranscriptCwd: mocks.readTranscriptCwd,
 }));
 
+vi.mock('../grok/usage-reader', () => ({
+  grokUsagePath: (sessionId: string) => `/grok/${sessionId}/usage.json`,
+  readGrokSessionUsage: () => null,
+  scanGrokUsageSessions: () => [],
+}));
+
 vi.mock('../codex/transcripts', () => ({
   scanAllCodexTranscripts: mocks.scanAllCodexTranscripts,
 }));

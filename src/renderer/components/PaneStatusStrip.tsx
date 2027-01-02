@@ -75,7 +75,8 @@ export function PaneStatusStrip({ sessionId, remoteStatus, tetherSessionId, sess
   }
 
   const model = view.stripModel ?? 'Unknown model';
-  const showTotals = view.usageAvailable || (!collectionStatus && !view.collectionUnavailable);
+  const grokWithoutUsage = session?.cliTool === 'grok' && !view.usageAvailable;
+  const showTotals = !grokWithoutUsage && (view.usageAvailable || (!collectionStatus && !view.collectionUnavailable));
   return (
     <div className="pane-status-strip" title={collectionTitle}>
       {!showTotals && (

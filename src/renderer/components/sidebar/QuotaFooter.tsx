@@ -199,8 +199,9 @@ export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, con
   const showClaude = hasClaudeData || quota.error !== null;
   const showCodex = quota.codex != null && (hasCodexData || quota.codex.error !== null);
   const showAntigravity = quota.antigravity != null && (hasAntigravityData || quota.antigravity.error !== null);
+  const showGrok = quota.grok != null && (quota.grok.usedPercent !== null || quota.grok.error !== null);
 
-  if (!showClaude && !showCodex && !showAntigravity) return null;
+  if (!showClaude && !showCodex && !showAntigravity && !showGrok) return null;
 
   return (
     <div className="quota-footer">
@@ -283,6 +284,24 @@ export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, con
 
       {/* Antigravity quota */}
       {showAntigravity && quota.antigravity && <AntigravityQuotaSection quota={quota.antigravity} />}
+
+      {showGrok && quota.grok && (
+        <div className="quota-section">
+          <div className="quota-section-header">
+            <span className="quota-provider">Grok</span>
+            {quota.grok.plan && <span className="quota-plan">{quota.grok.plan}</span>}
+          </div>
+          <QuotaBar
+            label={quota.grok.period === 'monthly' ? 'Month' : 'Week'}
+            used={quota.grok.usedPercent}
+            resetsAt={quota.grok.resetsAt}
+          />
+          {quota.grok.lastUpdated && <div className="quota-plan">
+            {quota.grok.error ? 'Last known quota' : 'Updated'} {new Date(quota.grok.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </div>}
+          {quota.grok.error && <div className="quota-error">{quota.grok.error}</div>}
+        </div>
+      )}
       <button type="button" className="quota-refresh" onClick={refresh}>Refresh</button>
       </div>}
     </div>

@@ -80,8 +80,8 @@ Tools are registered in `src/shared/cli-tools.ts`:
 - **Codex CLI** — full support including session resume (`codex resume <id>`) and transcript browsing
 - **GitHub Copilot CLI** — local session resume (`copilot --resume <id>`) and transcript browsing; no cost reader
 - **OpenCode** — local session resume (`opencode --session <id>`) and transcript browsing; read-only native SQLite step-finish usage accounting plus legacy Crush snapshots
-- **Grok Build** — session resume (`grok --resume <id>`, `--session-id`), transcript browsing and local hook status; no usage or quota reader yet
-- **Antigravity CLI** (`agy`, Google's successor to Gemini CLI) — session resume (`agy --conversation <id>`), transcript browsing and self-reported status (OSC 7501); it picks its own ids, which only local hooks or history reveal, so SSH/Coder sessions can't be resumed; no usage or quota reader yet
+- **Grok Build** — session resume (`grok --resume <id>`, `--session-id`), transcript browsing, local hook status, local and remote usage from `usage.json`, and plan quota from `grok usage --json`
+- **Antigravity CLI** (`agy`, Google's successor to Gemini CLI) — session resume (`agy --conversation <id>`), transcript browsing, self-reported status (OSC 7501), local and remote usage/subagent tracking, and `agy usage` quota
 - **Custom** — any binary the user specifies
 
 CLI flag presets are stored as strings in arrays. Multi-token flags (e.g. `--permission-mode plan`) are tokenized at the transport boundary, so single-string entries with whitespace are split into separate process args.
@@ -238,6 +238,9 @@ src/
       session-watcher.ts              # Conversation id capture when hooks are off
     grok/
       transcripts.ts                  # Grok Build conversation reader (2.x agent-host and 1.x layouts)
+      usage-reader.ts                 # Local Grok usage.json reader
+      remote-usage.ts                 # SSH/Coder Grok usage.json poll
+      quota.ts                        # Plan quota from `grok usage --json`
     coder/workspace-service.ts        # Coder CLI workspace list/create + template API lookup
     cli-maintenance/                  # Temporary native version/update terminals
     workspace-recipes/                # Recipe persistence, validation and fresh launches

@@ -33,7 +33,7 @@ On first connect to a new host, Tether shows a **Host key verification** dialog 
 
 #### CLI status hooks on remote hosts
 
-By default, SSH sessions detect waiting/idle status purely from output cadence. Enabling **Install CLI status hooks on this host** on the environment gives them the same hook-grade detection local sessions get — Claude/Codex on the host tell Tether directly when a turn finishes or input is needed.
+Claude Code, Codex, and Antigravity can report status in the terminal stream, including over SSH. Grok Build can send the same reports when its program-status setting allows it. When that report is missing, SSH sessions estimate status from output cadence. Enabling **Install CLI status hooks on this host** gives Claude and Codex the same hook-grade detection local sessions get.
 
 While sessions run on the host, Tether keeps a small stdlib-only Node helper under `~/.tether` and adds additive, Tether-tagged hook entries to `~/.claude/settings.json` and `~/.codex/config.toml` there. Events travel back over a dedicated SSH channel on the same credentials and host-key trust as the session itself — no extra ports are opened. Entries and runtime files are removed when the last session in the environment ends; if Tether crashes, the leftovers are inert (the hook exits instantly when Tether is gone) and are cleaned up on the next connect.
 

@@ -15,6 +15,7 @@ function quota(overrides: Partial<QuotaInfo> = {}): QuotaInfo {
     lastUpdated: '2026-11-10T12:00:00.000Z',
     error: null,
     codex: null,
+    grok: null,
     ...overrides,
   };
 }

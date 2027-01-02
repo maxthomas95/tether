@@ -361,7 +361,7 @@ Open **About → Export diagnostics for support** to create a zip containing a s
 
 ### Tracking
 
-Usage is read from local Claude Code and Codex CLI transcripts, Claude/Codex sessions launched through SSH or Coder, and the supported local Crush database reader attributed to OpenCode. See [Usage & Quota](usage-quota.md#how-it-works) for coverage and limitations. These display controls do not stop usage collection:
+Usage is read from local Claude Code, Codex CLI, and Antigravity transcripts, local and remote Grok Build usage files, Claude/Codex/Antigravity sessions launched through SSH or Coder, and the supported local Crush database reader attributed to OpenCode. See [Usage & Quota](usage-quota.md#how-it-works) for coverage and limitations. These display controls do not stop usage collection:
 
 - **Show per-session cost strip below terminal** — on by default.
 - **Show global usage in sidebar** — on by default.
@@ -369,7 +369,7 @@ Usage is read from local Claude Code and Codex CLI transcripts, Claude/Codex ses
 
 There is no manual resync or usage-collection toggle in Settings.
 
-Claude and Codex sessions on SSH and Coder also feed these totals. Remote
+Claude, Codex, Antigravity, and Grok Build sessions on SSH and Coder also feed these totals. Remote
 collection is independent of CLI status hooks. See [SSH and Coder usage](usage-quota.md#ssh-and-coder-sessions)
 for host requirements, sudo behavior, and the **Last collected** indicator.
 
@@ -391,7 +391,7 @@ Two buttons here — **Export as CSV…** and **Export as JSON…**. CSV is one 
 
 ### Subscription quota
 
-**Show usage quota in sidebar** is on by default. Tether can poll subscription quota and show the remaining budget in the sidebar footer. Claude quota reads Claude Code's saved access token without refreshing or modifying its sign-in, and shows as paused until Claude Code refreshes an expired token. Codex quota uses the supported Codex app-server interface instead of reading local auth tokens directly. Disable here if you're on metered API billing instead. See [Usage & Quota](usage-quota.md#quota-tracking).
+**Show usage quota in sidebar** is on by default. Tether can poll subscription quota and show the remaining budget in the sidebar footer. Claude quota reads Claude Code's saved access token without refreshing or modifying its sign-in, and shows as paused until Claude Code refreshes an expired token. Codex quota uses the supported Codex app-server interface instead of reading local auth tokens directly. Grok quota uses `grok usage --json`. Disable here if you're on metered API billing instead. See [Usage & Quota](usage-quota.md#quota-tracking).
 
 ## Sidebar panels
 

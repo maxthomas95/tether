@@ -9,7 +9,7 @@ Use this list to configure outbound access for Tether. Each CLI also makes its o
 | Your Vault server | Resolving `vault://` env-var references at session start. Only contacted when Vault integration is configured. | `src/main/vault/` |
 | Your SSH host(s) | SSH sessions and optional remote status hooks. | `src/main/transport/ssh-transport.ts`, `src/main/cli-config/` |
 | Your Coder server | Coder workspace listing, creation, and PTY exec. Only contacted when Coder integration is configured. | `src/main/transport/coder-transport.ts` |
-| `api.anthropic.com`, `platform.claude.com`, and provider endpoints used by Codex | Enabled subscription quota polling, Claude OAuth refresh, and explicit Codex account actions through the installed CLI. | `src/main/quota/quota-service.ts`, `src/main/codex/` |
+| `api.anthropic.com`, `platform.claude.com`, and provider endpoints used by Codex or Grok | Enabled subscription quota polling, Claude OAuth refresh, and explicit Codex or Grok account actions through the installed CLI. | `src/main/quota/quota-service.ts`, `src/main/codex/`, `src/main/grok/quota.ts` |
 | Configured Git provider and clone hosts | Repository browsing, creation, and cloning through GitHub, Azure DevOps, or Gitea. | `src/main/git/` |
 | Configured webhook endpoint | Optional session-state notifications. A blank URL disables them. | `src/main/notifications/` |
 | Provider endpoints used by the local Codex CLI or Claude Code, whichever you choose | Optional Pip AI quips. Sharing excerpts from submitted prompts requires separate consent for the chosen backend. | `src/main/pip/`, `src/main/codex/pip-comment-client.ts`, `src/main/claude/pip-comment-client.ts` |
