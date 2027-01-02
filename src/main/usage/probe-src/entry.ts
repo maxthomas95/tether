@@ -1,12 +1,14 @@
 import type {
   RemoteAntigravitySubagentRequest,
   RemoteCodexExecRequest,
+  RemoteGitDiffRequest,
   RemoteHealthRequest,
   RemoteSubagentRequest,
   RemoteUsageRequest,
 } from '../remote-protocol';
 import { MAX_CHUNK, type ProbeRequestBase } from './common';
 import { handleCodexExecs } from './codex-exec';
+import { handleGitDiff } from './git';
 import { handleHealth } from './health';
 import { handleAntigravitySubagents, handleClaudeSubagents } from './subagents';
 import { handleUsage } from './usage';
@@ -26,6 +28,9 @@ function handle(next: ProbeRequestBase): Record<string, unknown> {
     }
     if (next.op === 'health') {
       return handleHealth(next as RemoteHealthRequest) as unknown as Record<string, unknown>;
+    }
+    if (next.op === 'git-diff') {
+      return handleGitDiff(next as RemoteGitDiffRequest) as unknown as Record<string, unknown>;
     }
     return handleUsage(next as RemoteUsageRequest) as unknown as Record<string, unknown>;
   } catch {

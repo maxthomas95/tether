@@ -7,6 +7,8 @@ import type {
   RemoteChildRequest,
   RemoteCodexExecReply,
   RemoteCodexExecRequest,
+  RemoteGitDiffReply,
+  RemoteGitDiffRequest,
   RemoteHealthReply,
   RemoteHealthRequest,
   RemoteProbeTarget,
@@ -67,6 +69,7 @@ export interface RemoteProbeLease {
   call(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
   call(request: RemoteAntigravitySubagentRequest): Promise<RemoteAntigravitySubagentReply>;
   call(request: RemoteHealthRequest): Promise<RemoteHealthReply>;
+  call(request: RemoteGitDiffRequest): Promise<RemoteGitDiffReply>;
   release(): void;
 }
 

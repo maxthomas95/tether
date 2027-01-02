@@ -11,6 +11,8 @@ const paths = {
   broadcast: 'M3 7h16m-4-4 4 4-4 4M3 17h16m-4-4 4 4-4 4',
   folder: 'M3 7V5h6l2 2h10v13H3z',
   chevron: 'm9 5 7 7-7 7',
+  diff: 'M12 5v8M8 9h8M8 17h8',
+  terminal: 'M4 17l6-6-6-6M12 19h8',
 } as const;
 
 /** Shared chrome icons; labels belong to the control, not the decorative SVG. */

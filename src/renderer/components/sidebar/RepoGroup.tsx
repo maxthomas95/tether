@@ -1,5 +1,5 @@
 import { Fragment, useState, useRef, useEffect } from 'react';
-import { SessionItem } from './SessionItem';
+import { SessionItem, type SessionMenuItem } from './SessionItem';
 import { ChildAgentRows } from './ChildAgentRows';
 import { Icon } from '../Icon';
 import type { ChildAgentInfo, ChildAgentList } from '../../../shared/child-agents';
@@ -37,6 +37,9 @@ interface RepoGroupProps {
   onRename: (id: string, label: string) => void;
   onRemove: (id: string) => void;
   onDuplicate: (id: string) => void;
+  onOpenChanges?: (id: string) => void;
+  onToggleShell?: (id: string) => void;
+  onHandoff?: (id: string) => void;
   onResumePrevious?: (id: string) => void;
   onCliMaintenance?: (id: string) => void;
   canResumePrevious?: (session: SessionInfo) => boolean;
@@ -135,6 +138,9 @@ export function RepoGroup({
   onRename,
   onRemove,
   onDuplicate,
+  onOpenChanges,
+  onToggleShell,
+  onHandoff,
   onResumePrevious,
   onCliMaintenance,
   canResumePrevious,
@@ -408,6 +414,12 @@ export function RepoGroup({
       {(!collapsed || !showHeading) && sessions.map(session => {
         const location = paneLocations?.get(session.id);
         const children = childAgents?.get(session.id);
+        const workflowMenuItems: SessionMenuItem[] = [];
+        if (onOpenChanges) workflowMenuItems.push({ label: 'Git changes', onSelect: () => onOpenChanges(session.id) });
+        if (onToggleShell && session.state !== 'stopped' && session.state !== 'dead') {
+          workflowMenuItems.push({ label: 'Pop a shell here', onSelect: () => onToggleShell(session.id) });
+        }
+        if (onHandoff) workflowMenuItems.push({ label: 'Hand off to another CLI…', onSelect: () => onHandoff(session.id) });
         return (
           <Fragment key={session.id}>
             <SessionItem
@@ -419,6 +431,7 @@ export function RepoGroup({
               onRename={(label) => onRename(session.id, label)}
               onRemove={() => onRemove(session.id)}
               onDuplicate={() => onDuplicate(session.id)}
+              extraMenuItems={workflowMenuItems.length > 0 ? workflowMenuItems : undefined}
               onResumePrevious={onResumePrevious && canResumePrevious?.(session) ? () => onResumePrevious(session.id) : undefined}
               onCliMaintenance={onCliMaintenance ? () => onCliMaintenance(session.id) : undefined}
               showResumeBadge={showResumeBadge}

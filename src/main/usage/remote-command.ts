@@ -17,6 +17,8 @@ import {
   type RemoteChildRequest,
   type RemoteCodexExecReply,
   type RemoteCodexExecRequest,
+  type RemoteGitDiffReply,
+  type RemoteGitDiffRequest,
   type RemoteHealthReply,
   type RemoteHealthRequest,
   type RemoteSubagentReply,
@@ -49,6 +51,7 @@ export interface RemoteUsageConnection {
   poll(request: RemoteCodexExecRequest): Promise<RemoteCodexExecReply>;
   poll(request: RemoteAntigravitySubagentRequest): Promise<RemoteAntigravitySubagentReply>;
   poll(request: RemoteHealthRequest): Promise<RemoteHealthReply>;
+  poll(request: RemoteGitDiffRequest): Promise<RemoteGitDiffReply>;
   poll(request: RemoteChildRequest): Promise<RemoteChildReply>;
   /** Set once the resident reader has exited; a dead connection never recovers. */
   isDead?(): boolean;

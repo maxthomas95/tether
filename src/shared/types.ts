@@ -776,6 +776,10 @@ export interface TetherAPI {
     setGroup(sessionId: string, groupId: string | null): Promise<void>;
     /** The last thing the session's CLI said, or null when its history can't be read. */
     lastReply(sessionId: string): Promise<string | null>;
+    /** Read-only git diff for a live local, SSH, or Coder session. */
+    gitDiff(sessionId: string, mode: import('./workflows').SessionDiffMode): Promise<import('./workflows').SessionGitDiff>;
+    /** Structured handoff context (git status, diff stat, last reply) for a session. */
+    getHandoffContext(sessionId: string): Promise<import('./workflows').SessionHandoffContext | null>;
     rename(sessionId: string, label: string): Promise<void>;
     remove(sessionId: string): Promise<void>;
     sendInput(sessionId: string, data: string): void;
@@ -844,6 +848,16 @@ export interface TetherAPI {
   alwaysOn: import('./always-on').AlwaysOnAPI;
   transcripts: {
     list(workingDir: string, cliTool?: CliToolId): Promise<TranscriptInfo[]>;
+    search(query: string, cliFilter?: CliToolId | 'all'): Promise<import('./workflows').TranscriptSearchResult>;
+    preview(cliTool: CliToolId, workingDir: string, sessionId: string): Promise<import('./workflows').TranscriptPreview | null>;
+  };
+  companionShell: {
+    open(sessionId: string, cols: number, rows: number): Promise<{ ok: true; alreadyRunning: boolean; shellLabel: string }>;
+    sendInput(sessionId: string, data: string): void;
+    resize(sessionId: string, cols: number, rows: number): void;
+    kill(sessionId: string): Promise<void>;
+    onData(callback: (sessionId: string, data: string) => void): () => void;
+    onExited(callback: (sessionId: string, exitInfo: { exitCode: number; signal?: string }) => void): () => void;
   };
   subagents: {
     list(sessionId: string): Promise<import('./child-agents').ChildAgentList>;

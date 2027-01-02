@@ -34,6 +34,7 @@ vi.mock('./theme-handlers', () => ({ registerThemeHandlers: registered.record('t
 vi.mock('./remote-files-handlers', () => ({ registerRemoteFilesHandlers: registered.record('remote-files') }));
 vi.mock('./project-handlers', () => ({ registerProjectHandlers: registered.record('project') }));
 vi.mock('./always-on-handlers', () => ({ registerAlwaysOnHandlers: registered.record('always-on') }));
+vi.mock('./workflow-handlers', () => ({ registerWorkflowHandlers: registered.record('workflow') }));
 
 import { registerIpcHandlers } from './handlers';
 

@@ -9,6 +9,8 @@ import { CliToolBadge } from './CliToolBadge';
 import { PaneStatusStrip } from './PaneStatusStrip';
 import { StatusAge } from './StatusAge';
 import { TerminalSearchBar } from './TerminalSearchBar';
+import { CompanionShellDrawer } from './CompanionShellDrawer';
+import type { PaneWorkflowProps } from '../hooks/useWorkflowModals';
 import { abbreviatePath } from '../utils/paths';
 import { isEndedState, statusLook } from '../utils/session-status';
 import { Icon } from './Icon';
@@ -44,6 +46,8 @@ interface TerminalPaneProps {
   onRestartInPane?: (paneId: string, sessionId: string) => void;
   /** Files pasted into or dropped on this pane. */
   onAttachFiles?: AttachFiles;
+  /** Wave 4 per-pane workflow controls (Changes drawer + Companion shell). */
+  paneWorkflows?: PaneWorkflowProps;
 }
 
 function dropLabel(count: number, environment: EnvironmentInfo | undefined): string {
@@ -87,6 +91,7 @@ export function TerminalPane({
   onCloseSearch,
   onRestartInPane,
   onAttachFiles,
+  paneWorkflows,
 }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previousSessionIdRef = useRef<string | null>(sessionId);
@@ -286,6 +291,30 @@ export function TerminalPane({
             <StatusAge since={session.statusSince} />
           </span>
         )}
+        {sessionId && paneWorkflows && (
+          <button
+            type="button"
+            className={`terminal-pane-header-btn ${paneWorkflows.changesSessionId === sessionId ? 'terminal-pane-header-btn--active' : ''}`}
+            onClick={(e) => { e.stopPropagation(); paneWorkflows.onToggleChanges(sessionId); }}
+            title="Toggle Git changes drawer"
+            aria-label="Toggle Git changes drawer"
+            aria-pressed={paneWorkflows.changesSessionId === sessionId}
+          >
+            <Icon name="diff" />
+          </button>
+        )}
+        {sessionId && paneWorkflows && !isDead && (
+          <button
+            type="button"
+            className={`terminal-pane-header-btn ${paneWorkflows.visibleShellSessionIds.has(sessionId) ? 'terminal-pane-header-btn--active' : ''}`}
+            onClick={(e) => { e.stopPropagation(); paneWorkflows.onToggleShell(sessionId); }}
+            title="Pop a companion shell here"
+            aria-label="Pop a companion shell here"
+            aria-pressed={paneWorkflows.visibleShellSessionIds.has(sessionId)}
+          >
+            <Icon name="terminal" />
+          </button>
+        )}
         {sessionId && (
           <button
             type="button"
@@ -362,6 +391,19 @@ export function TerminalPane({
               ref={containerRef}
               className="terminal-pane-xterm"
             />
+            {sessionId && paneWorkflows?.mountedShellSessionIds.has(sessionId) && (
+              <CompanionShellDrawer
+                sessionId={sessionId}
+                session={session}
+                environment={environment}
+                visible={paneWorkflows.visibleShellSessionIds.has(sessionId)}
+                xtermTheme={paneWorkflows.xtermTheme}
+                fontFamily={paneWorkflows.terminalFontFamily}
+                fontSize={session?.fontSize ?? defaultFontSize}
+                onHide={() => paneWorkflows.onHideShell(sessionId)}
+                onKill={() => paneWorkflows.onKillShell(sessionId)}
+              />
+            )}
             {draggedCount > 0 && (
               <div className="file-drop-overlay">{dropLabel(draggedCount, environment)}</div>
             )}

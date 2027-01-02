@@ -360,18 +360,53 @@ export interface RemoteHealthReply {
   clis: RemoteHealthCliInfo[];
 }
 
+export interface RemoteGitDiffRequest {
+  id?: number;
+  op: 'git-diff';
+  workingDir: string;
+  home?: string;
+  mode: 'head' | 'since-launch' | 'working';
+  baseCommit?: string;
+}
+
+export interface RemoteGitDiffFile {
+  path: string;
+  status: 'A' | 'M' | 'D' | 'R' | 'C' | '?' | 'U';
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  patch: string;
+  truncated?: boolean;
+}
+
+export interface RemoteGitDiffReply {
+  id?: number;
+  op: 'git-diff';
+  status: 'ready';
+  isRepo: boolean;
+  branch: string | null;
+  headCommit: string | null;
+  commitsSinceLaunch: number;
+  totalAdditions: number;
+  totalDeletions: number;
+  files: RemoteGitDiffFile[];
+  truncated: boolean;
+}
+
 /** Everything the resident reader answers besides usage (requests that carry an `op`). */
 export type RemoteChildRequest =
   | RemoteSubagentRequest
   | RemoteCodexExecRequest
   | RemoteAntigravitySubagentRequest
-  | RemoteHealthRequest;
+  | RemoteHealthRequest
+  | RemoteGitDiffRequest;
 
 export type RemoteChildReply =
   | RemoteSubagentReply
   | RemoteCodexExecReply
   | RemoteAntigravitySubagentReply
-  | RemoteHealthReply;
+  | RemoteHealthReply
+  | RemoteGitDiffReply;
 
 export const REMOTE_CODEX_EXEC_MAX_THREADS = 200;
 const THREAD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
@@ -526,11 +561,59 @@ export function validateCodexExecReply(raw: unknown): RemoteCodexExecReply {
   return { id, op: 'codex-execs', status: 'ready', threads, more: r.more, now: r.now };
 }
 
+const GIT_STATUS_SET = new Set(['A', 'M', 'D', 'R', 'C', '?', 'U']);
+const MAX_GIT_DIFF_FILES = 150;
+const MAX_GIT_DIFF_PAYLOAD = 1024 * 1024;
+
+function validateGitDiffFile(entry: unknown, payload: { bytes: number }): RemoteGitDiffFile {
+  const bad = () => new Error('Invalid remote git-diff reply');
+  const f = entry as Record<string, unknown> | null;
+  if (!f || typeof f !== 'object' || !isBoundedString(f.path, 1024) || !f.path
+    || typeof f.status !== 'string' || !GIT_STATUS_SET.has(f.status)
+    || !isCount(f.additions) || !isCount(f.deletions)
+    || typeof f.binary !== 'boolean' || typeof f.patch !== 'string') throw bad();
+  payload.bytes += f.patch.length;
+  if (payload.bytes > MAX_GIT_DIFF_PAYLOAD) throw bad();
+  return {
+    path: f.path,
+    status: f.status as RemoteGitDiffFile['status'],
+    additions: f.additions,
+    deletions: f.deletions,
+    binary: f.binary,
+    patch: f.patch,
+    ...(f.truncated === true ? { truncated: true } : {}),
+  };
+}
+
+export function validateGitDiffReply(raw: unknown): RemoteGitDiffReply {
+  const bad = () => new Error('Invalid remote git-diff reply');
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object' || r.op !== 'git-diff' || r.status !== 'ready'
+    || typeof r.isRepo !== 'boolean'
+    || (r.branch !== null && !isBoundedString(r.branch, 256))
+    || (r.headCommit !== null && !isBoundedString(r.headCommit, 64))
+    || !isCount(r.commitsSinceLaunch) || !isCount(r.totalAdditions) || !isCount(r.totalDeletions)
+    || !Array.isArray(r.files) || r.files.length > MAX_GIT_DIFF_FILES
+    || typeof r.truncated !== 'boolean') throw bad();
+  const id = r.id === undefined ? undefined : r.id;
+  if (id !== undefined && typeof id !== 'number') throw bad();
+  const payload = { bytes: 0 };
+  const files = r.files.map(entry => validateGitDiffFile(entry, payload));
+  return {
+    id, op: 'git-diff', status: 'ready', isRepo: r.isRepo,
+    branch: r.branch, headCommit: r.headCommit,
+    commitsSinceLaunch: r.commitsSinceLaunch,
+    totalAdditions: r.totalAdditions, totalDeletions: r.totalDeletions,
+    files, truncated: r.truncated,
+  };
+}
+
 /** Validate any reply that names an `op`. */
 export function validateChildReply(raw: unknown): RemoteChildReply {
   const op = (raw as { op?: unknown } | null)?.op;
   if (op === 'codex-execs' || op === 'codex-exec-transcript') return validateCodexExecReply(raw);
   if (op === 'antigravity-subagents' || op === 'antigravity-subagent-transcript') return validateAntigravitySubagentReply(raw);
   if (op === 'health') return validateHealthReply(raw);
+  if (op === 'git-diff') return validateGitDiffReply(raw);
   return validateSubagentReply(raw);
 }
