@@ -13,6 +13,7 @@
     "release": "node scripts/release.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "smoke:windows": "node scripts/smoke-windows.mjs",
+    "test:e2e": "node --test scripts/e2e/scenarios.test.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:packaging": "node --test scripts/extract-zip.test.mjs scripts/release.test.mjs scripts/installer.test.mjs",
@@ -41,7 +42,7 @@
     "@xterm/xterm": "^6.0.0",
     "adm-zip": "^0.7.2",
     "marked": "^18.4.5",
-    "node-pty": "^1.1.0",
+    "node-pty": "1.2.0-beta.19",
     "ssh2": "^1.17.0",
     "uuid": "^14.0.3"
   },

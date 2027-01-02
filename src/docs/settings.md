@@ -317,7 +317,7 @@ Right-click a session in the sidebar and choose [**Mute notifications**](session
 
 ## Shortcuts
 
-App actions in [Keyboard Shortcuts](keyboard-shortcuts.md) are remappable here. Click a shortcut row, press the new chord, and it's saved immediately. Reserved chords such as **Ctrl+C** require confirmation. Terminal clipboard and mouse gestures are separate from this editor. Click **Reset all** to restore defaults.
+App actions in [Keyboard Shortcuts](keyboard-shortcuts.md) are remappable here. Click a shortcut row, press the new chord, and it's saved immediately. Reserved chords such as **Ctrl+C** require confirmation. A bound shortcut is not sent to the CLI; choose **Unbind** to let the CLI have that key. Terminal clipboard and mouse gestures are separate from this editor. Click **Reset all** to restore defaults.
 
 ## Integrations
 

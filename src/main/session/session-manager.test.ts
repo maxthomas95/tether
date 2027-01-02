@@ -836,6 +836,16 @@ describe('SessionManager', () => {
     expect(remoteUsageService.stop).toHaveBeenCalledWith(session.id);
   });
 
+  it.each([['ssh', false], ['coder', false], ['local', true]] as const)('forwards %s output from before the launch finished: %s', async (type, forwarded) => {
+    envState.type = type;
+    const cb = callbacks();
+    transportHarness.state.startImpl.mockImplementationOnce(async () => {
+      transportHarness.state.instances.at(-1)!.onData.mock.calls[0][0]('early');
+    });
+    await manager.createSession({ environmentId: 'env', cliTool: 'codex', workingDir: '/work' }, cb);
+    expect(cb.onData).toHaveBeenCalledTimes(forwarded ? 1 : 0);
+  });
+
   it('does not start collection when a remote CLI launch fails', async () => {
     envState.type = 'ssh';
     transportHarness.state.startImpl.mockRejectedValueOnce(new Error('launch failed'));

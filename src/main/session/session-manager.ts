@@ -902,9 +902,13 @@ export class SessionManager {
     assertCurrent(transport);
     session.transport = transport;
 
+    // A remote transport's output before start() resolves is Tether's own
+    // connection setup, not the CLI.
+    let remoteSetup = !(transport instanceof LocalTransport);
     transport.onData((data: string) => {
       if (!isCurrent()) return;
       statusDetector.feedData(id, data);
+      if (remoteSetup) return;
       callbacks.onData(id, data);
     });
 
@@ -1082,6 +1086,7 @@ export class SessionManager {
         resumeClaudeSessionId: cliTool === 'claude' ? resumeId : undefined,
         cloneUrl: opts.cloneUrl,
       });
+      remoteSetup = false;
       // A pending start can allocate resources after teardown already disposed
       // the transport. Its captured instance must be cleaned again on settling.
       if (!isCurrent()) throw cancellationError();

@@ -2,7 +2,8 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ITheme } from '@xterm/xterm';
 import { SplitLayout } from './components/SplitLayout';
 import { CanvasLayout } from './components/CanvasLayout';
-import { adjacentCanvasPanel, saveCanvas, visibleCanvasPanels } from './lib/canvas-layout';
+import { saveCanvas, visibleCanvasPanels } from './lib/canvas-layout';
+import { createPaneShortcuts } from './lib/pane-shortcuts';
 import { captureSplit, restoreRecipeSplit } from './lib/workspace-recipes';
 import { RepoGroup } from './components/sidebar/RepoGroup';
 import { EnvironmentGroupHeader } from './components/sidebar/EnvironmentGroupHeader';
@@ -47,7 +48,6 @@ import {
   collectVisibleSessionIds,
   generatePaneId,
   findLeaf,
-  getAdjacentPane,
   getLeaves,
   getLeafCount,
   getPaneLocationForSession,
@@ -1639,48 +1639,15 @@ export function App() {
       const target = visibleSessionAt(sidebarOrderInputsRef.current, index);
       if (target) handleActivateFromSearch(target.id);
     },
-    onNextSession: () => {
-      if (!layoutState.root) return;
-      const leaves = getLeaves(layoutState.root);
-      if (leaves.length === 0) return;
-      const idx = leaves.findIndex(l => l.id === layoutState.focusedPaneId);
-      const next = leaves[(idx + 1) % leaves.length];
-      layoutDispatch({ type: 'SET_FOCUS', paneId: next.id });
-      termManager.focusPane(next.id);
-    },
-    onPrevSession: () => {
-      if (!layoutState.root) return;
-      const leaves = getLeaves(layoutState.root);
-      if (leaves.length === 0) return;
-      const idx = leaves.findIndex(l => l.id === layoutState.focusedPaneId);
-      const prev = leaves[(idx - 1 + leaves.length) % leaves.length];
-      layoutDispatch({ type: 'SET_FOCUS', paneId: prev.id });
-      termManager.focusPane(prev.id);
-    },
+    ...createPaneShortcuts({
+      root: layoutState.root,
+      focusedPaneId: layoutState.focusedPaneId,
+      maximizedPaneId: layoutState.maximizedPaneId,
+      canvas: canvasEnabled ? canvasState : null,
+      dispatch: layoutDispatch,
+      focusPane: termManager.focusPane,
+    }),
     onNextWaiting: handleJumpToNextWaiting,
-    onFocusPaneDirection: (direction: 'left' | 'right' | 'up' | 'down') => {
-      if (!layoutState.root || !layoutState.focusedPaneId) return;
-      const neighborId = canvasEnabled ? adjacentCanvasPanel(canvasState, direction)
-        : getAdjacentPane(layoutState.root, layoutState.focusedPaneId, direction);
-      if (!neighborId) return;
-      // Un-maximize so the focus move is visible (mirrors the sidebar pane-location badge click).
-      if (layoutState.maximizedPaneId) {
-        layoutDispatch({ type: 'TOGGLE_MAXIMIZE', paneId: layoutState.maximizedPaneId });
-      }
-      layoutDispatch({ type: 'SET_FOCUS', paneId: neighborId });
-      termManager.focusPane(neighborId);
-    },
-    onSwapPaneDirection: (direction: 'left' | 'right' | 'up' | 'down') => {
-      if (!layoutState.root || !layoutState.focusedPaneId) return;
-      const neighborId = canvasEnabled ? adjacentCanvasPanel(canvasState, direction)
-        : getAdjacentPane(layoutState.root, layoutState.focusedPaneId, direction);
-      if (!neighborId) return;
-      layoutDispatch({
-        type: 'SWAP_PANES',
-        sourcePaneId: layoutState.focusedPaneId,
-        targetPaneId: neighborId,
-      });
-    },
   }), [activeSessionId, layoutState.root, layoutState.focusedPaneId, layoutState.maximizedPaneId, layoutDispatch, termManager, handleStopActive, handleActivateFromSearch, setWindowZoom, handleJumpToNextWaiting, canvasEnabled, canvasState, handleOpenTerminalSearch]);
 
   useKeyboardShortcuts(shortcutActions, resolvedBindings, maintenanceTarget === null && !workspaceRecipes.isOpen && !workspaceRecipes.busy);

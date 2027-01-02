@@ -97,6 +97,7 @@ For packaging changes, also run:
 npm run package
 npm run verify:package
 npm run smoke:windows
+npm run test:e2e
 ```
 
 The Windows smoke launches the actual package with disposable user data and a
@@ -104,6 +105,14 @@ local test CLI. It covers setup, settings persistence, ordinary terminal input,
 PTY output/resize/Stop, shutdown, and restart without CLI accounts or remote
 credentials. It uses loopback Chromium debugging only; packaged Electron
 security fuses stay enabled. CI uploads bounded test diagnostics on failure.
+
+`test:e2e` clicks through the packaged app: split panes and focus, Restart all,
+Undo, restoring a workspace, broadcast, Canvas, and more. Each scenario in
+`scripts/e2e/scenarios.test.mjs` starts Tether with its own disposable profile
+and a fake CLI. Windows open and take focus while it runs, so do not type. Set
+`TETHER_E2E_APP` to test another `Tether.exe`, such as a portable release. When a
+fix needs a manual check in the app, add a scenario for it here if you can. SSH
+and Coder hosts, native dialogs, and the taskbar are out of its reach.
 
 For documentation-only changes, check links, examples, and `git diff --check`.
 Check README, architecture/transport guidance, roadmap, and shipped help for

@@ -305,6 +305,14 @@ describe('terminal session lifecycle', () => {
     expect(original.focus).not.toHaveBeenCalled();
   });
 
+  it('writes output that arrived before the terminal existed, ahead of later output', () => {
+    api.writeData('a', '\x1b[c');
+    api.writeData('a', '\x1b[?9001h');
+    api.getOrCreate('a');
+    api.writeData('a', 'hello');
+    expect(terminal('a').write.mock.calls).toEqual([['\x1b[c\x1b[?9001h'], ['hello']]);
+  });
+
   it('searches the focused pane without writing process input and keeps the addon through detach', () => {
     const first = pane();
     api.attachToPane('left', 'a', first);
@@ -524,6 +532,15 @@ describe('terminal clipboard', () => {
     const event = new KeyboardEvent(type, { cancelable: true, ctrlKey: true, ...init });
     return { result: handler(event), prevented: event.defaultPrevented };
   }
+
+  it('keeps a key that an app shortcut already used away from the CLI', () => {
+    api.getOrCreate('a');
+    const handler = keyHandler('a');
+    const event = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, cancelable: true });
+    expect(handler(event)).toBe(true);
+    event.preventDefault();
+    expect(handler(event)).toBe(false);
+  });
 
   it('sends one modified Enter without consuming other modified Enter keys', () => {
     api.getOrCreate('a');

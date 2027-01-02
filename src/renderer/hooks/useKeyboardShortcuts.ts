@@ -13,8 +13,9 @@ export interface ShortcutActions {
   onOpenSearch: () => void;
   onFindInTerminal: () => void;
   onSwitchSession: (index: number) => void;
-  onNextSession: () => void;
-  onPrevSession: () => void;
+  /** Pane moves return false when there is no pane to move to, which leaves the key to the CLI. */
+  onNextSession: () => boolean;
+  onPrevSession: () => boolean;
   onNextWaiting: () => void;
   onToggleSidebar: () => void;
   onStopSession: () => void;
@@ -23,8 +24,8 @@ export interface ShortcutActions {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
-  onFocusPaneDirection: (direction: PaneDirection) => void;
-  onSwapPaneDirection: (direction: PaneDirection) => void;
+  onFocusPaneDirection: (direction: PaneDirection) => boolean;
+  onSwapPaneDirection: (direction: PaneDirection) => boolean;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -39,7 +40,8 @@ function hasOpenModal(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
-function dispatch(action: KeybindingAction, actions: ShortcutActions): void {
+/** Runs the action. Returns false when it had nothing to do and the key should pass through. */
+function dispatch(action: KeybindingAction, actions: ShortcutActions): boolean | void {
   switch (action) {
     case 'session.new': actions.onNewSession(); return;
     case 'session.stop': actions.onStopSession(); return;
@@ -48,8 +50,8 @@ function dispatch(action: KeybindingAction, actions: ShortcutActions): void {
     case 'sidebar.toggle': actions.onToggleSidebar(); return;
     case 'settings.open': actions.onOpenSettings(); return;
     case 'shortcuts.show': actions.onShowShortcuts(); return;
-    case 'session.next': actions.onNextSession(); return;
-    case 'session.prev': actions.onPrevSession(); return;
+    case 'session.next': return actions.onNextSession();
+    case 'session.prev': return actions.onPrevSession();
     case 'session.nextWaiting': actions.onNextWaiting(); return;
     case 'session.switch.1': actions.onSwitchSession(0); return;
     case 'session.switch.2': actions.onSwitchSession(1); return;
@@ -63,14 +65,14 @@ function dispatch(action: KeybindingAction, actions: ShortcutActions): void {
     case 'zoom.in': actions.onZoomIn(); return;
     case 'zoom.out': actions.onZoomOut(); return;
     case 'zoom.reset': actions.onZoomReset(); return;
-    case 'pane.focus.left': actions.onFocusPaneDirection('left'); return;
-    case 'pane.focus.right': actions.onFocusPaneDirection('right'); return;
-    case 'pane.focus.up': actions.onFocusPaneDirection('up'); return;
-    case 'pane.focus.down': actions.onFocusPaneDirection('down'); return;
-    case 'pane.swap.left': actions.onSwapPaneDirection('left'); return;
-    case 'pane.swap.right': actions.onSwapPaneDirection('right'); return;
-    case 'pane.swap.up': actions.onSwapPaneDirection('up'); return;
-    case 'pane.swap.down': actions.onSwapPaneDirection('down'); return;
+    case 'pane.focus.left': return actions.onFocusPaneDirection('left');
+    case 'pane.focus.right': return actions.onFocusPaneDirection('right');
+    case 'pane.focus.up': return actions.onFocusPaneDirection('up');
+    case 'pane.focus.down': return actions.onFocusPaneDirection('down');
+    case 'pane.swap.left': return actions.onSwapPaneDirection('left');
+    case 'pane.swap.right': return actions.onSwapPaneDirection('right');
+    case 'pane.swap.up': return actions.onSwapPaneDirection('up');
+    case 'pane.swap.down': return actions.onSwapPaneDirection('down');
   }
 }
 
@@ -100,8 +102,8 @@ export function useKeyboardShortcuts(
       // Arrow-key chords must not hijack native arrow behavior in
       // non-xterm editable fields (inline rename, dialog inputs).
       if (chord.includes('arrow') && isEditableTarget(e.target)) return;
-      e.preventDefault();
-      dispatch(action, actions);
+      // The terminal skips keys that are already handled (useTerminalManager).
+      if (dispatch(action, actions) !== false) e.preventDefault();
     };
 
     window.addEventListener('keydown', handler, true);
