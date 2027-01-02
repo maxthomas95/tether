@@ -635,8 +635,7 @@ textarea:focus-visible,
 }
 
 .away-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .away-item > .status-dot {
@@ -679,7 +678,7 @@ textarea:focus-visible,
 }
 
 .attention-queue-need {
-  color: var(--status-waiting);
+  color: color-mix(in srgb, var(--status-waiting) 55%, var(--text-primary));
   font-weight: 600;
 }
 
@@ -1377,14 +1376,16 @@ textarea:focus-visible,
 
 /* One column for the dots, so names line up whatever the status. */
 .session-item > .status-dot,
-.away-item > .status-dot {
+.away-item > .status-dot,
+.launcher-option > .status-dot {
   width: 11px;
   height: 11px;
 }
 
+/* Mixed with the text color: plain amber is too faint on light themes. */
 .session-status--blocked,
 .session-status--maybe {
-  color: var(--status-waiting);
+  color: color-mix(in srgb, var(--status-waiting) 55%, var(--text-primary));
 }
 
 .session-status--finished {
@@ -2454,6 +2455,11 @@ textarea:focus-visible,
   font-size: 15px;
 }
 
+/* The caret and the highlighted row show where typing goes. */
+.launcher-search > input:focus-visible {
+  box-shadow: none;
+}
+
 .launcher-search > input::placeholder {
   color: var(--text-secondary);
 }
@@ -3084,7 +3090,7 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
 .folder-picker-list {
   width: 100%;
   min-width: 0;
-  max-height: 210px;
+  height: 190px;
   margin: 0;
   padding: var(--space-1) 0;
   border: 1px solid var(--border-color);
@@ -3112,6 +3118,10 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
   cursor: pointer;
 }
 
+.folder-picker .form-hint {
+  margin-top: 0;
+}
+
 .folder-picker-row > svg {
   flex-shrink: 0;
   color: var(--text-muted);
@@ -3122,8 +3132,7 @@ summary.form-label::marker, .settings-advanced > summary::marker { color: var(--
 }
 
 .folder-picker-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .folder-picker-name {

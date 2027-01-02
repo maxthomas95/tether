@@ -232,7 +232,8 @@ export function TerminalPane({
   // The user is looking at this pane, so only a blocked session still calls out.
   const look = session ? statusLook(session) : undefined;
   const headerLabel = isPlaceholder ? 'Empty pane' : label;
-  const headerPath = isPlaceholder ? '' : path;
+  // The home folder says nothing the machine's name does not.
+  const headerPath = isPlaceholder || path === '~' ? '' : path;
   const environmentLabel = environment
     ? environment.type === 'local' ? environment.name : `${environment.type === 'ssh' ? 'SSH' : 'Coder'}: ${environment.name}`
     : session?.environmentId ? 'Unknown environment' : 'Local';
