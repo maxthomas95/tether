@@ -90,6 +90,15 @@ describe('shortcut dispatch', () => {
     }
   });
 
+  it('leaves a pane shortcut to the CLI when there is no pane to move to', async () => {
+    const bindings = Object.fromEntries(ALL_ACTIONS.map(action => [action, null])) as Record<KeybindingAction, Chord | null>;
+    bindings['pane.focus.up'] = 'alt+arrowup';
+    actions.onFocusPaneDirection = vi.fn(() => false);
+    await view.render(React.createElement(Harness, { bindings }));
+    expect((await press(window, { key: 'ArrowUp', altKey: true })).defaultPrevented).toBe(false);
+    expect(actions.onFocusPaneDirection).toHaveBeenCalledExactlyOnceWith('up');
+  });
+
   it('ignores unbound actions, unknown chords and bare modifiers', async () => {
     const bindings = Object.fromEntries(ALL_ACTIONS.map(action => [action, null])) as Record<KeybindingAction, Chord | null>;
     bindings['session.new'] = 'ctrl+n';

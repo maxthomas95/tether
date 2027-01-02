@@ -4,6 +4,8 @@ The title bar's **Find session** button opens the session switcher and displays 
 
 The app-action shortcuts below are defaults and are **remappable** in [Settings → Shortcuts](settings.md#shortcuts). Click a row, press a new chord, and it saves immediately. Reserved chords (e.g. **Ctrl+C** for copy / SIGINT) prompt for confirmation before rebinding. Clipboard shortcuts, **Shift+F10**, and mouse gestures such as **Ctrl+scroll** and **Ctrl+click** are not entries in that editor.
 
+A shortcut that Tether uses is not also sent to the CLI. For example, **Ctrl+B** toggles the sidebar and does not reach Claude Code, which uses the same key to move a running command to the background. To give a key back to the CLI, unbind or remap that shortcut in Settings. Pane shortcuts such as **Alt+Arrow** go to the CLI when there is no pane to move to.
+
 ## Session Management
 
 | Shortcut | Action |
