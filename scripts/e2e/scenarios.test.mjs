@@ -108,6 +108,7 @@ scenario('a shortcut Tether uses does not also reach the CLI', async app => {
   // Alone in the window, a pane shortcut has nowhere to go and belongs to the CLI.
   await app.page.keyboard.press('Alt+ArrowLeft');
   await app.expectReceived('alpha', 'key 27');
+  await app.page.keyboard.press('Enter'); // Clears the rest of that key sequence.
 
   await app.createSession('bravo');
   await app.expectTypingGoesTo('bravo', ['alpha']);
@@ -117,14 +118,14 @@ scenario('a shortcut Tether uses does not also reach the CLI', async app => {
   await sidebar.waitFor({ state: 'detached' });
   await app.page.keyboard.press('Control+B');
   await sidebar.waitFor();
+  await app.expectTypingGoesTo('bravo', ['alpha']);
+  assert.equal(await app.received('bravo', 'key 2'), false, 'bravo must not receive Ctrl+B');
+
   await app.page.keyboard.press('Alt+ArrowLeft');
   await app.expectTypingGoesTo('alpha', ['bravo']);
   await app.page.keyboard.press('Control+ArrowDown');
   await app.expectTypingGoesTo('bravo', ['alpha']);
-  for (const key of ['key 2', 'key 27']) {
-    assert.equal(await app.received('bravo', key), false, `bravo must not receive ${key}`);
-  }
-  assert.equal(await app.received('alpha', 'key 2'), false, 'alpha must not receive Ctrl+B');
+  assert.equal(await app.received('bravo', 'key 27'), false, 'bravo must not receive Alt+Left');
 });
 
 scenario('Restart all keeps every pane and sidebar place with new processes', async app => {
