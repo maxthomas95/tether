@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const logMocks = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn() }));
 vi.mock('../logger', () => ({ createLogger: () => logMocks }));
 
-import { getModelPricing, getModelPricingBasis, getModelPricingSource, loadPrices } from './model-pricing';
+import { calculateKnownModelCost, getModelPricing, getModelPricingBasis, getModelPricingSource, loadPrices } from './model-pricing';
 
 interface Rates { input: number; output: number; cacheRead?: number }
 
@@ -113,6 +113,21 @@ describe('getModelPricing', () => {
     expect(getModelPricing('  ')).toEqual({ inputPerMTok: 0, outputPerMTok: 0 });
     expect(logMocks.warn).not.toHaveBeenCalled();
     expect(siblingLogs()).toEqual([]);
+  });
+
+  it('strips Antigravity effort suffixes for exact table matches and marks unlisted models unpriced', () => {
+    load({
+      'claude-opus-5-5': entry({ input: 5, output: 25, cacheRead: 0.5 }),
+      'gemini/gemini-3-flash': entry({ input: 0.5, output: 3 }),
+    });
+    expect(getModelPricing('claude-opus-5-5-high')).toMatchObject({ inputPerMTok: 5, outputPerMTok: 25 });
+    expect(getModelPricingSource('claude-opus-5-5-high')).toBe('table');
+    expect(getModelPricing('gemini-3-flash')).toMatchObject({ inputPerMTok: 0.5, outputPerMTok: 3 });
+
+    const unpriced = calculateKnownModelCost('gemini-4-neon-xhigh', 100_000, 10_000, 0, 0, 50_000);
+    expect(unpriced).toEqual({ cost: 0, pricingBasis: 'unpriced' });
+    const priced = calculateKnownModelCost('claude-opus-5-5-high', 1_000_000, 0, 0, 0, 0);
+    expect(priced).toEqual({ cost: 5, pricingBasis: 'exact' });
   });
 
   it('maps pricing sources to the user-facing basis', () => {

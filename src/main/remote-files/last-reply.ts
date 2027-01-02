@@ -4,6 +4,7 @@ import type { CliToolId } from '../../shared/cli-tools';
 import { getEnvironment } from '../db/environment-repo';
 import { transcriptPath } from '../claude/transcripts';
 import { getCodexSessionsRoot } from '../codex/transcripts';
+import { antigravityTranscriptFilePath } from '../antigravity/usage-reader';
 import type { Session } from '../session/session-manager';
 import { asRecord, oneLine, parseLine, type Json } from '../transcripts/json-lines';
 import { OUTPUT_MARKER, remoteShells, type RemoteShell } from './remote-shell';
@@ -25,6 +26,10 @@ export const TAIL_SCRIPT = [
 
 /** What the assistant says in one history line, if anything. */
 function replyIn(entry: Json): string | undefined {
+  if (entry.type === 'PLANNER_RESPONSE' && entry.source === 'MODEL' && typeof entry.content === 'string') {
+    const text = entry.content.trim();
+    return text || undefined;
+  }
   const message = asRecord(entry.type === 'assistant' && !entry.isSidechain ? entry.message : entry.payload);
   if (!message || (entry.type !== 'assistant' && (message.type !== 'message' || message.role !== 'assistant'))) return undefined;
   if (!Array.isArray(message.content)) return undefined;
@@ -68,18 +73,29 @@ export function readRemoteHistory(shell: RemoteShell, cli: HistoryCli, id: strin
   return shell.run(TAIL_SCRIPT, [cli, id]);
 }
 
+async function resolveLocalHistoryPath(
+  cli: 'claude' | 'codex' | 'antigravity',
+  workingDir: string,
+  id: string,
+): Promise<string | null> {
+  if (cli === 'claude') return transcriptPath(workingDir, id);
+  if (cli === 'codex') return findCodexHistory(id);
+  return antigravityTranscriptFilePath(id);
+}
+
 /**
  * The last thing a session's CLI said, for the "While you were away" list.
  * `null` when it has no readable history, which is not an error.
  */
 export async function lastReply(session: Pick<Session, 'environmentId' | 'workingDir' | 'cliTool' | 'toolSessionId'>): Promise<string | null> {
   const { cliTool: cli, toolSessionId: id } = session;
-  if ((cli !== 'claude' && cli !== 'codex') || !id || !SESSION_ID_RE.test(id)) return null;
+  if ((cli !== 'claude' && cli !== 'codex' && cli !== 'antigravity') || !id || !SESSION_ID_RE.test(id)) return null;
   const env = session.environmentId ? getEnvironment(session.environmentId) : null;
   if (env && env.type !== 'local') {
+    if (cli === 'antigravity') return null;
     const workspace = env.type === 'coder' ? session.workingDir.split('::')[0] : '';
     return findLastReply(await remoteShells.use(env.id, workspace, shell => readRemoteHistory(shell, cli, id)));
   }
-  const file = cli === 'claude' ? transcriptPath(session.workingDir, id) : await findCodexHistory(id);
+  const file = await resolveLocalHistoryPath(cli, session.workingDir, id);
   return file ? findLastReply(await readTail(file)) : null;
 }

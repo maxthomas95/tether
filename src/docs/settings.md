@@ -135,7 +135,7 @@ Pick the font used in the sidebar, dialogs, and menus:
 
 ### Show subagents in sidebar
 
-On by default. Lists the subagents a Claude Code session (local, SSH or Coder) has started under that session, and the `codex exec` runs a session has launched (on a local session, when Codex lifecycle hooks are tracked and trusted), with their status, model and token use; click one to read its transcript in a panel docked beside the terminals. Turn it off to hide the rows, close that panel and stop Tether reading subagent files and Codex rollout files on this machine and on remote hosts (runs already found on a remote session are kept, so they are back when you turn it on again). Applies when you save. See [Subagents](sessions.md#subagents) and [Codex exec runs](sessions.md#codex-exec-runs).
+On by default. Lists the subagents a Claude Code session (local, SSH or Coder) or local Antigravity CLI session has started under that session, and the `codex exec` runs a session has launched (on a local session, when Codex lifecycle hooks are tracked and trusted), with their status, model and token use; click one to read its transcript in a panel docked beside the terminals. Turn it off to hide the rows, close that panel and stop Tether reading subagent files and Codex rollout files on this machine and on remote hosts (runs already found on a remote session are kept, so they are back when you turn it on again). Applies when you save. See [Subagents](sessions.md#subagents) and [Codex exec runs](sessions.md#codex-exec-runs).
 
 ## Terminal
 
@@ -241,7 +241,7 @@ Pick the **Default tool**, then choose a tab under **Launch defaults** (Claude C
 
 ### Claude Code, Grok Build, Antigravity CLI and OpenCode
 
-Claude and Grok have a guided model field; Antigravity has model and agent fields, and OpenCode has model (`provider/model`) and agent fields. Enter identifiers supported by the installed CLI, or clear a field to use the CLI's own configuration. Controls update the corresponding native flags and preserve unrelated flags. Incomplete or combined manual presets must be resolved under **Other flags** before guided edits can apply. Tether does not edit these tools' native configuration or request account information. Claude status hooks are controlled under **Sessions → Advanced session options**; usage for every supported CLI remains under **Usage**.
+Claude and Grok have a guided model field; Antigravity has model, reasoning effort (`--effort`), and agent fields, and OpenCode has model (`provider/model`) and agent fields. Enter identifiers supported by the installed CLI, or clear a field to use the CLI's own configuration. Controls update the corresponding native flags and preserve unrelated flags. Incomplete or combined manual presets must be resolved under **Other flags** before guided edits can apply. Tether does not edit these tools' native configuration or request account information. Claude status hooks are controlled under **Sessions → Advanced session options**; usage for every supported CLI remains under **Usage**.
 
 ### Codex
 

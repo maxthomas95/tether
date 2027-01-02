@@ -6,18 +6,20 @@ import { formatTokens, shortenModel } from './session-inspector';
 export const CHILD_AGENT_ROW_LIMIT = 20;
 
 /**
- * Claude sessions whose subagent files Tether can read: local ones from disk,
- * SSH and Coder ones through the resident remote reader, which also finds
- * their Codex exec runs.
+ * Sessions whose child-agent files Tether can read: Claude sessions on local,
+ * SSH, and Coder hosts (plus their `codex exec` runs), and local Antigravity
+ * CLI sessions via `conversation_parents`.
  */
 export function supportsChildAgents(
   session: SessionInfo,
   environmentById: ReadonlyMap<string, EnvironmentInfo>,
 ): boolean {
-  if ((session.cliTool ?? 'claude') !== 'claude') return false;
+  const cliTool = session.cliTool ?? 'claude';
+  if (cliTool !== 'claude' && cliTool !== 'antigravity') return false;
   if (!session.claudeSessionId && !session.toolSessionId) return false;
   if (!session.environmentId) return true;
   const type = environmentById.get(session.environmentId)?.type;
+  if (cliTool === 'antigravity') return type === 'local';
   return type === 'local' || type === 'ssh' || type === 'coder';
 }
 

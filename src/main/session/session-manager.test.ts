@@ -622,10 +622,10 @@ describe('SessionManager', () => {
   });
 
   it.each([
-    ['codex', detectNewCodexSession, 'codexDetectCancel'],
-    ['copilot', detectNewCopilotSession, 'copilotDetectCancel'],
-    ['opencode', detectNewOpencodeSession, 'opencodeDetectCancel'],
-  ] as const)('keeps the %s PTY running after its metadata watcher rejects', async (cliTool, detect, cancelKey) => {
+    ['codex', detectNewCodexSession],
+    ['copilot', detectNewCopilotSession],
+    ['opencode', detectNewOpencodeSession],
+  ] as const)('keeps the %s PTY running after its metadata watcher rejects', async (cliTool, detect) => {
     let reject!: (error: Error) => void;
     const promise = new Promise<string | null>((_resolve, fail) => { reject = fail; });
     vi.mocked(detect).mockReturnValueOnce({ cancel: vi.fn(), finalCheck: vi.fn(), promise });
@@ -634,7 +634,7 @@ describe('SessionManager', () => {
     reject(new Error('metadata unavailable'));
     await promise.catch(() => {});
     await Promise.resolve();
-    expect(session[cancelKey]).toBeNull();
+    expect(session.sessionDetect).toBeNull();
     expect(manager.getSession(session.id)).toBe(session);
     expect(transportHarness.state.instances[0].dispose).not.toHaveBeenCalled();
     expect(cb.onData).not.toHaveBeenCalled();
@@ -671,8 +671,7 @@ describe('SessionManager', () => {
       await vi.waitFor(() => expect(session.toolSessionId).toBe(THREAD));
       expect(usageService.trackSession).toHaveBeenCalledWith(THREAD, session.workingDir, 'codex', undefined);
       expect(cb.onUpdate).toHaveBeenCalledWith(session.id, expect.objectContaining({ id: session.id }));
-      expect(session.codexDetectCancel).toBeNull();
-      expect(session.codexDetectFinalCheck).toBeNull();
+      expect(session.sessionDetect).toBeNull();
     });
 
     it('takes the thread id from the pane\'s own hook while the watcher is still waiting', async () => {
@@ -714,7 +713,7 @@ describe('SessionManager', () => {
       const watcher = stubWatcher();
       const session = await createCodex();
       watcher.settle(null);
-      await vi.waitFor(() => expect(session.codexDetectCancel).toBeNull());
+      await vi.waitFor(() => expect(session.sessionDetect).toBeNull());
       codexHook(session.id, 'session_start', { toolSessionId: THREAD });
       expect(session.toolSessionId).toBeNull();
     });

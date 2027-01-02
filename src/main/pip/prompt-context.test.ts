@@ -32,6 +32,15 @@ describe('Pip submitted prompt context', () => {
     ]);
     expect(await readRecentPrompt(file, now)).toBeNull();
   });
+  it('uses a recent explicit Antigravity prompt and ignores model responses', async () => {
+    const now = Date.now();
+    const createdAt = new Date(now).toISOString();
+    const file = await transcript([
+      { created_at: createdAt, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Refactor the adapter layer.' },
+      { created_at: createdAt, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'DO NOT SHARE' },
+    ]);
+    expect(await readRecentPrompt(file, now)).toBe('Refactor the adapter layer.');
+  });
   it('bounds context size and tolerates a partial JSONL tail', async () => {
     const now = Date.now();
     const file = await transcript([{ timestamp: new Date(now).toISOString(), type: 'user', message: { content: 'x'.repeat(1000) } }]);

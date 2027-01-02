@@ -12,6 +12,12 @@ vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), debug: vi.fn
 vi.mock('./remote-command', async importOriginal => ({ ...await importOriginal<typeof import('./remote-command')>(), connectRemoteUsage: vi.fn() }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: vi.fn(), scanAllTranscripts: () => [], readTranscriptCwd: () => null }));
 vi.mock('../codex/transcripts', () => ({ scanAllCodexTranscripts: () => [] }));
+vi.mock('../antigravity/usage-reader', () => ({
+  antigravityTranscriptFilePath: () => null,
+  parseAntigravityJsonl: vi.fn(),
+  readAntigravitySubagentUsage: () => ({ messages: [], cursors: {}, advanced: false, rewritten: false }),
+  scanAllAntigravityTranscripts: () => [],
+}));
 vi.mock('../opencode/usage-reader', () => ({ readCrushSessions: () => [] }));
 
 const source: RemoteUsageSource = { scope: 'user-home', path: '/remote/rollout.jsonl', nativeSessionId: 'native', identity: 'inode' };

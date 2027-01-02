@@ -65,3 +65,24 @@ it('shows the Claude section from a scoped limit alone and skips unknown reading
     await act(async () => root.unmount());
   }
 });
+
+it('shows Antigravity quota groups and remaining percentages alongside Claude', async () => {
+  const { container, root } = await renderFooter(quota({
+    antigravity: {
+      buckets: [
+        { id: 'gemini-5h', group: 'Gemini Models', window: '5h', usedPercent: 5, resetsAt: null },
+        { id: '3p-5h', group: 'Claude and GPT models', window: '5h', usedPercent: 20, resetsAt: null },
+      ],
+      lastUpdated: '2027-01-02T05:30:00Z',
+      error: null,
+    },
+  }));
+  try {
+    expect(container.textContent).toContain('Antigravity');
+    expect(container.textContent).toContain('Gemini Models');
+    expect(container.textContent).toContain('95% left');
+    expect(container.textContent).toContain('80% left');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

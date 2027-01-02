@@ -6,6 +6,7 @@ import type { SessionUsage } from '../../shared/types';
 import type { DbData } from '../db/database';
 import type { scanAllTranscripts, readTranscriptCwd } from '../claude/transcripts';
 import type { scanAllCodexTranscripts } from '../codex/transcripts';
+import type { scanAllAntigravityTranscripts, readAntigravitySubagentUsage, antigravityTranscriptFilePath } from '../antigravity/usage-reader';
 import type { readCrushSessions } from '../opencode/usage-reader';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
@@ -36,6 +37,9 @@ const mocks = vi.hoisted(() => ({
   scanAllTranscripts: vi.fn<typeof scanAllTranscripts>(() => []),
   readTranscriptCwd: vi.fn<typeof readTranscriptCwd>(() => null),
   scanAllCodexTranscripts: vi.fn<typeof scanAllCodexTranscripts>(() => []),
+  scanAllAntigravityTranscripts: vi.fn<typeof scanAllAntigravityTranscripts>(() => []),
+  readAntigravitySubagentUsage: vi.fn<typeof readAntigravitySubagentUsage>(() => ({ messages: [], cursors: {}, advanced: false, rewritten: false })),
+  antigravityTranscriptFilePath: vi.fn<typeof antigravityTranscriptFilePath>(() => null),
   readCrushSessions: vi.fn<typeof readCrushSessions>(() => []),
 }));
 
@@ -55,6 +59,16 @@ vi.mock('../codex/transcripts', () => ({
   scanAllCodexTranscripts: mocks.scanAllCodexTranscripts,
 }));
 
+vi.mock('../antigravity/usage-reader', async importOriginal => {
+  const actual = await importOriginal<typeof import('../antigravity/usage-reader')>();
+  return {
+    ...actual,
+    antigravityTranscriptFilePath: mocks.antigravityTranscriptFilePath,
+    scanAllAntigravityTranscripts: mocks.scanAllAntigravityTranscripts,
+    readAntigravitySubagentUsage: mocks.readAntigravitySubagentUsage,
+  };
+});
+
 vi.mock('../opencode/usage-reader', () => ({
   readCrushSessions: mocks.readCrushSessions,
 }));
@@ -72,6 +86,9 @@ beforeEach(() => {
   mocks.readTranscriptCwd.mockReset();
   mocks.readTranscriptCwd.mockReturnValue(null);
   mocks.scanAllCodexTranscripts.mockReturnValue([]);
+  mocks.scanAllAntigravityTranscripts.mockReturnValue([]);
+  mocks.readAntigravitySubagentUsage.mockReset().mockReturnValue({ messages: [], cursors: {}, advanced: false, rewritten: false });
+  mocks.antigravityTranscriptFilePath.mockReset().mockReturnValue(null);
   mocks.readCrushSessions.mockReturnValue([]);
 });
 
@@ -815,6 +832,99 @@ describe('startup backfill of Codex and legacy Crush usage', () => {
       expect(updates).toHaveBeenCalledTimes(1);
     } finally {
       service.stop();
+    }
+  });
+
+  it('tracks local Antigravity transcripts, backfills appends, and merges subagent usage without clobbering context', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-agy-usage-'));
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    const filePath = path.join(dir, 'transcript_full.jsonl');
+    const step = (responseId: string, model: string, input: number, cacheRead: number, output: number, createdAt: string) => JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      response_id: responseId,
+      model,
+      input_tokens: input,
+      cache_read_tokens: cacheRead,
+      output_tokens: output,
+      created_at: createdAt,
+    }) + '\n';
+
+    fs.writeFileSync(
+      filePath,
+      step('resp-1', 'gemini-4-neon-xhigh', 1000, 4000, 200, '2026-11-01T10:00:00Z')
+        + step('resp-1b', 'gemini-99-unlisted-xhigh', 100, 0, 50, '2026-11-01T10:00:30Z'),
+    );
+    mocks.antigravityTranscriptFilePath.mockImplementation(id => id === sessionId ? filePath : null);
+    mocks.scanAllAntigravityTranscripts.mockImplementation(() => [{
+      sessionId,
+      workingDir: dir,
+      filePath,
+      size: fs.statSync(filePath).size,
+    }]);
+
+    const service = new UsageService();
+    try {
+      service.trackSession(sessionId, dir, 'antigravity');
+      const initial = service.getSessionUsage(sessionId);
+      expect(initial).toMatchObject({
+        cliTool: 'antigravity',
+        inputTokens: 1100,
+        cacheReadTokens: 4000,
+        outputTokens: 250,
+        currentModel: 'gemini-99-unlisted-xhigh',
+        contextUsedTokens: 100,
+        messageCount: 2,
+      });
+      expect(initial?.totalCost).toBeGreaterThan(0);
+      expect(initial?.models.find(m => m.model === 'gemini-4-neon-xhigh')).toMatchObject({ pricingBasis: 'exact' });
+      expect(initial?.models.find(m => m.model === 'gemini-99-unlisted-xhigh')).toMatchObject({ pricingBasis: 'unpriced', cost: 0 });
+      expect(service.getLocalTranscriptPath(sessionId)).toBe(filePath);
+      const initialCost = initial!.totalCost;
+
+      // Subagent usage merges into totals while preserving parent currentModel and contextUsedTokens
+      mocks.readAntigravitySubagentUsage.mockReturnValueOnce({
+        messages: [{
+          model: 'claude-sonnet-4-5-high',
+          pricingBasis: 'exact',
+          inputTokens: 500,
+          outputTokens: 100,
+          cacheCreation5m: 0,
+          cacheCreation1h: 0,
+          cacheReadTokens: 0,
+          timestamp: '2026-11-01T10:01:00Z',
+          cost: 0.003,
+        }],
+        cursors: { '22222222-2222-4222-8222-222222222222': { offset: 120, lastResponseKey: 'resp-sub-1' } },
+        advanced: true,
+        rewritten: false,
+      });
+      await service.refresh(sessionId);
+      const withSubagent = service.getSessionUsage(sessionId);
+      expect(withSubagent).toMatchObject({
+        inputTokens: 1600,
+        outputTokens: 350,
+        currentModel: 'gemini-99-unlisted-xhigh',
+        contextUsedTokens: 100,
+        messageCount: 3,
+      });
+      expect(withSubagent?.totalCost).toBeCloseTo(initialCost + 0.003, 6);
+
+      // Appended parent step is read incrementally via backfill
+      fs.appendFileSync(filePath, step('resp-2', 'claude-sonnet-4-5-high', 200, 300, 50, '2026-11-02T09:00:00Z'));
+      backfill(service);
+      const afterAppend = service.getSessionUsage(sessionId);
+      expect(afterAppend).toMatchObject({
+        inputTokens: 1800,
+        cacheReadTokens: 4300,
+        outputTokens: 400,
+        currentModel: 'claude-sonnet-4-5-high',
+        contextUsedTokens: 500,
+        messageCount: 4,
+      });
+      expect(service.getAll().daily.map(d => d.date)).toEqual(['2026-11-02', '2026-11-01']);
+    } finally {
+      service.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

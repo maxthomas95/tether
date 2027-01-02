@@ -26,14 +26,25 @@ export function summarizeQuota(quota: QuotaInfo): QuotaSummary[] {
     { window: '7 days', used: quota.sevenDay.utilization, resetsAt: quota.sevenDay.resetsAt },
     ...(quota.scoped ?? []).map(scope => ({ window: `${scope.label}, 7 days`, used: scope.utilization, resetsAt: scope.resetsAt })),
   ], quota.error);
-  const { codex } = quota;
-  if (!codex) return claude;
-  const limits: Limit[] = codex.buckets?.length
-    ? codex.buckets.flatMap(bucket => [[bucket.primary, 'Primary'], [bucket.secondary, 'Secondary']] as const)
-      .flatMap(([limit, name]) => limit ? [{ window: quotaWindowLabel(limit.windowMinutes, name), used: limit.usedPercent, resetsAt: limit.resetsAt }] : [])
-    : [
-      { window: 'Primary', used: codex.primary.usedPercent, resetsAt: codex.primary.resetAt },
-      { window: 'Secondary', used: codex.secondary.usedPercent, resetsAt: codex.secondary.resetAt },
-    ];
-  return [...claude, ...summarize('Codex', limits, codex.error)];
+  const out = [...claude];
+  const { codex, antigravity } = quota;
+  if (codex) {
+    const limits: Limit[] = codex.buckets?.length
+      ? codex.buckets.flatMap(bucket => [[bucket.primary, 'Primary'], [bucket.secondary, 'Secondary']] as const)
+        .flatMap(([limit, name]) => limit ? [{ window: quotaWindowLabel(limit.windowMinutes, name), used: limit.usedPercent, resetsAt: limit.resetsAt }] : [])
+      : [
+        { window: 'Primary', used: codex.primary.usedPercent, resetsAt: codex.primary.resetAt },
+        { window: 'Secondary', used: codex.secondary.usedPercent, resetsAt: codex.secondary.resetAt },
+      ];
+    out.push(...summarize('Codex', limits, codex.error));
+  }
+  if (antigravity) {
+    const limits: Limit[] = antigravity.buckets.map(bucket => ({
+      window: `${bucket.group}, ${bucket.window}`,
+      used: bucket.usedPercent,
+      resetsAt: bucket.resetsAt,
+    }));
+    out.push(...summarize('Antigravity', limits, antigravity.error));
+  }
+  return out;
 }

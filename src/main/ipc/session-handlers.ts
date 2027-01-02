@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import { sessionManager, findVaultRefInSession, type Session } from '../session/session-manager';
 import { usageService } from '../usage/usage-service';
+import { getCliAdapter } from '../cli/adapters';
 import { getEnvironment } from '../db/environment-repo';
 import { getStatus as getVaultStatus } from '../vault/vault-auth';
 import { createLogger } from '../logger';
@@ -47,7 +48,7 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
         usageService.untrackSession(s.claudeSessionId);
       }
       if (s?.cliTool && s.cliTool !== 'claude' && s.toolSessionId && !s.usageSessionId &&
-        (s.cliTool !== 'opencode' || isLocalEnvironment(s.environmentId))) {
+        (!getCliAdapter(s.cliTool).localOnlyUsage || isLocalEnvironment(s.environmentId))) {
         usageService.untrackSession(s.toolSessionId);
       }
     },
@@ -67,10 +68,10 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
       usageService.trackSession(session.claudeSessionId, session.workingDir, 'claude', session.environmentId ?? undefined);
     }
 
-    // The OpenCode usage reader is local-only. Fresh local sessions get
-    // tracked from the session-manager's detect callback once the id lands.
-    if (session.cliTool === 'opencode' && session.toolSessionId && isLocalEnvironment(session.environmentId)) {
-      usageService.trackSession(session.toolSessionId, session.workingDir, 'opencode', session.environmentId ?? undefined);
+    // Local-only usage readers (OpenCode, Antigravity). Fresh local sessions
+    // get tracked from session-manager once their native id is discovered.
+    if (getCliAdapter(session.cliTool).localOnlyUsage && session.toolSessionId && isLocalEnvironment(session.environmentId)) {
+      usageService.trackSession(session.toolSessionId, session.workingDir, session.cliTool, session.environmentId ?? undefined);
     }
 
     return session;
@@ -171,28 +172,7 @@ export function registerSessionHandlers(ctx: HandlerContext): LaunchSession {
   });
 
   ipc.handle(IPC.TRANSCRIPTS_LIST, async (_event, workingDir: string, cliTool: CliToolId = 'claude') => {
-    if (cliTool === 'codex') {
-      const { listCodexTranscripts } = await import('../codex/transcripts');
-      return listCodexTranscripts(workingDir);
-    }
-    if (cliTool === 'copilot') {
-      const { listCopilotTranscripts } = await import('../copilot/transcripts');
-      return listCopilotTranscripts(workingDir);
-    }
-    if (cliTool === 'opencode') {
-      const { listOpencodeTranscripts } = await import('../opencode/transcripts');
-      return listOpencodeTranscripts(workingDir);
-    }
-    if (cliTool === 'grok') {
-      const { listGrokTranscripts } = await import('../grok/transcripts');
-      return listGrokTranscripts(workingDir);
-    }
-    if (cliTool === 'antigravity') {
-      const { listAntigravityTranscripts } = await import('../antigravity/transcripts');
-      return listAntigravityTranscripts(workingDir);
-    }
-    const { listTranscripts } = await import('../claude/transcripts');
-    return listTranscripts(workingDir);
+    return (await getCliAdapter(cliTool).listTranscripts?.(workingDir)) ?? [];
   });
 
   return launchSession;

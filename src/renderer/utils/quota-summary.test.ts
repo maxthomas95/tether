@@ -26,3 +26,22 @@ it('adds Codex from its legacy windows', () => {
   const codex = { primary: { usedPercent: 5, resetAt: 'p' }, secondary: { usedPercent: 70, resetAt: 's' }, error: null } as unknown as QuotaInfo['codex'];
   expect(summarizeQuota(quota({ codex }))[1]).toEqual({ provider: 'Codex', used: 70, resetsAt: 's', window: 'Secondary', error: null });
 });
+
+it('adds Antigravity from its tightest model group bucket', () => {
+  const antigravity = {
+    buckets: [
+      { id: 'gemini-weekly', group: 'Gemini Models', window: '7d', usedPercent: 2, resetsAt: 'w' },
+      { id: 'gemini-5h', group: 'Gemini Models', window: '5h', usedPercent: 18, resetsAt: 'h' },
+      { id: '3p-5h', group: 'Claude and GPT models', window: '5h', usedPercent: 0, resetsAt: null },
+    ],
+    lastUpdated: '2027-01-02T05:30:00Z',
+    error: null,
+  };
+  expect(summarizeQuota(quota({ antigravity })).at(-1)).toEqual({
+    provider: 'Antigravity',
+    used: 18,
+    resetsAt: 'h',
+    window: 'Gemini Models, 5h',
+    error: null,
+  });
+});

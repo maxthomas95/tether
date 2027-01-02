@@ -2,9 +2,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createLogger } from '../logger';
-import type { QuotaInfo, CodexQuota, ScopedQuotaWindow } from '../../shared/types';
+import type { AntigravityQuota, QuotaInfo, CodexQuota, ScopedQuotaWindow } from '../../shared/types';
 import type { CodexResetResult } from '../../shared/codex-types';
 import { consumeCodexResetCredit, readCodexQuota } from '../codex/integration-service';
+import { readAntigravityQuota } from '../antigravity/quota';
 
 const log = createLogger('quota');
 
@@ -86,6 +87,7 @@ function emptyQuota(error: string | null = null): QuotaInfo {
     lastUpdated: null,
     error,
     codex: null,
+    antigravity: null,
   };
 }
 
@@ -177,24 +179,25 @@ export class QuotaService {
   }
 
   private async collectQuota(generation: number): Promise<QuotaInfo> {
-
-    // Fetch Claude and Codex in parallel
-    const [claudeResult, codexResult] = await Promise.all([
+    // Fetch Claude, Codex, and Antigravity in parallel
+    const [claudeResult, codexResult, antigravityResult] = await Promise.all([
       this.fetchClaude(),
       this.fetchCodex(),
+      this.fetchAntigravity(),
     ]);
     if (!this._enabled || generation !== this.generation) return this.lastQuota;
 
     const info: QuotaInfo = {
       ...claudeResult,
       codex: codexResult,
+      antigravity: antigravityResult,
     };
 
     this.update(info);
     return info;
   }
 
-  private async fetchClaude(): Promise<Omit<QuotaInfo, 'codex'>> {
+  private async fetchClaude(): Promise<Omit<QuotaInfo, 'codex' | 'antigravity'>> {
     const creds = this.readClaudeCredentials();
     if (!creds) {
       return { ...emptyQuota('No Claude credentials found') };
@@ -307,6 +310,18 @@ export class QuotaService {
     };
   }
 
+  private async fetchAntigravity(): Promise<AntigravityQuota | null> {
+    const result = await readAntigravityQuota().catch(() => ({ status: 'error' as const, error: 'Could not read Antigravity quota.' }));
+    const previous = this.lastQuota.antigravity ?? null;
+    if (result.status === 'ready') return result.quota;
+    if (result.status === 'unavailable' && !previous) return null;
+    return {
+      buckets: previous?.buckets ?? [],
+      lastUpdated: previous?.lastUpdated ?? null,
+      error: result.status === 'error' ? result.error : 'Antigravity quota is unavailable. Open Antigravity CLI to sign in.',
+    };
+  }
+
   private readClaudeCredentials(): ClaudeCredentials | null {
     try {
       const raw = fs.readFileSync(CLAUDE_CREDENTIALS_PATH, 'utf-8');
@@ -324,7 +339,7 @@ export class QuotaService {
     }
   }
 
-  private pausedClaudeQuota(creds: ClaudeCredentials, error: string): Omit<QuotaInfo, 'codex'> {
+  private pausedClaudeQuota(creds: ClaudeCredentials, error: string): Omit<QuotaInfo, 'codex' | 'antigravity'> {
     return {
       fiveHour: this.lastQuota.fiveHour,
       sevenDay: this.lastQuota.sevenDay,

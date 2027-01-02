@@ -15,16 +15,9 @@ import { getEnvironment } from '../db/environment-repo';
 import { getProfile } from '../db/profile-repo';
 import { decryptEnvVarsRecord } from '../db/secret-storage';
 import { isVaultRef, resolveAll } from '../vault/vault-resolver';
-import { transcriptExists } from '../claude/transcripts';
-import { codexTranscriptExists } from '../codex/transcripts';
-import { claimCodexSessionId, detectNewCodexSession, releaseCodexSessionClaim } from '../codex/session-watcher';
-import { copilotTranscriptExists } from '../copilot/transcripts';
-import { detectNewCopilotSession, releaseCopilotSessionClaim } from '../copilot/session-watcher';
-import { getGrokHome, grokTranscriptExists } from '../grok/transcripts';
-import { antigravityTranscriptExists } from '../antigravity/transcripts';
-import { detectNewAntigravitySession, releaseAntigravitySessionClaim } from '../antigravity/session-watcher';
-import { opencodeTranscriptExists } from '../opencode/transcripts';
-import { detectNewOpencodeSession, releaseOpencodeSessionClaim } from '../opencode/session-watcher';
+import { claimCodexSessionId } from '../codex/session-watcher';
+import { getCliAdapter } from '../cli/adapters';
+import type { DetectHandle } from './detect-new-session';
 import type { SessionState, SessionInfo, CreateSessionOptions, CliToolId, SessionExitInfo, WaitingReason } from '../../shared/types';
 import { CLI_TOOL_REGISTRY, getCliBinary, getCodexLaunchSettings, toolSupportsResume } from '../../shared/cli-tools';
 import { normalizeGroupId } from '../../shared/session-groups';
@@ -198,18 +191,10 @@ export class Session {
   /** Independent of detector state and the user's separate notification mute. */
   parked = false;
   groupId: string | undefined;
-  /** Active codex session-id watcher, so we can cancel on removal. */
-  codexDetectCancel: (() => void) | null = null;
-  /** Ends the codex watcher after one last look, once the CLI has exited. */
-  codexDetectFinalCheck: (() => void) | null = null;
+  /** Active local session-id watcher (for CLIs that mint an id on first prompt). */
+  sessionDetect: DetectHandle | null = null;
   /** Passive lifecycle metadata from Codex hooks. */
   activity: CodexSessionActivity | null = null;
-  /** Active copilot session-id watcher, so we can cancel on removal. */
-  copilotDetectCancel: (() => void) | null = null;
-  /** Active antigravity session-id watcher; only used when hooks can't report the id. */
-  antigravityDetect: ReturnType<typeof detectNewAntigravitySession> | null = null;
-  /** Active opencode session-id watcher, so we can cancel on removal. */
-  opencodeDetectCancel: (() => void) | null = null;
   readonly worktreeOf: string | null;
   /** Allowlisted launch metadata; never retain arbitrary flags or environment values. */
   launchProfileName?: string;
@@ -687,7 +672,11 @@ export class SessionManager {
     if (statusDetector.isHookTurnOpen(session.id)) return false;
     session.toolSessionId = nativeId;
     log.info('Pane moved to another conversation', { id: session.id, cliTool: session.cliTool });
+    if (session.cliTool === 'antigravity' && session.transport instanceof LocalTransport) {
+      usageService.trackSession(nativeId, session.workingDir, 'antigravity', session.environmentId ?? undefined);
+    }
     this.callbacksMap.get(session.id)?.onUpdate?.(session.id, session.toInfo());
+    this.notifyLifecycle(o => o.onStateChanged?.(session));
     return true;
   }
 
@@ -849,7 +838,8 @@ export class SessionManager {
     const threadId = metadata.toolSessionId;
     if (metadata.agentId || !threadId || !NATIVE_SESSION_ID_RE.test(threadId)) return;
     if (!claimCodexSessionId(threadId)) return;
-    session.codexDetectCancel?.();
+    session.sessionDetect?.cancel();
+    session.sessionDetect = null;
     log.info('Codex session id reported by hook', { id: session.id });
     this.attachCodexSessionId(session, threadId);
   }
@@ -870,7 +860,7 @@ export class SessionManager {
 
     const metadata = sanitizeCodexLifecycleMetadata(event.payload);
     if (!metadata) return false;
-    if (!session.toolSessionId && session.codexDetectCancel) {
+    if (!session.toolSessionId && session.sessionDetect) {
       this.adoptCodexThread(session, event.type as CodexLifecycleEventType, metadata);
     }
     if (
@@ -995,9 +985,10 @@ export class SessionManager {
       log.info('Session exited', { id, exitCode });
       session.activity = null;
       remoteUsageService.stop(id);
-      // A Codex rollout is written by the time its CLI exits, or never.
-      session.codexDetectFinalCheck?.();
-      session.antigravityDetect?.finalCheck();
+      // A Codex rollout or Antigravity conversation is written by exit, or never.
+      if (getCliAdapter(session.cliTool).finalCheckOnExit) {
+        session.sessionDetect?.finalCheck();
+      }
       const requestedStop = this.stoppingIds.has(id);
       statusDetector.markExited(id, requestedStop ? 0 : exitCode);
       session.transport = null;
@@ -1079,57 +1070,25 @@ export class SessionManager {
 
     // Decide on the tool-native session id. Only local sessions can verify
     // on-disk history; SSH/Coder history is remote and transport-specific.
+    const adapter = getCliAdapter(cliTool);
     let toolSessionId: string | undefined;
     let resumeId: string | undefined;
     const requestedResumeId = opts.resumeToolSessionId || (cliTool === 'claude' ? opts.resumeClaudeSessionId : undefined);
     if (toolSupportsResume(cliTool) && transport instanceof LocalTransport) {
-      if (cliTool === 'claude' && requestedResumeId && transcriptExists(opts.workingDir, requestedResumeId)) {
-        // Resume the existing transcript and reuse the same id going forward.
+      if (requestedResumeId && await adapter.transcriptExists?.(opts.workingDir, requestedResumeId, resolvedEnv)) {
         resumeId = requestedResumeId;
         toolSessionId = requestedResumeId;
         session.resumed = true;
-      } else if (cliTool === 'claude') {
-        // Fresh Claude session: pin a new id so we can resume it next launch.
+      } else if (adapter.assignsIdBeforeLaunch) {
         toolSessionId = uuidv4();
-      }
-      session.claudeSessionId = cliTool === 'claude' ? toolSessionId || null : null;
-      if (cliTool === 'codex' && requestedResumeId && codexTranscriptExists(opts.workingDir, requestedResumeId)) {
-        resumeId = requestedResumeId;
-        toolSessionId = requestedResumeId;
-        session.resumed = true;
-      }
-      if (cliTool === 'copilot' && requestedResumeId && copilotTranscriptExists(opts.workingDir, requestedResumeId)) {
-        resumeId = requestedResumeId;
-        toolSessionId = requestedResumeId;
-        session.resumed = true;
-      }
-      // OpenCode's local history check shells out to `opencode session list`.
-      // Verify the saved conversation before resuming; the CLI's handling of
-      // missing ids can vary between versions.
-      if (cliTool === 'opencode' && requestedResumeId && await opencodeTranscriptExists(opts.workingDir, requestedResumeId, resolvedEnv)) {
-        resumeId = requestedResumeId;
-        toolSessionId = requestedResumeId;
-        session.resumed = true;
-      }
-      if (cliTool === 'grok') {
-        if (requestedResumeId && grokTranscriptExists(opts.workingDir, requestedResumeId, getGrokHome(resolvedEnv))) {
-          resumeId = requestedResumeId;
-          session.resumed = true;
-        }
-        // Like Claude, a fresh Grok conversation takes an id we choose.
-        toolSessionId = resumeId ?? uuidv4();
-      }
-      if (cliTool === 'antigravity' && requestedResumeId && antigravityTranscriptExists(requestedResumeId)) {
-        resumeId = requestedResumeId;
-        toolSessionId = requestedResumeId;
-        session.resumed = true;
       }
       if (requestedResumeId && !resumeId) session.resumeOutcome = 'fresh';
       session.toolSessionId = toolSessionId || null;
+      session.claudeSessionId = cliTool === 'claude' ? toolSessionId || null : null;
     }
 
     const remote = !(transport instanceof LocalTransport);
-    if (remote && (cliTool === 'claude' || cliTool === 'codex' || cliTool === 'opencode' || cliTool === 'grok' || cliTool === 'antigravity')) {
+    if (remote && adapter.supportsRemoteResume) {
       // Remote history belongs to the remote CLI, not this machine. Pass the
       // exact saved id through and let the CLI report missing history rather
       // than silently opening an unrelated conversation.
@@ -1138,7 +1097,7 @@ export class SessionManager {
         toolSessionId = requestedResumeId;
         // Remote CLIs can start fresh even with a saved id. Never claim success from the request alone.
         session.resumeOutcome = 'requested';
-      } else if (cliTool === 'claude' || cliTool === 'grok') {
+      } else if (adapter.assignsIdBeforeLaunch) {
         toolSessionId = uuidv4();
       }
       session.toolSessionId = toolSessionId || null;
@@ -1266,93 +1225,45 @@ export class SessionManager {
       }
     }
 
-    // Codex doesn't accept a pre-assigned session id — it mints one and writes
-    // it to a new jsonl under ~/.codex/sessions once the first prompt is sent.
-    // Watch for that file so we can resume *this* conversation on next launch
-    // instead of guessing "whatever was latest in the folder". The watch lasts
-    // until the file appears or the CLI exits; a Codex hook can supply the id
-    // sooner.
-    if (cliTool === 'codex' && transport instanceof LocalTransport && !resumeId) {
-      const handle = detectNewCodexSession({ workingDir: opts.workingDir });
-      session.codexDetectCancel = handle.cancel;
-      session.codexDetectFinalCheck = handle.finalCheck;
-      handle.promise.then((detectedId) => {
-        session.codexDetectCancel = null;
-        session.codexDetectFinalCheck = null;
-        if (!detectedId) return;
-        if (!this.sessions.has(session.id) || session.toolSessionId) {
-          // Removed meanwhile, or a hook already named this pane's thread.
-          if (session.toolSessionId !== detectedId) releaseCodexSessionClaim(detectedId);
-          return;
-        }
-        this.attachCodexSessionId(session, detectedId);
-      }).catch(() => {
-        session.codexDetectCancel = null;
-        session.codexDetectFinalCheck = null;
-        log.warn('Could not attach detected Codex session metadata');
-      });
-    }
-
-    // Copilot mints its session UUID at spawn (the dirname under
-    // ~/.copilot/session-state/). Watch for the new dir so we can resume this
-    // exact conversation later instead of opening copilot's own picker.
-    if (cliTool === 'copilot' && transport instanceof LocalTransport && !resumeId) {
-      const handle = detectNewCopilotSession({ workingDir: opts.workingDir });
-      session.copilotDetectCancel = handle.cancel;
-      handle.promise.then((detectedId) => {
-        session.copilotDetectCancel = null;
-        if (!detectedId || !this.sessions.has(session.id)) return;
-        session.toolSessionId = detectedId;
-        callbacks.onUpdate?.(session.id, session.toInfo());
-      }).catch(() => {
-        session.copilotDetectCancel = null;
-        log.warn('Could not attach detected Copilot session metadata');
-      });
-    }
-
-    // Antigravity picks its id when the first prompt is sent. Its hooks report
-    // the exact one; without them, take the next new conversation in the folder.
-    if (cliTool === 'antigravity' && transport instanceof LocalTransport && !resumeId && !hookCapable) {
-      const handle = detectNewAntigravitySession({ workingDir: opts.workingDir });
-      session.antigravityDetect = handle;
-      handle.promise.then((detectedId) => {
-        session.antigravityDetect = null;
-        if (!detectedId) return;
-        if (!this.sessions.has(session.id)) {
-          releaseAntigravitySessionClaim(detectedId);
-          return;
-        }
-        session.toolSessionId = detectedId;
-        callbacks.onUpdate?.(session.id, session.toInfo());
-      }).catch(() => {
-        session.antigravityDetect = null;
-        log.warn('Could not attach detected Antigravity session metadata');
-      });
-    }
-
-    // OpenCode also assigns its `ses_…` id at first turn. Poll its CLI to
-    // capture the new id so we can attach to it next launch.
-    if (cliTool === 'opencode' && transport instanceof LocalTransport && !resumeId) {
-      const handle = detectNewOpencodeSession({ workingDir: opts.workingDir, env: resolvedEnv });
-      session.opencodeDetectCancel = handle.cancel;
-      handle.promise.then((detectedId) => {
-        session.opencodeDetectCancel = null;
-        if (!detectedId || !this.sessions.has(session.id)) return;
-        session.toolSessionId = detectedId;
-        // Match the native database to this launch's source-location overrides.
-        usageService.trackSession(detectedId, opts.workingDir, 'opencode', opts.environmentId ?? undefined, { env: resolvedEnv });
-        callbacks.onUpdate?.(session.id, session.toInfo());
-      }).catch(() => {
-        session.opencodeDetectCancel = null;
-        log.warn('Could not attach detected OpenCode session metadata');
-      });
+    // For CLIs that mint their conversation id on first prompt, watch for it
+    // locally so resume, usage, and child-agent tracking attach to this pane.
+    if (transport instanceof LocalTransport && !resumeId) {
+      const handle = adapter.detectNewSession?.({ workingDir: opts.workingDir, env: resolvedEnv, hookCapable }) ?? null;
+      if (handle) {
+        session.sessionDetect = handle;
+        handle.promise.then((detectedId) => {
+          session.sessionDetect = null;
+          if (!detectedId) return;
+          if (!this.sessions.has(session.id) || session.toolSessionId) {
+            if (session.toolSessionId !== detectedId) adapter.releaseSessionClaim?.(detectedId);
+            return;
+          }
+          session.toolSessionId = detectedId;
+          if (adapter.trackUsageOnDetect) {
+            if (cliTool === 'opencode') {
+              usageService.trackSession(detectedId, opts.workingDir, cliTool, opts.environmentId ?? undefined, { env: resolvedEnv });
+            } else {
+              usageService.trackSession(detectedId, opts.workingDir, cliTool, opts.environmentId ?? undefined);
+            }
+          }
+          callbacks.onUpdate?.(session.id, session.toInfo());
+          this.notifyLifecycle(o => o.onStateChanged?.(session));
+        }).catch(() => {
+          session.sessionDetect = null;
+          log.warn('Could not attach detected session metadata', { cliTool });
+        });
+      }
     }
 
     this.creatingSessions.delete(session);
     this.notifyLifecycle(o => o.onCreated?.(session));
 
-    if (cliTool === 'opencode' && transport instanceof LocalTransport && resumeId) {
-      usageService.trackSession(resumeId, opts.workingDir, 'opencode', opts.environmentId ?? undefined, { env: resolvedEnv });
+    if (adapter.localOnlyUsage && transport instanceof LocalTransport && resumeId) {
+      if (cliTool === 'opencode') {
+        usageService.trackSession(resumeId, opts.workingDir, cliTool, opts.environmentId ?? undefined, { env: resolvedEnv });
+      } else {
+        usageService.trackSession(resumeId, opts.workingDir, cliTool, opts.environmentId ?? undefined);
+      }
     }
     return session;
   }
@@ -1407,14 +1318,9 @@ export class SessionManager {
       // Detach from the remote hook agent (refcount−−; the last session on an
       // env uninstalls the host's overlays and drops the control connection).
       detachRemoteSession(id);
-      session.codexDetectCancel?.();
-      session.copilotDetectCancel?.();
-      session.antigravityDetect?.cancel();
-      session.opencodeDetectCancel?.();
-      if (session.cliTool === 'codex') releaseCodexSessionClaim(session.toolSessionId);
-      if (session.cliTool === 'copilot') releaseCopilotSessionClaim(session.toolSessionId);
-      if (session.cliTool === 'antigravity') releaseAntigravitySessionClaim(session.toolSessionId);
-      if (session.cliTool === 'opencode') releaseOpencodeSessionClaim(session.toolSessionId);
+      session.sessionDetect?.cancel();
+      session.sessionDetect = null;
+      getCliAdapter(session.cliTool).releaseSessionClaim?.(session.toolSessionId);
       this.cleanupSessionResources(session);
       this.notifyLifecycle(o => o.onRemoved?.(id));
       // Restarting opens the session again before its old row goes.
@@ -1628,10 +1534,8 @@ export class SessionManager {
     remoteShells.dispose();
     statusDetector.dispose();
     for (const session of sessions) {
-      session.codexDetectCancel?.();
-      session.copilotDetectCancel?.();
-      session.antigravityDetect?.cancel();
-      session.opencodeDetectCancel?.();
+      session.sessionDetect?.cancel();
+      session.sessionDetect = null;
       this.cleanupSessionResources(session);
     }
   }

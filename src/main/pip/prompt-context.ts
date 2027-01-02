@@ -12,13 +12,14 @@ export function scrubPromptExcerpt(text: string): string {
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, PIP_PROMPT_MAX_CHARS);
 }
 
-/** A typed prompt from one Claude or Codex transcript row, or null for anything else (assistant, tool or meta rows). */
+/** A typed prompt from one Claude, Codex, or Antigravity transcript row, or null for anything else. */
 function transcriptPrompt(row: Record<string, unknown> | null): unknown {
   if (row?.type === 'event_msg') {
     const payload = row.payload as Record<string, unknown> | undefined;
     return payload?.type === 'user_message' ? payload.message : null;
   }
   if (row?.type === 'user' && !row.isMeta) return (row.message as Record<string, unknown> | undefined)?.content;
+  if (row?.type === 'USER_INPUT' && row?.source === 'USER_EXPLICIT') return row.content;
   return null;
 }
 
@@ -37,7 +38,7 @@ export async function readRecentPrompt(filePath: string, now = Date.now()): Prom
     for (let index = lines.length - 1; index >= 0; index--) {
       let row;
       try { row = JSON.parse(lines[index]); } catch { continue; }
-      const time = Date.parse(row?.timestamp);
+      const time = Date.parse(row?.timestamp ?? row?.created_at);
       if (!Number.isFinite(time) || now - time > PIP_PROMPT_MAX_AGE_MS || time > now + 1000) continue;
       const text = transcriptPrompt(row);
       if (typeof text === 'string' && text.trim()) return scrubPromptExcerpt(text);

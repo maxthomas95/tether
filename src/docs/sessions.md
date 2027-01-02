@@ -144,7 +144,7 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 | **Claude Code** | Full integration: resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection. |
 | **Codex CLI** | Full integration: `codex resume <id>`, transcript browsing, session-id watcher captures the conversation ID once the first prompt is sent, hooks-based status detection. |
 | **Grok Build** | Resume (`--resume`, `--session-id`), transcript browsing, hooks-based status detection for local sessions. No usage or quota tracking yet. See [Grok Build](#grok-build). |
-| **Antigravity CLI** | Google's replacement for Gemini CLI. Resume (`--conversation <id>`), transcript browsing and exact status for local sessions. No usage or quota tracking yet. See [Antigravity CLI](#antigravity-cli). |
+| **Antigravity CLI** | Google's replacement for Gemini CLI. Resume (`--conversation <id>`), transcript browsing, exact status, local usage/subagent tracking and `agy usage` quota limits. See [Antigravity CLI](#antigravity-cli). |
 | **OpenCode** | Resume (`--session <id>`) and transcript browsing. Cost coverage depends on the supported local database; see [Usage & Quota](usage-quota.md#how-it-works). |
 | **GitHub Copilot CLI** | Resume support, transcript browsing. |
 | **Custom** | Any binary you specify. No resume, no transcript reader. |
@@ -170,7 +170,8 @@ If you still use the old Gemini CLI, run it as a [Custom](#multi-cli-support) to
 - **Status:** Antigravity tells Tether itself when it works, needs your approval or finishes, on this PC and over SSH and Coder. No hooks are needed for that.
 - **CLI hooks:** these tell Tether which conversation a local session is in. Tether adds a `tether` entry to `~/.gemini/config/hooks.json` while it runs, and leaves your own hooks alone. Run Antigravity once before starting Tether, or restart Tether afterwards.
 - **Resuming:** Antigravity picks a conversation's ID when you send the first prompt, so a session you never typed in starts fresh. When hooks are on, Tether follows `/clear` and `/resume` to the new conversation. With hooks off, Tether takes the next new conversation in the folder, which can be the wrong one if you run several Antigravity sessions there.
-- **Remote sessions:** Tether can't learn the conversation ID on SSH and Coder hosts, so a restart begins a new conversation. Use `/resume` inside Antigravity to get back to an old one.
+- **Usage, quota & subagents (local):** Tether reads local Antigravity transcripts (`~/.gemini/antigravity-cli/brain/…/transcript_full.jsonl`) for token usage and last-reply previews, lists local child agents in the sidebar with the read-only transcript panel, and polls `agy usage --json` for the sidebar quota footer. Models without a published API price show token counts as **unpriced** (`$0.00`) instead of a guessed fallback cost.
+- **Remote sessions:** Tether can't learn the conversation ID or read usage/subagents on SSH and Coder hosts yet, so a restart begins a new conversation. Use `/resume` inside Antigravity to get back to an old one.
 - **New line:** `Shift+Enter` and `Alt+Enter` both insert a new line.
 
 ## Session States
@@ -382,7 +383,7 @@ For **local** repo groups, the header also shows the current git branch and, if 
 
 ## Subagents
 
-When a **Claude Code** session starts subagents (local, SSH or Coder), a **subagents** line appears under it in the sidebar. The total and running counts stay on one line. Hover over it to see the full label in a narrow sidebar. Click the line (or press **Enter** or **Space** on it) to open or close the list. Each row is one subagent, indented under the subagent that started it:
+When a **Claude Code** session (local, SSH or Coder) or a **local Antigravity CLI** session starts subagents, a **subagents** line appears under it in the sidebar. The total and running counts stay on one line. Hover over it to see the full label in a narrow sidebar. Click the line (or press **Enter** or **Space** on it) to open or close the list. Each row is one subagent, indented under the subagent that started it:
 
 `↳ code-reviewer · Check the diff` on the first line, then `sonnet-5-5/medium · running 2m · 12.3k tok` below it.
 
@@ -408,7 +409,7 @@ Tether reads the files Claude Code writes for each subagent; it does not look at
 
 **SSH and Coder sessions** work the same way, with the files read on the remote host. Remote hooks are available for SSH environments that opt in ([CLI status hooks on remote hosts](environments.md#cli-status-hooks-on-remote-hosts)); Coder sessions have no hooks yet, so their subagents use the 30-second rule. Remote reads use the same kind of background reader program as [remote usage collection](usage-quota.md#ssh-and-coder-sessions), but run it as a separate process: one per SSH host or Coder workspace, started once and shared by every session there. An elevated (**sudo**) SSH host therefore authenticates once more per Tether run, not once per check. On Coder the reader is one long-lived command, as it is for usage collection. Each check is a short request to that process, never a new login, and the process stays open for as long as any live session uses that host. Checks fetch only metadata (token counts, models, timing), not message text; the full transcript is fetched only when you open a subagent. The reader needs `node` on the remote login-shell PATH, and at most the 50 newest subagents of a session are read. If the reader cannot start, the rows stay empty and Tether waits progressively longer (up to 10 minutes) before trying again; the terminal is never affected. If the host refuses the login or the sudo password, or the reader gives no ready response within 30 seconds of the password being sent, Tether tries once, sends nothing further, and does not try again until you edit that environment or open a session on it that connects, so a wrong password cannot lock the account. Only one elevated reader starts at a time per environment, so the usage and subagent readers never both send the password before the first answer is known. Opening a subagent downloads its transcript the way a local one is read: a long one is fetched as its first lines (the task) plus its last 8 MB, then only what is appended. Searching the remote host for the session's folder backs off the same way as locally.
 
-Subagent rows are not shown for other CLIs. Turn them off in [Settings → Appearance](settings.md#show-subagents-in-sidebar).
+Local **Antigravity CLI** sessions read child-agent hierarchy and status directly from Antigravity's read-only `conversation_summaries.db` and each child conversation's `transcript_full.jsonl`, showing running/done state, model, token counts, and the same read-only docked transcript panel. Subagent rows are not shown for remote Antigravity sessions or other CLIs. Turn them off in [Settings → Appearance](settings.md#show-subagents-in-sidebar).
 
 ### Codex exec runs
 
@@ -457,7 +458,7 @@ Terminals refit when you resize a pane or the Tether window, including after max
 
 With several sessions running at once, "which one needs me?" is the recurring question. The attention queue answers it: press **Ctrl+Shift+A** (or **Session → Jump to Next Waiting**) to jump to the next session that wants you. Sessions that are stuck without you come first (a permission prompt, a question, a sign-in or an error), then estimated waits, then finished ones you haven't looked at. Within each, the oldest comes first. Repeated presses cycle through the whole queue.
 
-The pill beside **Settings** at the bottom of the sidebar shows the same queue as two numbers: **N need you** in amber and **N finished** in the accent color. Click it to open **While you were away**, which lists each session with how long ago it happened and either what it asks for or the start of its last reply. Click one to open it, or choose **Mark finished as seen** to clear the finished ones. Last replies are shown for Claude Code and Codex.
+The pill beside **Settings** at the bottom of the sidebar shows the same queue as two numbers: **N need you** in amber and **N finished** in the accent color. Click it to open **While you were away**, which lists each session with how long ago it happened and either what it asks for or the start of its last reply. Click one to open it, or choose **Mark finished as seen** to clear the finished ones. Last replies are shown for Claude Code, Codex, and local Antigravity sessions.
 
 Finished work counts as seen once its terminal has been on screen while Tether was the window in use. The pill disappears when the queue is empty. [Park a session](#parking-a-session) to take it out of the queue. **Mute notifications** silences desktop alerts and generic webhooks while keeping the session in the queue.
 

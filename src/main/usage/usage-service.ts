@@ -4,6 +4,14 @@ import { createLogger } from '../logger';
 import { transcriptPath, scanAllTranscripts, readTranscriptCwd } from '../claude/transcripts';
 import { readSubagentUsage, type SubagentUsageCursors } from '../claude/subagent-usage';
 import { scanAllCodexTranscripts } from '../codex/transcripts';
+import {
+  antigravityTranscriptFilePath,
+  parseAntigravityJsonl,
+  readAntigravitySubagentUsage,
+  scanAllAntigravityTranscripts,
+  type AntigravitySubagentCursors,
+  type DiscoveredAntigravityTranscript,
+} from '../antigravity/usage-reader';
 import { parseJsonlFile, parseClaudeUsageText, type ClaudeMessageCheckpoint, type ParsedMessage } from './jsonl-parser';
 import { parseCodexJsonl, parseCodexUsageText, type CodexTokenUsageCounters, type CodexRequestUsageCheckpoint } from './codex-jsonl-parser';
 import { readCrushSessions } from '../opencode/usage-reader';
@@ -12,7 +20,7 @@ import { NativeOpenCodeUsageSource, openCodeUsageContext, type OpenCodeUsageCont
 import { getDb, scheduleSaveDb, type PersistedSessionUsage } from '../db/database';
 import { aggregateByEnvironment } from './env-aggregator';
 import { aggregateByCliTool } from './cli-tool-aggregator';
-import { calculateMessageCost, getModelPricingBasis } from './model-pricing';
+import { calculateMessageCost, getModelPricingBasis, getModelPricingSource } from './model-pricing';
 import { getPricesCheckedAt, getPricingHealth } from './pricing-fetcher';
 import { mergeUsagePricingBasis } from '../../shared/types';
 import type {
@@ -69,6 +77,8 @@ interface TrackedSession {
   codexRequestUsage?: CodexRequestUsageCheckpoint | null;
   claudeLastMessage?: ClaudeMessageCheckpoint | null;
   claudeSubagents?: SubagentUsageCursors;
+  antigravityLastResponseKey?: string | null;
+  antigravitySubagents?: AntigravitySubagentCursors;
 }
 
 interface NativeUsageCandidate {
@@ -324,6 +334,16 @@ function claudeUsagePath(workingDir: string, sessionId: string): string {
   }
 }
 
+function isLocalJsonlTool(cliTool: CliToolId): boolean {
+  return cliTool === 'claude' || cliTool === 'codex' || cliTool === 'antigravity';
+}
+
+function defaultLocalFilePath(cliTool: CliToolId, workingDir: string, sessionId: string): string {
+  if (cliTool === 'claude') return claudeUsagePath(workingDir, sessionId);
+  if (cliTool === 'antigravity') return antigravityTranscriptFilePath(sessionId) ?? '';
+  return '';
+}
+
 function sameNativeMeasurement(a: SessionUsage, b: SessionUsage): boolean {
   const measurement = (usage: SessionUsage) => {
     const { observedAt: _observedAt, collectionStatus: _status, environmentId: _env, workingDir: _cwd, ...values } = usage;
@@ -361,7 +381,7 @@ export class UsageService {
     for (const summary of db.usageSummaries) {
       if (!this.tracked.has(summary.sessionId)) {
         const cliTool = (summary.cliTool as CliToolId) || 'claude';
-        const filePath = summary.remote ? '' : summary.filePath ?? (cliTool === 'claude' ? claudeUsagePath(summary.workingDir, summary.sessionId) : '');
+        const filePath = summary.remote ? '' : summary.filePath ?? defaultLocalFilePath(cliTool, summary.workingDir, summary.sessionId);
         const usage = markLegacyIfTranscriptUnavailable(hydrateUsage(summary, cliTool), filePath);
         this.tracked.set(summary.sessionId, {
           sessionId: summary.sessionId,
@@ -378,6 +398,8 @@ export class UsageService {
           codexRequestUsage: summary.codexRequestUsage ?? null,
           claudeLastMessage: summary.claudeLastMessage ?? null,
           claudeSubagents: summary.claudeSubagents,
+          antigravityLastResponseKey: summary.antigravityLastResponseKey ?? null,
+          antigravitySubagents: summary.antigravitySubagents,
         });
         const tracked = this.tracked.get(summary.sessionId);
         if (tracked && needsUsageReparse(summary, filePath)) {
@@ -529,6 +551,11 @@ export class UsageService {
       }
     }
 
+    // 1c. Backfill Antigravity CLI transcripts (JSONL in ~/.gemini/antigravity-cli/brain/).
+    const antigravity = this.backfillAntigravityTranscripts();
+    newSessions += antigravity.newSessions;
+    updatedSessions += antigravity.updatedSessions;
+
     // 2. Backfill Crush/OpenCode sessions from SQLite
     const crushSessions = readCrushSessions();
     for (const cs of crushSessions) {
@@ -605,13 +632,68 @@ export class UsageService {
 
     if (newSessions > 0 || updatedSessions > 0 || relabelled > 0) {
       log.info('Transcript scan complete', {
-        total: discovered.length + codexDiscovered.length + crushSessions.length,
+        total: discovered.length + codexDiscovered.length + antigravity.total + crushSessions.length,
         newSessions,
         updatedSessions,
       });
       this.notifyUpdate();
     }
     void this.refreshNativeOpenCode();
+  }
+
+  private backfillAntigravityTranscripts(): { total: number; newSessions: number; updatedSessions: number } {
+    let discovered: DiscoveredAntigravityTranscript[] = [];
+    try {
+      discovered = scanAllAntigravityTranscripts();
+    } catch (err) {
+      log.warn('Antigravity transcript scan failed', { error: err instanceof Error ? err.message : String(err) });
+      return { total: 0, newSessions: 0, updatedSessions: 0 };
+    }
+
+    let newSessions = 0;
+    let updatedSessions = 0;
+    for (const item of discovered) {
+      const outcome = this.syncDiscoveredAntigravity(item);
+      if (outcome === 'new') newSessions++;
+      else if (outcome === 'updated') updatedSessions++;
+    }
+    return { total: discovered.length, newSessions, updatedSessions };
+  }
+
+  private syncDiscoveredAntigravity(item: DiscoveredAntigravityTranscript): 'new' | 'updated' | 'unchanged' {
+    const existing = this.tracked.get(item.sessionId);
+    if (!existing) {
+      const session: TrackedSession = {
+        sessionId: item.sessionId,
+        cliTool: 'antigravity',
+        workingDir: item.workingDir,
+        filePath: item.filePath,
+        watching: false,
+        debounceTimer: null,
+        usage: emptySessionUsage(item.sessionId, 'antigravity'),
+      };
+      this.tracked.set(item.sessionId, session);
+      this.parseSession(session);
+      return 'new';
+    }
+    if (item.workingDir && !existing.workingDir) {
+      existing.workingDir = item.workingDir;
+      existing.usage.workingDir = item.workingDir;
+    }
+    if (existing.filePath !== item.filePath) {
+      this.closeWatcher(existing);
+      existing.filePath = item.filePath;
+    }
+    if (!existing.watching) this.startWatching(existing);
+    if (needsTrackedUsageReparse(existing.usage, existing.filePath) || item.size < existing.usage.parsedByteOffset) {
+      this.reparseSessionPreservingLegacy(existing);
+      return 'updated';
+    }
+    if (item.size > existing.usage.parsedByteOffset) {
+      this.parseSession(existing);
+      return 'updated';
+    }
+    return this.countSubagents(existing) ? 'updated' : 'unchanged';
   }
 
   trackSession(sessionId: string, workingDir: string, cliTool: CliToolId = 'claude', environmentId?: string, context?: OpenCodeUsageContext): void {
@@ -633,7 +715,7 @@ export class UsageService {
     // Codex stores transcripts at `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`,
     // so the path can't be derived from sessionId + cwd alone. We fall back
     // to the periodic backfill which discovers the file via session_meta.
-    const filePath = persisted?.filePath ?? (cliTool === 'claude' ? claudeUsagePath(workingDir, sessionId) : '');
+    const filePath = persisted?.filePath || defaultLocalFilePath(cliTool, workingDir, sessionId);
     const sessionUsage = persisted ? {
       ...markLegacyIfTranscriptUnavailable(hydrateUsage(persisted, (persisted.cliTool as CliToolId) || cliTool, environmentId), filePath),
       workingDir,
@@ -658,21 +740,19 @@ export class UsageService {
     session.codexRequestUsage = persisted?.codexRequestUsage ?? null;
     session.claudeLastMessage = persisted?.claudeLastMessage ?? null;
     session.claudeSubagents = persisted?.claudeSubagents;
+    session.antigravityLastResponseKey = persisted?.antigravityLastResponseKey ?? null;
+    session.antigravitySubagents = persisted?.antigravitySubagents;
     if (persisted && needsUsageReparse(persisted, filePath)) {
       this.reparseSessionPreservingLegacy(session);
     }
 
-    // Initial parse (Claude/Codex parse from JSONL; Crush is from SQLite)
-    if (cliTool === 'claude') {
-      this.parseSession(session);
-      this.startWatching(session);
-    } else if (cliTool === 'codex') {
+    // Initial parse (Claude/Codex/Antigravity parse from JSONL; Crush/OpenCode from SQLite)
+    if (isLocalJsonlTool(cliTool)) {
       if (filePath) {
         this.parseSession(session);
         this.startWatching(session);
       }
-      // No file path yet — the backfill rescan picks it up once Codex
-      // writes session_meta.
+      // Codex has no predictable path until session_meta is written; the backfill rescan picks it up.
     } else if (cliTool === 'opencode') {
       this.activateOpenCode(session, context);
     }
@@ -687,7 +767,7 @@ export class UsageService {
     }
     // Persisted summaries are loaded without watchers. Reattach known local
     // transcript paths when a session is activated after startup.
-    if (!existing.watching && existing.filePath && (existing.cliTool === 'claude' || existing.cliTool === 'codex')) {
+    if (!existing.watching && existing.filePath && isLocalJsonlTool(existing.cliTool)) {
       this.startWatching(existing);
     }
     // Backfill can discover the conversation before its environment is known.
@@ -780,7 +860,7 @@ export class UsageService {
     log.info('Untracking session', { sessionId });
 
     // Final parse/refresh
-    if (session.cliTool === 'claude' || session.cliTool === 'codex') {
+    if (isLocalJsonlTool(session.cliTool)) {
       if (session.filePath) this.parseSession(session);
     } else if (session.cliTool === 'opencode') {
       this.refreshCrushSession(session);
@@ -809,7 +889,7 @@ export class UsageService {
   /** Main-process side channels only; remote transcript paths are never local files. */
   getLocalTranscriptPath(sessionId: string): string | null {
     const tracked = this.tracked.get(sessionId);
-    return tracked && !tracked.remote && (tracked.cliTool === 'claude' || tracked.cliTool === 'codex') && tracked.filePath ? tracked.filePath : null;
+    return tracked && !tracked.remote && isLocalJsonlTool(tracked.cliTool) && tracked.filePath ? tracked.filePath : null;
   }
 
   /** The local native OpenCode database that usage already attributed to this session, if any. */
@@ -860,7 +940,7 @@ export class UsageService {
 
   async refresh(sessionId?: string): Promise<UsageInfo> {
     const refreshOne = (session: TrackedSession): void => {
-      if (session.cliTool === 'claude' || session.cliTool === 'codex') {
+      if (isLocalJsonlTool(session.cliTool)) {
         if (session.filePath) this.parseSession(session);
       } else if (session.cliTool === 'opencode') {
         this.refreshCrushSession(session);
@@ -880,6 +960,7 @@ export class UsageService {
   private parseSession(session: TrackedSession): boolean {
     if (session.remote || !session.filePath) return false;
     try {
+      if (session.cliTool === 'antigravity') return this.parseAntigravitySession(session);
       if (session.cliTool === 'codex') {
         const result = parseCodexJsonl(session.filePath, {
           startOffset: session.usage.parsedByteOffset,
@@ -954,19 +1035,60 @@ export class UsageService {
     }
   }
 
-  /** Add what a local Claude session's subagents used since the last look. They spend on the session's behalf. */
+  private parseAntigravitySession(session: TrackedSession): boolean {
+    const result = parseAntigravityJsonl(
+      session.filePath,
+      session.usage.parsedByteOffset,
+      session.antigravityLastResponseKey ?? null,
+    );
+    if (result.messages.length > 0 || result.newByteOffset !== session.usage.parsedByteOffset) {
+      const priorContextUsed = session.usage.contextUsedTokens ?? null;
+      session.antigravityLastResponseKey = result.lastResponseKey;
+      session.usage = mergeMessages(session.usage, result.messages, result.newByteOffset);
+      session.usage.dayTiming = 'event';
+      session.usage.workingDir = session.workingDir;
+      session.usage.contextUsedTokens = result.lastContextUsedTokens ?? priorContextUsed;
+      if (result.currentModel) session.usage.currentModel = result.currentModel;
+      session.usage.observedAt = result.observedAt ?? session.usage.observedAt ?? null;
+      if (!this.countSubagents(session)) {
+        this.persistSession(session);
+        this.notifyUpdate();
+      }
+      return true;
+    }
+    return this.countSubagents(session);
+  }
+
+  /** Add what a local Claude or Antigravity session's subagents used since the last look. They spend on the session's behalf. */
   private countSubagents(session: TrackedSession): boolean {
-    if (session.remote || session.cliTool !== 'claude' || !session.filePath) return false;
-    const read = readSubagentUsage(session.filePath, session.claudeSubagents ?? {});
+    if (session.remote || !session.filePath) return false;
+    if (session.cliTool === 'claude') {
+      return this.applySubagentRead(session, readSubagentUsage(session.filePath, session.claudeSubagents ?? {}), cursors => {
+        session.claudeSubagents = cursors;
+      });
+    }
+    if (session.cliTool === 'antigravity') {
+      return this.applySubagentRead(session, readAntigravitySubagentUsage(session.sessionId, session.antigravitySubagents ?? {}), cursors => {
+        session.antigravitySubagents = cursors;
+      });
+    }
+    return false;
+  }
+
+  private applySubagentRead<TCursors>(
+    session: TrackedSession,
+    read: { messages: ParsedMessage[]; cursors: TCursors; advanced: boolean; rewritten: boolean },
+    saveCursors: (cursors: TCursors) => void,
+  ): boolean {
     if (read.rewritten) return this.reparseSessionPreservingLegacy(session);
     if (!read.advanced) return false;
-    session.claudeSubagents = read.cursors;
+    saveCursors(read.cursors);
     if (read.messages.length > 0) {
-      const { currentModel, dayTiming, workingDir, observedAt, parsedByteOffset } = session.usage;
+      const { currentModel, dayTiming, workingDir, observedAt, parsedByteOffset, contextUsedTokens } = session.usage;
       session.usage = {
         ...mergeMessages(session.usage, read.messages, parsedByteOffset),
         // These describe the conversation itself, not its subagents.
-        currentModel, dayTiming, workingDir, observedAt,
+        currentModel, dayTiming, workingDir, observedAt, contextUsedTokens,
       };
     }
     this.persistSession(session);
@@ -1212,6 +1334,8 @@ export class UsageService {
       codexRequestUsage: session.codexRequestUsage ?? null,
       claudeLastMessage: session.claudeLastMessage ?? null,
       claudeSubagents: session.claudeSubagents,
+      antigravityLastResponseKey: session.antigravityLastResponseKey ?? null,
+      antigravitySubagents: session.antigravitySubagents,
       repeatedCounts: session.usage.repeatedCounts,
       messageCount: session.usage.messageCount,
       firstMessageAt: session.usage.firstMessageAt,
@@ -1279,6 +1403,8 @@ export class UsageService {
     session.codexRequestUsage = null;
     session.claudeLastMessage = null;
     session.claudeSubagents = undefined;
+    session.antigravityLastResponseKey = null;
+    session.antigravitySubagents = undefined;
   }
 
   /**
@@ -1286,23 +1412,40 @@ export class UsageService {
    * price at the time and has one now, work the cost out again.
    */
   repriceApproximate(): void {
+    const stale = (model: UsageModelBreakdown) => (
+      (model.pricingBasis === 'approximate' && getModelPricingBasis(model.model) === 'exact')
+      || (model.pricingBasis === 'unpriced' && getModelPricingSource(model.model) !== 'default')
+    );
     let repriced = 0;
     for (const session of this.tracked.values()) {
-      const stale = (model: UsageModelBreakdown) => model.pricingBasis === 'approximate' && getModelPricingBasis(model.model) === 'exact';
-      if (!session.usage.models.some(stale)) continue;
-      if (session.cliTool === 'codex') {
-        session.usage = repriceBreakdowns(session.usage, stale);
-        this.persistSession(session, !session.remoteNeedsReparse);
-        repriced++;
-      } else if (session.cliTool === 'claude') {
-        // Saved Claude totals merge the 5-minute and 1-hour cache rates, so only the transcript can be priced.
-        if (session.remote) session.remoteNeedsReparse = true;
-        else if (session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session)) repriced++;
-      }
+      if (session.usage.models.some(stale) && this.repriceSession(session, stale)) repriced++;
     }
     if (repriced === 0) return;
-    log.info('Repriced usage that had an approximate price', { sessions: repriced });
+    log.info('Repriced usage that had an approximate or unpriced rate', { sessions: repriced });
     this.notifyUpdate();
+  }
+
+  private repriceSession(session: TrackedSession, stale: (model: UsageModelBreakdown) => boolean): boolean {
+    if (session.cliTool === 'codex') {
+      session.usage = repriceBreakdowns(session.usage, stale);
+      this.persistSession(session, !session.remoteNeedsReparse);
+      return true;
+    }
+    if (session.cliTool === 'claude') {
+      // Saved Claude totals merge the 5-minute and 1-hour cache rates, so only the transcript can be priced.
+      if (session.remote) {
+        session.remoteNeedsReparse = true;
+        return false;
+      }
+      return Boolean(session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session));
+    }
+    if (session.cliTool === 'antigravity' && !session.remote) {
+      if (session.filePath && fs.existsSync(session.filePath) && this.reparseSessionPreservingLegacy(session)) return true;
+      session.usage = repriceBreakdowns(session.usage, stale);
+      this.persistSession(session, true);
+      return true;
+    }
+    return false;
   }
 
   /** Broadcast updated pricing-health status to listeners after a background or manual check. */
@@ -1317,6 +1460,8 @@ export class UsageService {
     const previousCodexRequestUsage = session.codexRequestUsage ?? null;
     const previousClaudeMessage = session.claudeLastMessage ?? null;
     const previousClaudeSubagents = session.claudeSubagents;
+    const previousAntigravityResponseKey = session.antigravityLastResponseKey ?? null;
+    const previousAntigravitySubagents = session.antigravitySubagents;
     this.resetTrackedSessionForReparse(session);
     const parsed = this.parseSession(session);
     if (!parsed) {
@@ -1326,6 +1471,8 @@ export class UsageService {
       session.codexRequestUsage = previousCodexRequestUsage;
       session.claudeLastMessage = previousClaudeMessage;
       session.claudeSubagents = previousClaudeSubagents;
+      session.antigravityLastResponseKey = previousAntigravityResponseKey;
+      session.antigravitySubagents = previousAntigravitySubagents;
       this.persistSession(session, false);
       return false;
     }

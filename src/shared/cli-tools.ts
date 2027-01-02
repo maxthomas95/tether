@@ -32,11 +32,13 @@ export interface CliPipQuips {
 }
 
 export interface CliLaunchOption {
-  flag: '--model' | '--agent';
+  flag: '--model' | '--agent' | '--effort';
   shortFlag?: '-m';
   label: string;
   placeholder: string;
   hint: string;
+  /** Fixed value choices rendered as a select control instead of a text input. */
+  choices?: ReadonlyArray<{ value: string; label: string }>;
 }
 
 /** Listed in the order the pickers and settings tabs show. */
@@ -112,6 +114,21 @@ export const CLI_TOOL_REGISTRY: Record<CliToolId, CliToolDef> = {
     binaryName: 'agy',
     launchOptions: [
       { flag: '--model', label: 'Model', placeholder: 'CLI default', hint: 'Enter a model ID from `agy models`. Leave empty to use Antigravity’s configured default.' },
+      {
+        flag: '--effort',
+        label: 'Reasoning effort',
+        placeholder: 'CLI default',
+        hint: 'Overrides Antigravity’s reasoning effort for new sessions.',
+        choices: [
+          { value: '', label: 'CLI default' },
+          { value: 'none', label: 'None' },
+          { value: 'low', label: 'Low' },
+          { value: 'medium', label: 'Medium' },
+          { value: 'high', label: 'High' },
+          { value: 'xhigh', label: 'Extra high (xhigh)' },
+          { value: 'max', label: 'Max' },
+        ],
+      },
       { flag: '--agent', label: 'Agent', placeholder: 'CLI default', hint: 'Enter an agent from `agy agents`. Leave empty to use the default agent.' },
     ],
     maintenance: { methods: [

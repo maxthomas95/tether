@@ -95,19 +95,27 @@ function fromLiteLLM(entry: LiteLLMEntry): ModelPricing {
   return pricing;
 }
 
+const EFFORT_SUFFIX_RE = /-(?:none|low|medium|high|xhigh|max)$/;
+
 function lookupLiteLLM(modelId: string): ModelPricing | undefined {
   // LiteLLM keys are sometimes bare (`claude-sonnet-4-5`), sometimes
-  // provider-prefixed (`anthropic/claude-…`, `openai/gpt-…`). Claude JSONL
-  // transcripts emit bare ids; try a small set of variants.
-  const candidates = new Set<string>([modelId]);
-
-  // Strip a leading `provider/` segment if present.
+  // provider-prefixed (`anthropic/claude-…`, `gemini/gemini-…`).
+  // Antigravity also appends effort tiers (`-low`, `-high`, `-xhigh`).
+  const baseIds = new Set<string>([modelId]);
   const slashIdx = modelId.indexOf('/');
-  if (slashIdx > 0) candidates.add(modelId.slice(slashIdx + 1));
+  if (slashIdx > 0) baseIds.add(modelId.slice(slashIdx + 1));
+  for (const id of [...baseIds]) {
+    const withoutEffort = id.replace(EFFORT_SUFFIX_RE, '');
+    if (withoutEffort && withoutEffort !== id) baseIds.add(withoutEffort);
+  }
 
-  // If the id is bare, try common provider prefixes that LiteLLM uses.
-  if (!modelId.includes('/')) {
-    candidates.add(`anthropic/${modelId}`);
+  const candidates = new Set<string>();
+  for (const id of baseIds) {
+    candidates.add(id);
+    if (!id.includes('/')) {
+      candidates.add(`anthropic/${id}`);
+      candidates.add(`gemini/${id}`);
+    }
   }
 
   for (const key of candidates) {
@@ -347,4 +355,27 @@ export function calculateMessageCost(
     cacheReadTokens * cacheReadRate +
     outputTokens * outputRate
   );
+}
+
+/**
+ * Price a message only when the model has a real table, sibling, or family
+ * rate. Unlisted models that would fall through to `DEFAULT_PRICING` return
+ * `$0` and `pricingBasis: 'unpriced'` instead of inventing a Sonnet-like bill.
+ */
+export function calculateKnownModelCost(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  cacheCreate5m: number,
+  cacheCreate1h: number,
+  cacheReadTokens: number,
+): { cost: number; pricingBasis: UsagePricingBasis } {
+  const source = getModelPricingSource(model);
+  if (source === 'default') {
+    return { cost: 0, pricingBasis: 'unpriced' };
+  }
+  return {
+    cost: calculateMessageCost(model, inputTokens, outputTokens, cacheCreate5m, cacheCreate1h, cacheReadTokens),
+    pricingBasis: getModelPricingBasis(model),
+  };
 }

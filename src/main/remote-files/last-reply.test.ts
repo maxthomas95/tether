@@ -7,6 +7,7 @@ const fake = vi.hoisted(() => ({ root: '', env: null as null | { id: string; typ
 vi.mock('../db/environment-repo', () => ({ getEnvironment: () => fake.env }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: (_cwd: string, id: string) => `${fake.root}/${id}.jsonl` }));
 vi.mock('../codex/transcripts', () => ({ getCodexSessionsRoot: () => fake.root }));
+vi.mock('../antigravity/usage-reader', () => ({ antigravityTranscriptFilePath: (id: string) => `${fake.root}/agy-${id}.jsonl` }));
 vi.mock('../cli-config/remote/ssh-control-connection', () => ({ connectSshControl: vi.fn() }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn() }));
 vi.mock('./remote-shell', async importOriginal => ({
@@ -20,7 +21,8 @@ import { findSh, localShell, posixPath } from './posix-sh.test-helper';
 const ID = '01a2cdf2-a5b8-7cc0-9f36-59c656a7b74f';
 const claude = (text: string, extra = {}) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] }, ...extra });
 const codex = (text: string, role = 'assistant') => JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ type: 'output_text', text }] } });
-const session = (cliTool: 'claude' | 'codex' | 'copilot', environmentId: string | null = null) => ({ cliTool, environmentId, workingDir: 'dev::/w', toolSessionId: ID });
+const agy = (content: string, type = 'PLANNER_RESPONSE', source = 'MODEL') => JSON.stringify({ type, source, content });
+const session = (cliTool: 'claude' | 'codex' | 'antigravity' | 'copilot', environmentId: string | null = null) => ({ cliTool, environmentId, workingDir: 'dev::/w', toolSessionId: ID });
 
 beforeEach(() => { fake.root = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-reply-')); fake.env = null; });
 afterEach(() => fs.rmSync(fake.root, { recursive: true, force: true }));
@@ -37,6 +39,10 @@ describe('findLastReply', () => {
     expect(findLastReply([codex('All tests pass.'), codex('next task', 'user')].join('\n'))).toBe('All tests pass.');
     expect(findLastReply('')).toBeNull();
   });
+
+  it('reads Antigravity model replies, not user steps', () => {
+    expect(findLastReply([agy('Shipped Wave 2.'), agy('next task', 'USER_INPUT', 'USER_EXPLICIT')].join('\n'))).toBe('Shipped Wave 2.');
+  });
 });
 
 describe('lastReply', () => {
@@ -50,6 +56,11 @@ describe('lastReply', () => {
     fs.mkdirSync(day, { recursive: true });
     fs.writeFileSync(path.join(day, `rollout-2027-01-01T21-02-35-${ID}.jsonl`), codex('Hi'));
     expect(await lastReply(session('codex'))).toBe('Hi');
+  });
+
+  it('finds a local Antigravity transcript reply', async () => {
+    fs.writeFileSync(path.join(fake.root, `agy-${ID}.jsonl`), `${agy('Ready to review.')}\n`);
+    expect(await lastReply(session('antigravity'))).toBe('Ready to review.');
   });
 
   it('has nothing to say for other CLIs and odd ids', async () => {

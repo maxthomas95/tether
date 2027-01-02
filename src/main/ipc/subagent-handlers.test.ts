@@ -54,6 +54,19 @@ const execMock = vi.hoisted(() => ({
 vi.mock('../codex/exec-tracker', () => ({ codexExecTracker: execMock }));
 vi.mock('../codex/transcripts', () => ({ getCodexHome: () => '/codex-home' }));
 
+const antigravityMock = vi.hoisted(() => ({
+  configure: vi.fn(),
+  onUpdate: vi.fn(),
+  list: vi.fn(),
+  has: vi.fn(),
+  getTranscript: vi.fn(),
+  setExpanded: vi.fn(),
+  resetExpanded: vi.fn(),
+  notify: vi.fn(),
+  untrack: vi.fn(),
+}));
+vi.mock('../antigravity/subagent-tracker', () => ({ antigravitySubagentTracker: antigravityMock }));
+
 import { IPC } from '../../shared/constants';
 import type { ChildAgentInfo, ChildAgentList } from '../../shared/child-agents';
 import { mergeChildAgentLists, registerSubagentHandlers } from './subagent-handlers';
@@ -79,8 +92,11 @@ describe('subagent-handlers', () => {
     harness.reset();
     Object.values(trackerMock).forEach(m => m.mockReset());
     Object.values(execMock).forEach(m => m.mockReset());
+    Object.values(antigravityMock).forEach(m => m.mockReset());
     execMock.list.mockResolvedValue({ agents: [], total: 0 });
     execMock.has.mockReturnValue(false);
+    antigravityMock.list.mockResolvedValue({ agents: [], total: 0 });
+    antigravityMock.has.mockReturnValue(false);
     sessionManagerMock.getSession.mockReset();
     sessionManagerMock.addLifecycleObserver.mockReset();
     envRepoMock.getEnvironment.mockReset();
@@ -227,6 +243,10 @@ describe('subagent-handlers', () => {
     execMock.has.mockImplementation((_s: string, id: string) => id === 'thread-1');
     expect(await harness.invoke(IPC.SUBAGENTS_TRANSCRIPT, 's1', 'thread-1')).toEqual({ prompt: 'codex' });
     expect(await harness.invoke(IPC.SUBAGENTS_TRANSCRIPT, 's1', 'a1')).toEqual({ prompt: 'claude' });
+
+    antigravityMock.has.mockImplementation((_s: string, id: string) => id === 'agy-child');
+    antigravityMock.getTranscript.mockResolvedValue({ prompt: 'antigravity' });
+    expect(await harness.invoke(IPC.SUBAGENTS_TRANSCRIPT, 's1', 'agy-child')).toEqual({ prompt: 'antigravity' });
   });
 
   it('keeps the list shape unchanged when there are no codex exec runs', () => {

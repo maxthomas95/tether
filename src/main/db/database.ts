@@ -154,6 +154,10 @@ export interface PersistedSessionUsage {
   claudeLastMessage?: import('../usage/jsonl-parser').ClaudeMessageCheckpoint | null;
   /** How far each local subagent transcript of this Claude session has been counted. */
   claudeSubagents?: import('../claude/subagent-usage').SubagentUsageCursors;
+  /** Last Antigravity response/step counted to avoid double-counting on incremental reads. */
+  antigravityLastResponseKey?: string | null;
+  /** How far each local Antigravity child conversation has been counted. */
+  antigravitySubagents?: import('../antigravity/usage-reader').AntigravitySubagentCursors;
   dayTiming?: 'event' | 'snapshot' | 'legacy';
   contextUsedTokens?: number | null;
   observedAt?: string | null;

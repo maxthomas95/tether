@@ -11,18 +11,37 @@ function LaunchOption({ option, flags, onFlagsChange }: Readonly<{
   const [draft, setDraft] = useState(selection);
   const [conflict, setConflict] = useState<string | null>(null);
   useEffect(() => { setDraft(selection); setConflict(null); }, [flags, selection]);
-  const apply = () => {
-    const result = updateCliLaunchOption(flags, option, draft);
+  const applyValue = (nextValue: string) => {
+    const result = updateCliLaunchOption(flags, option, nextValue);
     setConflict(result.conflict);
     if (!result.conflict) onFlagsChange(result.flags);
   };
+  const choices = option.choices;
+  const hasCustomSelection = Boolean(choices && draft && !choices.some(choice => choice.value === draft));
   return (
     <div className="form-group">
       <label className="form-label">
         {option.label}
-        <input className="form-input" value={draft} placeholder={option.placeholder} spellCheck={false}
-          onChange={event => setDraft(event.target.value)} onBlur={apply}
-          onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }} />
+        {choices ? (
+          <select
+            className="form-input"
+            value={draft}
+            onChange={event => {
+              const next = event.target.value;
+              setDraft(next);
+              applyValue(next);
+            }}
+          >
+            {choices.map(choice => (
+              <option key={choice.value || 'default'} value={choice.value}>{choice.label}</option>
+            ))}
+            {hasCustomSelection && <option value={draft}>{draft}</option>}
+          </select>
+        ) : (
+          <input className="form-input" value={draft} placeholder={option.placeholder} spellCheck={false}
+            onChange={event => setDraft(event.target.value)} onBlur={() => applyValue(draft)}
+            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); applyValue(draft); } }} />
+        )}
       </label>
       <p className="form-hint">{option.hint}</p>
       {conflict && <p className="codex-settings-warning" role="alert">{conflict}</p>}

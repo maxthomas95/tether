@@ -17,7 +17,7 @@
 - **A color per machine:** a small mark in the sidebar and a line on top of each terminal. Change it by editing the environment.
 - **Smaller usage block:** one line per provider at the bottom of the sidebar. Click it for the details.
 - **Grok Build:** run xAI's `grok` CLI as a built-in tool, with resume, history, status and updates. It needs Grok Build 2.x and your own Grok sign-in. Usage and limits aren't shown in Tether yet. Pick **Grok Build** as the CLI tool in New session to try it.
-- **Antigravity CLI (Gemini):** run Google's `agy`, which replaced Gemini CLI for personal accounts, with resume, history, status and updates. It needs your own Google sign-in. Usage and limits aren't shown in Tether yet, and SSH and Coder sessions start a new conversation each time. Pick **Antigravity CLI** as the CLI tool in New session to try it.
+- **Antigravity CLI (Gemini):** run Google's `agy`, which replaced Gemini CLI for personal accounts, with resume, history, status, updates, guided `--effort` launch settings, local token/subagent usage tracking (marking unlisted models **unpriced** instead of guessing fallback rates), local child-agent rows and transcript viewer, last-reply previews, and official `agy usage` quota limits in the sidebar footer. It needs your own Google sign-in. SSH and Coder Antigravity sessions still start a new conversation each time and do not collect remote usage yet. Pick **Antigravity CLI** as the CLI tool in New session to try it.
 
 Next is built on the 1.0 release candidate. It has the fixes that were on `main` when it was built, plus the features above, which are planned for 1.1 at the earliest.
 

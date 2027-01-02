@@ -9,8 +9,10 @@ const fsMocks = vi.hoisted(() => ({
 vi.mock('node:fs', () => fsMocks);
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock('../codex/integration-service', () => ({ readCodexQuota: vi.fn(), consumeCodexResetCredit: vi.fn() }));
+vi.mock('../antigravity/quota', () => ({ readAntigravityQuota: vi.fn() }));
 
 import { consumeCodexResetCredit, readCodexQuota } from '../codex/integration-service';
+import { readAntigravityQuota } from '../antigravity/quota';
 import { normalizeCodexResetAt, parseScopedClaudeLimits, QuotaService } from './quota-service';
 
 beforeEach(() => {
@@ -18,6 +20,7 @@ beforeEach(() => {
   fsMocks.writeFileSync.mockReset();
   fsMocks.renameSync.mockReset();
   vi.mocked(readCodexQuota).mockReset().mockResolvedValue(null as never);
+  vi.mocked(readAntigravityQuota).mockReset().mockResolvedValue({ status: 'unavailable' });
 });
 
 afterEach(() => {
@@ -253,5 +256,37 @@ describe('Codex reset credits', () => {
     expect(await second).toEqual({ outcome: 'reset' });
     expect(consumeCodexResetCredit).toHaveBeenCalledTimes(1);
     expect(service.getQuota().codex?.resetCredits?.availableCount).toBe(1);
+  });
+});
+
+describe('Antigravity quota polling', () => {
+  const readyQuota = {
+    lastUpdated: '2026-11-10T12:00:00.000Z',
+    error: null,
+    buckets: [
+      { id: 'gemini-weekly', group: 'Gemini Models', window: '7d' as const, usedPercent: 18, resetsAt: '2026-11-16T00:00:00Z' },
+      { id: 'gemini-5h', group: 'Gemini Models', window: '5h' as const, usedPercent: 4, resetsAt: '2026-11-10T17:00:00Z' },
+    ],
+  };
+
+  it('publishes Antigravity quota buckets and retains them when a later read fails', async () => {
+    vi.mocked(readAntigravityQuota)
+      .mockResolvedValueOnce({ status: 'ready', quota: readyQuota })
+      .mockResolvedValueOnce({ status: 'error', error: 'agy usage failed' });
+    const service = new QuotaService();
+
+    const first = await service.fetchQuota();
+    expect(first.antigravity).toEqual(readyQuota);
+
+    const failed = await service.fetchQuota();
+    expect(failed.antigravity?.error).toBe('agy usage failed');
+    expect(failed.antigravity?.buckets).toEqual(readyQuota.buckets);
+    expect(failed.antigravity?.lastUpdated).toBe('2026-11-10T12:00:00.000Z');
+  });
+
+  it('reports null when Antigravity CLI is unavailable', async () => {
+    vi.mocked(readAntigravityQuota).mockResolvedValueOnce({ status: 'unavailable' });
+    const result = await new QuotaService().fetchQuota();
+    expect(result.antigravity).toBeNull();
   });
 });

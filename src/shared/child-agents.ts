@@ -4,7 +4,7 @@
  * tool. The model is generic so another CLI's helpers can join it later by
  * adding a `source` rather than reshaping the rows.
  */
-export type ChildAgentSource = 'claude-subagent' | 'codex-exec';
+export type ChildAgentSource = 'claude-subagent' | 'codex-exec' | 'antigravity-subagent';
 
 export interface ChildAgentTokens {
   input: number;

@@ -46,7 +46,7 @@ async function readSessionPrompt(sessionId: string): Promise<string | null> {
   const id = session.usageSessionId ?? session.toolSessionId ?? session.claudeSessionId;
   if (!id) return null;
   const tool = session.cliTool ?? 'claude';
-  if (tool === 'claude' || tool === 'codex') {
+  if (tool === 'claude' || tool === 'codex' || tool === 'antigravity') {
     const file = usageService.getLocalTranscriptPath(id);
     return file ? readRecentPrompt(file).catch(() => null) : null;
   }

@@ -453,6 +453,20 @@ export interface CodexQuota {
   lastUpdated?: string | null;
 }
 
+export interface AntigravityQuotaBucket {
+  id: string;
+  group: string;
+  window: string;
+  usedPercent: number | null;
+  resetsAt: string | null;
+}
+
+export interface AntigravityQuota {
+  buckets: AntigravityQuotaBucket[];
+  lastUpdated: string | null;
+  error: string | null;
+}
+
 export interface QuotaInfo {
   fiveHour: QuotaWindow;
   sevenDay: QuotaWindow;
@@ -463,6 +477,7 @@ export interface QuotaInfo {
   lastUpdated: string | null;
   error: string | null;
   codex: CodexQuota | null;
+  antigravity?: AntigravityQuota | null;
 }
 
 export type UsagePricingBasis = 'exact' | 'approximate' | 'unpriced';

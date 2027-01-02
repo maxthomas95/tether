@@ -3,6 +3,7 @@ import { useQuota } from '../../hooks/useQuota';
 import { summarizeQuota, type QuotaSummary } from '../../utils/quota-summary';
 import { codexQuotaWarnings, highestCodexUsedPercent, quotaWindowLabel } from '../../utils/codex-quota';
 import type { ConfirmOptions } from '../ConfirmDialog';
+import type { AntigravityQuota, AntigravityQuotaBucket } from '../../../shared/types';
 import type { CodexResetOutcome } from '../../../shared/codex-types';
 
 /** Usage below this level makes the confirm dialog warn that a reset may be wasted. */
@@ -76,6 +77,35 @@ function SummaryRow({ summary }: Readonly<{ summary: QuotaSummary }>) {
       <span className="quota-bar-track"><span className={`quota-bar-fill ${remainingBarClass(remaining)}`} style={{ width: `${remaining}%` }} /></span>
       <span className="quota-summary-text">{remaining}% left{reset && <span className="quota-summary-reset"> · {reset}</span>}</span>
     </span>
+  );
+}
+
+function AntigravityQuotaSection({ quota }: Readonly<{ quota: AntigravityQuota }>) {
+  const groups = new Map<string, AntigravityQuotaBucket[]>();
+  for (const bucket of quota.buckets) {
+    const list = groups.get(bucket.group);
+    if (list) list.push(bucket);
+    else groups.set(bucket.group, [bucket]);
+  }
+  const groupEntries = [...groups.entries()];
+  return (
+    <div className="quota-section">
+      <div className="quota-section-header">
+        <span className="quota-provider">Antigravity</span>
+      </div>
+      {groupEntries.map(([groupName, buckets]) => (
+        <React.Fragment key={groupName}>
+          {groupEntries.length > 1 && <span className="quota-plan">{groupName}</span>}
+          {buckets.map(bucket => (
+            <QuotaBar key={bucket.id} label={bucket.window} used={bucket.usedPercent} resetsAt={bucket.resetsAt} />
+          ))}
+        </React.Fragment>
+      ))}
+      {quota.lastUpdated && <div className="quota-plan">
+        {quota.error ? 'Last known quota' : 'Updated'} {new Date(quota.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </div>}
+      {quota.error && <div className="quota-error">{quota.error}</div>}
+    </div>
   );
 }
 
@@ -162,12 +192,15 @@ export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, con
   const hasCodexData = quota.codex != null && (quota.codex.primary.usedPercent !== null
     || quota.codex.secondary.usedPercent !== null
     || !!quota.codex.buckets?.some(bucket => bucket.primary?.usedPercent != null || bucket.secondary?.usedPercent != null));
+  const hasAntigravityData = quota.antigravity != null
+    && quota.antigravity.buckets.some(bucket => bucket.usedPercent !== null);
 
   // Show section when we have data OR an error (so errors aren't silently swallowed)
   const showClaude = hasClaudeData || quota.error !== null;
   const showCodex = quota.codex != null && (hasCodexData || quota.codex.error !== null);
+  const showAntigravity = quota.antigravity != null && (hasAntigravityData || quota.antigravity.error !== null);
 
-  if (!showClaude && !showCodex) return null;
+  if (!showClaude && !showCodex && !showAntigravity) return null;
 
   return (
     <div className="quota-footer">
@@ -247,6 +280,9 @@ export function QuotaFooter({ expanded = true, onToggleExpanded, onQuotaLow, con
           {quota.codex.error && <div className="quota-error">{quota.codex.error}</div>}
         </div>
       )}
+
+      {/* Antigravity quota */}
+      {showAntigravity && quota.antigravity && <AntigravityQuotaSection quota={quota.antigravity} />}
       <button type="button" className="quota-refresh" onClick={refresh}>Refresh</button>
       </div>}
     </div>

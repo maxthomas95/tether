@@ -437,7 +437,7 @@ export function UsageHistoryDialog({ isOpen, onClose }: UsageHistoryDialogProps)
           <div className="usage-explorer-table-wrap">
             {empty ? (
               <p className="form-hint usage-explorer-empty">
-                No usage matches these filters. Start a Claude, Codex, or OpenCode session to populate this view.
+                No usage matches these filters. Start a Claude, Codex, Antigravity, or OpenCode session to populate this view.
               </p>
             ) : (
               <table className="usage-explorer-ledger">
