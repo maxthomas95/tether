@@ -6,17 +6,19 @@ import { CLI_TOOL_REGISTRY } from '../../shared/cli-tools';
 import { createLogger } from '../logger';
 import type { HandlerContext } from './helpers';
 import { repairDisplay } from '../display/display-repair';
+import { refreshWindowsPath } from '../cli/windows-path';
 import { parseUpdateChannel } from '../../shared/update-channel';
 
 const log = createLogger('ipc:system');
 const COMMAND_LOOKUP_TIMEOUT_MS = 3_000;
 
-function commandExists(command: string): Promise<boolean> {
+async function commandExists(command: string): Promise<boolean> {
   // Setup only probes registered CLI binaries. Never pass renderer input to a
   // command lookup: where.exe accepts options and sh is an execution boundary.
   const binary = Object.values(CLI_TOOL_REGISTRY)
     .find(tool => tool.binaryName !== '' && tool.binaryName === command.trim())?.binaryName;
-  if (!binary) return Promise.resolve(false);
+  if (!binary) return false;
+  await refreshWindowsPath();
 
   return new Promise((resolve) => {
     const executable = process.platform === 'win32' ? 'where.exe' : 'sh';

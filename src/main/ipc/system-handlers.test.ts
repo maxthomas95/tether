@@ -25,6 +25,7 @@ const diagnosticsMock = vi.hoisted(() => ({
 vi.mock('../diagnostics/diagnostics-service', () => diagnosticsMock);
 
 const displayRepairMock = vi.hoisted(() => ({ repairDisplay: vi.fn((): DisplayRepairResult => ({ ok: true })) }));
+vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../display/display-repair', () => displayRepairMock);
 
 import { IPC } from '../../shared/constants';

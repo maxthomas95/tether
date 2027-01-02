@@ -149,6 +149,7 @@ vi.mock('../usage/usage-service', () => ({
   },
 }));
 vi.mock('../usage/remote-usage-service', () => ({ remoteUsageService: { start: vi.fn(), stop: vi.fn(), dispose: vi.fn() } }));
+vi.mock('../cli/windows-path', () => ({ refreshWindowsPath: vi.fn(async () => {}) }));
 vi.mock('../usage/remote-probe-channels', () => ({ remoteProbeChannels: { dispose: vi.fn() } }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn(async () => ({ host: 'test', port: 22, username: 'user' })) }));
 
@@ -165,6 +166,7 @@ import { NotificationService } from '../notifications/notification-service';
 import { DEFAULT_NOTIFICATION_PREFS } from '../../shared/types';
 import { resolveAll } from '../vault/vault-resolver';
 import { resolveSshConfig } from '../ssh/resolve-ssh-config';
+import { refreshWindowsPath } from '../cli/windows-path';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -243,6 +245,36 @@ describe('SessionManager', () => {
       await expect(manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks())).rejects.toThrow('Session manager is disposed');
       expect(transportHarness.state.instances).toEqual([]);
       expect(resolveAll).not.toHaveBeenCalled();
+      expectNoCreationEffects(created);
+    });
+
+    it.each([['local', 1], ['coder', 1], ['ssh', 0]] as const)('updates PATH before a %s launch (%i lookups)', async (type, lookups) => {
+      envState.type = type;
+      const gate = deferred<void>();
+      vi.mocked(refreshWindowsPath).mockClear().mockReturnValueOnce(gate.promise);
+      const creation = manager.createSession({ environmentId: 'env', workingDir: '/work', cliTool: 'custom' }, callbacks());
+      if (lookups > 0) {
+        await vi.waitFor(() => expect(refreshWindowsPath).toHaveBeenCalledOnce());
+        expect(transportHarness.state.instances).toEqual([]);
+      }
+      gate.resolve();
+      await creation;
+      expect(refreshWindowsPath).toHaveBeenCalledTimes(lookups);
+      expect(transportHarness.state.instances[0].start).toHaveBeenCalledOnce();
+      vi.mocked(refreshWindowsPath).mockReset().mockResolvedValue(undefined);
+    });
+
+    it('does not launch a session removed while PATH is being read', async () => {
+      const gate = deferred<void>();
+      vi.mocked(refreshWindowsPath).mockClear().mockReturnValueOnce(gate.promise);
+      const created = vi.fn();
+      manager.addLifecycleObserver({ onCreated: created });
+      const creation = manager.createSession({ workingDir: '/work', cliTool: 'custom' }, callbacks());
+      await vi.waitFor(() => expect(refreshWindowsPath).toHaveBeenCalledOnce());
+      cancel('remove');
+      gate.resolve();
+      await expect(creation).rejects.toThrow('Session creation was canceled');
+      expect(transportHarness.state.instances[0].start).not.toHaveBeenCalled();
       expectNoCreationEffects(created);
     });
 
