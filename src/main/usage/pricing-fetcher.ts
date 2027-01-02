@@ -4,12 +4,13 @@ import path from 'node:path';
 import https from 'node:https';
 import { createLogger } from '../logger';
 import { reloadPrices } from './model-pricing';
+import { slimPriceTable } from './price-table';
 
 const log = createLogger('pricing-fetcher');
 
 // LiteLLM publishes pricing as a single JSON file in their main branch. We
 // hit the raw.githubusercontent.com endpoint to skip the GitHub API rate
-// limit (the file is ~1.4 MB). Hard-coded — never read from user config or
+// limit (the file is ~7 MB and growing). Hard-coded — never read from user config or
 // IPC; the URL is part of the trust boundary.
 const URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 
@@ -23,8 +24,10 @@ const META_FILE = 'litellm-prices-meta.json';
 const THROTTLE_MS = 24 * 60 * 60 * 1000;
 
 // Cap response size to defend against intermediary proxies returning HTML
-// or otherwise pathological payloads. The current LiteLLM file is ~1.4 MB.
-const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+// or otherwise pathological payloads. The LiteLLM file was 1.4 MB when this was
+// written and 6.9 MB at the start of 2027. A cap it outgrows freezes every price
+// without the user noticing, so leave it plenty of room.
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 // Network/parse timeout. Background work — never wait long.
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -118,26 +121,34 @@ function fetchOnce(etag: string | null): Promise<FetchResult> {
   });
 }
 
-function looksLikeLiteLLMTable(value: unknown): boolean {
+function looksLikeLiteLLMTable(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
   return SENTINEL_KEYS.some((key) => key in obj);
 }
 
+let lastCheckedAt: number | null = null;
+
+/** When the price list was last confirmed current, or null when it never has been. */
+export function getPricesCheckedAt(): string | null {
+  return lastCheckedAt === null ? null : new Date(lastCheckedAt).toISOString();
+}
+
 /**
  * Background pricing refresh. Never throws; logs warnings on failure and
  * leaves the cache untouched, so the bundled JSON keeps driving cost
- * calculations.
+ * calculations. Resolves true when new prices are in use.
  */
-export async function refreshPricesInBackground(): Promise<void> {
+export async function refreshPricesInBackground(): Promise<boolean> {
   try {
     const meta = await readMeta();
     const now = Date.now();
+    lastCheckedAt = meta?.lastFetched ?? null;
     if (meta && now - meta.lastFetched < THROTTLE_MS) {
       log.debug('skipping refresh — within throttle window', {
         ageMs: now - meta.lastFetched,
       });
-      return;
+      return false;
     }
 
     log.info('checking LiteLLM for pricing updates');
@@ -146,12 +157,13 @@ export async function refreshPricesInBackground(): Promise<void> {
     if (result.status === 304) {
       log.info('pricing unchanged (304)');
       await writeMeta({ lastFetched: now, etag: meta?.etag ?? null });
-      return;
+      lastCheckedAt = now;
+      return false;
     }
 
     if (result.status !== 200) {
       log.warn('unexpected status from pricing source', { status: result.status });
-      return;
+      return false;
     }
 
     let parsed: unknown;
@@ -160,24 +172,25 @@ export async function refreshPricesInBackground(): Promise<void> {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.warn('pricing response is not valid JSON', { error: message });
-      return;
+      return false;
     }
 
     if (!looksLikeLiteLLMTable(parsed)) {
       log.warn('pricing response missing sentinel keys, ignoring');
-      return;
+      return false;
     }
 
-    await fs.writeFile(cachePath(CACHE_FILE), result.body);
+    await fs.writeFile(cachePath(CACHE_FILE), JSON.stringify(slimPriceTable(parsed)), 'utf8');
     await writeMeta({ lastFetched: now, etag: result.etag });
+    lastCheckedAt = now;
     log.info('pricing updated', { bytes: result.body.length });
 
-    // Invalidate the in-memory cache; next session pickup will use the
-    // refreshed table. We don't attempt to repaint live cost views.
     reloadPrices();
+    return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log.warn('pricing refresh failed', { error: message });
+    return false;
   }
 }
 

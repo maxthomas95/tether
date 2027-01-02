@@ -18,10 +18,10 @@ vi.mock('../logger', () => ({
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: mocks.warn, error: vi.fn() }),
 }));
 
-import { getCachedPricingPath, refreshPricesInBackground } from './pricing-fetcher';
+import { getCachedPricingPath, getPricesCheckedAt, refreshPricesInBackground } from './pricing-fetcher';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const TABLE = JSON.stringify({ 'gpt-4o': { input_cost_per_token: 1 } });
+const TABLE = JSON.stringify({ 'gpt-4o': { input_cost_per_token: 1, output_cost_per_token: 2 } });
 
 interface Reply { status: number; body?: string | Buffer[]; etag?: string }
 
@@ -123,9 +123,29 @@ describe('background pricing refresh', () => {
     expect(mocks.warn).toHaveBeenCalledOnce();
   });
 
+  it('accepts a price list larger than 5 MB and keeps only the rates Tether reads', async () => {
+    const entry = { input_cost_per_token: 1, output_cost_per_token: 2, cache_read_input_token_cost: 3 };
+    const table = { 'gpt-4o': { ...entry, notes: 'x'.repeat(7 * 1024 * 1024) }, 'image-model': { output_cost_per_image: 1 } };
+    respondWith({ status: 200, body: JSON.stringify(table) });
+
+    await expect(refreshPricesInBackground()).resolves.toBe(true);
+
+    expect(JSON.parse(fs.readFileSync(getCachedPricingPath(), 'utf8'))).toEqual({ 'gpt-4o': entry });
+    expect(Date.now() - Date.parse(getPricesCheckedAt()!)).toBeLessThan(60_000);
+  });
+
+  it('reports the last successful check after a failed one', async () => {
+    fs.writeFileSync(metaPath(), JSON.stringify({ lastFetched: Date.parse('2026-11-30T23:12:00Z'), etag: null }));
+    respondWith({ status: 500 });
+
+    await expect(refreshPricesInBackground()).resolves.toBe(false);
+
+    expect(getPricesCheckedAt()).toBe('2026-11-30T23:12:00.000Z');
+  });
+
   it('abandons a response larger than the size cap', async () => {
     const megabyte = Buffer.alloc(1024 * 1024, 0x20);
-    respondWith({ status: 200, body: Array.from({ length: 6 }, () => megabyte) });
+    respondWith({ status: 200, body: Array.from({ length: 65 }, () => megabyte) });
 
     await refreshPricesInBackground();
 
@@ -138,14 +158,14 @@ describe('background pricing refresh', () => {
     const first = refreshPricesInBackground();
     await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
     timedOut.emit('timeout');
-    await expect(first).resolves.toBeUndefined();
+    await expect(first).resolves.toBe(false);
     expect(mocks.warn).toHaveBeenLastCalledWith('pricing refresh failed', { error: 'request timed out' });
 
     const offline = respondWith(null);
     const second = refreshPricesInBackground();
     await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
     offline.emit('error', new Error('getaddrinfo ENOTFOUND'));
-    await expect(second).resolves.toBeUndefined();
+    await expect(second).resolves.toBe(false);
     expect(mocks.warn).toHaveBeenLastCalledWith('pricing refresh failed', { error: 'getaddrinfo ENOTFOUND' });
   });
 });

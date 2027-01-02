@@ -315,7 +315,75 @@ describe('usage-service helpers', () => {
     fs.rmSync(dir, { recursive: true, force: true });
 
     expect(service.getAll().daily.map(d => d.date)).toEqual(['2026-05-09', '2026-05-08']);
-    expect(mocks.db.usageSummaries[0].usageSchemaVersion).toBe(2);
+    expect(mocks.db.usageSummaries[0].usageSchemaVersion).toBe(3);
+  });
+
+  describe('Claude messages written as several lines', () => {
+    const claudeLine = (id: string, output: number) => JSON.stringify({
+      type: 'assistant', timestamp: '2026-12-30T10:00:00.000Z',
+      message: { id, model: 'claude-sonnet-4-5', usage: { input_tokens: 2, output_tokens: output, cache_read_input_tokens: 1000 } },
+    }) + '\n';
+    const savedBefore = (filePath: string, parsedByteOffset: number) => ({
+      sessionId: 'repeated', cliTool: 'claude', workingDir: '/work', filePath,
+      inputTokens: 6, outputTokens: 120, reasoningTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 3000, totalCost: 3,
+      models: [{ model: 'claude-sonnet-4-5', inputTokens: 6, outputTokens: 120, cacheCreationTokens: 0, cacheReadTokens: 3000, cost: 3 }],
+      daily: [], dayTiming: 'event' as const, usageSchemaVersion: 2, messageCount: 3,
+      firstMessageAt: '2026-12-30T10:00:00.000Z', lastMessageAt: '2026-12-30T10:00:00.000Z', parsedByteOffset,
+    });
+
+    it('recounts a saved session from its transcript, then adds only new messages after a restart', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-claude-repeated-'));
+      const filePath = path.join(dir, 'repeated.jsonl');
+      fs.writeFileSync(filePath, claudeLine('msg_1', 40).repeat(3));
+      mocks.db.usageSummaries = [savedBefore(filePath, fs.statSync(filePath).size)];
+      try {
+        const service = new UsageService();
+        service.start();
+        service.stop();
+        expect(service.getSessionUsage('repeated')).toMatchObject({ outputTokens: 40, cacheReadTokens: 1000, messageCount: 1, repeatedCounts: undefined });
+
+        fs.appendFileSync(filePath, claudeLine('msg_1', 40) + claudeLine('msg_2', 5));
+        const restarted = new UsageService();
+        restarted.start();
+        restarted.stop();
+        void restarted.refresh('repeated');
+        expect(restarted.getSessionUsage('repeated')).toMatchObject({ outputTokens: 45, cacheReadTokens: 2000, messageCount: 2 });
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it('marks a saved session whose transcript is gone, without changing its numbers', () => {
+      mocks.db.usageSummaries = [savedBefore('/nowhere/repeated.jsonl', 900)];
+      for (let run = 0; run < 2; run++) {
+        const service = new UsageService();
+        service.start();
+        service.stop();
+        expect(service.getSessionUsage('repeated')).toMatchObject({ outputTokens: 120, totalCost: 3, repeatedCounts: true });
+      }
+    });
+  });
+
+  it('reprices saved Codex usage once its model has a listed price', () => {
+    const tokens = { inputTokens: 1_000_000, outputTokens: 100_000, cacheCreationTokens: 0, cacheReadTokens: 2_000_000 };
+    const approximate = { model: 'gpt-4o', pricingBasis: 'approximate' as const, ...tokens, cost: 1 };
+    const exact = { model: 'gpt-4o-mini', pricingBasis: 'exact' as const, ...tokens, cost: 7 };
+    mocks.db.usageSummaries = [{
+      sessionId: 'codex-old-price', cliTool: 'codex', workingDir: '/work', filePath: '/nowhere/rollout.jsonl',
+      ...tokens, totalCost: 8, models: [approximate, exact],
+      daily: [{ date: '2026-12-01', ...tokens, totalCost: 8, messageCount: 1, models: [approximate, exact] }],
+      dayTiming: 'event', usageSchemaVersion: 3, messageCount: 1, firstMessageAt: null, lastMessageAt: null, parsedByteOffset: 10,
+    }];
+    const service = new UsageService();
+    service.start();
+    service.stop();
+
+    // gpt-4o lists $2.50 in, $10 out and $1.25 cache read per million tokens.
+    const usage = service.getSessionUsage('codex-old-price')!;
+    expect(usage.models[0]).toMatchObject({ pricingBasis: 'exact', inputTokens: 1_000_000 });
+    expect(usage.models[0].cost).toBeCloseTo(2.5 + 1 + 2.5, 6);
+    expect(usage.models[1].cost).toBe(7);
+    expect(usage.totalCost).toBeCloseTo(13, 6);
+    expect(usage.daily![0].totalCost).toBeCloseTo(13, 6);
+    expect(mocks.db.usageSummaries[0].totalCost).toBeCloseTo(13, 6);
   });
 
   it('attaches a discovered Codex transcript path to an initially tracked empty path', () => {
