@@ -139,6 +139,48 @@ describe('readGrokSessionUsage', () => {
     });
   });
 
+  const bucket = (input: number, extra = {}) => ({
+    inputTokens: input, outputTokens: 0, cachedReadTokens: 0, cacheCreationTokens: 0, reasoningTokens: 0, ...extra,
+  });
+
+  it('spreads a turn cost over models that have none of their own', () => {
+    const turn = bucket(40, {
+      primaryModelId: 'grok-4.7', costUsdTicks: 50_000_000_000,
+      modelUsage: { 'grok-4.7': bucket(30), 'grok-4.6': bucket(10) },
+    });
+    writeSession({
+      sessionId: ID, session: turn, turns: [{ ...turn, endedAt: '2027-01-02T00:00:00.000Z' }],
+    });
+    const usage = readGrokSessionUsage(ID, 'C:\\repo\\tether', home);
+    expect(usage).toMatchObject({ costSource: 'reported', totalCost: 5 });
+    expect(usage?.models.map(model => [model.model, model.cost])).toEqual([['grok-4.7', 3.75], ['grok-4.6', 1.25]]);
+    expect(usage?.daily?.[0].totalCost).toBe(5);
+  });
+
+  it('gives models without a cost only what the others left over', () => {
+    writeSession({
+      sessionId: ID,
+      session: bucket(40, {
+        primaryModelId: 'grok-4.7', costUsdTicks: 50_000_000_000,
+        modelUsage: { 'grok-4.7': bucket(30, { costUsdTicks: 40_000_000_000 }), 'grok-4.6': bucket(0) },
+      }),
+      turns: [],
+    });
+    expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)?.models.map(model => model.cost)).toEqual([4, 1]);
+  });
+
+  it('calls the total estimated when any turn had to be priced by Tether', () => {
+    writeSession({
+      sessionId: ID,
+      session: bucket(20, { primaryModelId: 'grok-4.7', costUsdTicks: 50_000_000_000 }),
+      turns: [
+        { ...bucket(10, { costUsdTicks: 20_000_000_000 }), endedAt: '2027-01-02T00:00:00.000Z' },
+        { ...bucket(10), endedAt: '2027-01-02T01:00:00.000Z' },
+      ],
+    });
+    expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)).toMatchObject({ costSource: 'estimated', totalCost: 12 });
+  });
+
   it('returns null when the usage file is missing or the id is not a UUID', () => {
     expect(readGrokSessionUsage(ID, 'C:\\repo\\tether', home)).toBeNull();
     expect(readGrokSessionUsage('../etc', 'C:\\repo\\tether', home)).toBeNull();

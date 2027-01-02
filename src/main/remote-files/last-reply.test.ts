@@ -8,7 +8,7 @@ vi.mock('../db/environment-repo', () => ({ getEnvironment: () => fake.env }));
 vi.mock('../claude/transcripts', () => ({ transcriptPath: (_cwd: string, id: string) => `${fake.root}/${id}.jsonl` }));
 vi.mock('../codex/transcripts', () => ({ getCodexSessionsRoot: () => fake.root }));
 vi.mock('../antigravity/usage-reader', () => ({ antigravityTranscriptFilePath: (id: string) => `${fake.root}/agy-${id}.jsonl` }));
-vi.mock('../grok/usage-reader', () => ({ grokLastTurnSummaryPath: (id: string) => `${fake.root}/${id}.summary` }));
+vi.mock('../grok/usage-reader', () => ({ grokLastTurnSummaryPath: (id: string, home = fake.root) => `${home}/${id}.summary` }));
 vi.mock('../cli-config/remote/ssh-control-connection', () => ({ connectSshControl: vi.fn() }));
 vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn() }));
 vi.mock('./remote-shell', async importOriginal => ({
@@ -106,6 +106,20 @@ describe('lastReply', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Shipped the usage reader.\n');
     expect(await lastReply(session('grok', 'e'))).toBe('Shipped the usage reader.');
+  });
+
+  it.skipIf(!sh)('looks in the GROK_HOME the session was launched with', async () => {
+    const grokId = '11111111-2222-4333-8444-555555555555';
+    const other = path.join(fake.root, 'other');
+    const dir = path.join(other, 'agent-host', 'sessions', grokId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(other, `${grokId}.summary`), 'Local override.');
+    fs.writeFileSync(path.join(dir, 'grok-last-turn-summary'), 'Remote override.');
+    expect(await lastReply({ ...session('grok'), grokHome: other })).toBe('Local override.');
+    fake.env = { id: 'e', type: 'ssh' };
+    const root = posixPath(sh!, fake.root);
+    fake.shell = localShell(sh!, root);
+    expect(await lastReply({ ...session('grok', 'e'), grokHome: `${root}/other` })).toBe('Remote override.');
   });
 
   it.skipIf(!sh)('reads the last Grok turn summary from a Coder workspace path', async () => {

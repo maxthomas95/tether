@@ -221,10 +221,24 @@ function lookupSibling(modelId: string): { pricing: ModelPricing; sibling: strin
   }
   // Grok ids are two segments (`grok-4.7`), so the family stem is just `grok`.
   if (segments[0] === 'grok') {
-    const best = newestListedVersion('grok');
+    const best = nearestGrokVersion(undated);
     if (best !== undefined) return siblingPricing(best);
   }
   return undefined;
+}
+
+const PLAIN_GROK_RE = /^grok-\d+(\.\d+)?$/;
+
+/**
+ * The newest plain `grok-N` release up to `modelId`, or the newest of all when
+ * none is that old. The bare `grok` stem also covers betas and side models
+ * (`grok-5-beta`, `grok-code-fast`), whose prices say nothing about a release.
+ */
+function nearestGrokVersion(modelId: string): string | undefined {
+  const newest = (keys: string[]) => keys.reduce<string | undefined>(
+    (best, key) => best === undefined || compareVersionOrder(key, best) > 0 ? key : best, undefined);
+  const releases = pricedBareKeys().filter(key => PLAIN_GROK_RE.test(key));
+  return newest(releases.filter(key => compareVersionOrder(key, modelId) <= 0)) ?? newest(releases);
 }
 
 function siblingPricing(sibling: string): { pricing: ModelPricing; sibling: string; exact: boolean } {

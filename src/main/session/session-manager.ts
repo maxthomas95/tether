@@ -211,6 +211,8 @@ export class Session {
   remoteUsageStatus?: 'pending' | 'collecting' | 'unavailable';
   /** Main-only: the remote host whose resident reader serves this session's side-channel reads. */
   remoteProbe?: RemoteProbeTarget;
+  /** Main-only: the GROK_HOME a Grok session was launched with, when one was set. */
+  grokHome?: string;
   /** Main-only: git HEAD commit captured when this session launched, for "Since launch" diffs. */
   launchBaseCommit?: string | null;
   /**
@@ -679,7 +681,7 @@ export class SessionManager {
     const environment = session.environmentId ? getEnvironment(session.environmentId) : null;
     if (session.cliTool === 'grok' && (!environment || environment.type === 'local')) {
       if (previousId) usageService.untrackSession(previousId);
-      usageService.trackSession(nativeId, session.workingDir, 'grok', session.environmentId ?? undefined);
+      usageService.trackSession(nativeId, session.workingDir, 'grok', session.environmentId ?? undefined, { env: { GROK_HOME: session.grokHome } });
     } else if (session.cliTool === 'grok' && session.restartRemoteUsage) {
       session.usageSessionId = `remote-pending:${session.id}`;
       session.restartRemoteUsage(nativeId);
@@ -1055,6 +1057,7 @@ export class SessionManager {
       resolvedEnv = await resolveAll(mergedEnv);
       assertCurrent();
       session.maintenanceEnv = { ...resolvedEnv };
+      if (cliTool === 'grok') session.grokHome = resolvedEnv.GROK_HOME || undefined;
       // Layer the hook-bridge env (computed above) on top, AFTER vault
       // resolution. The hook env is short-lived and process-local — we never
       // want it to traverse the vault layer (which would log/error on opaque
@@ -1270,7 +1273,7 @@ export class SessionManager {
           environmentId: opts.environmentId!,
           workspace,
           workingDir,
-          grokHome: resolvedEnv.GROK_HOME,
+          grokHome: session.grokHome,
           onStatus: status => {
             if (!isCurrentReader() || session.remoteUsageStatus === status) return;
             session.remoteUsageStatus = status;

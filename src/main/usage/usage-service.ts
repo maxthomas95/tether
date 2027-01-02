@@ -81,6 +81,8 @@ interface TrackedSession {
   claudeSubagents?: SubagentUsageCursors;
   antigravityLastResponseKey?: string | null;
   antigravitySubagents?: AntigravitySubagentCursors;
+  /** Grok only: the GROK_HOME this session was launched with, when not the default. */
+  grokHome?: string;
   remoteSubagents?: Record<string, {
     offset: number;
     identity: string;
@@ -662,7 +664,7 @@ export class UsageService {
         newSessions++;
         continue;
       }
-      if (existing.cliTool !== 'grok' || existing.remote) continue;
+      if (existing.cliTool !== 'grok' || existing.remote || existing.grokHome) continue;
       existing.filePath = discoveredGrok.filePath;
       existing.workingDir = discoveredGrok.workingDir;
       if (this.refreshGrokSession(existing)) updatedSessions++;
@@ -794,7 +796,7 @@ export class UsageService {
     } else if (cliTool === 'opencode') {
       this.activateOpenCode(session, context);
     } else if (cliTool === 'grok') {
-      this.activateGrok(session);
+      this.activateGrok(session, context);
     }
   }
 
@@ -807,7 +809,7 @@ export class UsageService {
     }
     // Persisted summaries are loaded without watchers. Reattach known local
     // transcript paths when a session is activated after startup.
-    if (!existing.watching && existing.filePath && (isLocalJsonlTool(existing.cliTool) || existing.cliTool === 'grok')) {
+    if (!existing.watching && existing.filePath && isLocalJsonlTool(existing.cliTool)) {
       this.startWatching(existing);
     }
     // Backfill can discover the conversation before its environment is known.
@@ -823,7 +825,7 @@ export class UsageService {
       this.notifyUpdate();
     }
     if (cliTool === 'opencode' && !existing.remote) this.activateOpenCode(existing, context);
-    if (cliTool === 'grok' && !existing.remote) this.activateGrok(existing);
+    if (cliTool === 'grok' && !existing.remote) this.activateGrok(existing, context);
   }
 
   /** Restore a remote cursor without ever opening/watching its path locally. */
@@ -1119,25 +1121,30 @@ export class UsageService {
     return this.getAll();
   }
 
-  private readTrackedGrokUsage(sessionId: string, workingDir: string): SessionUsage | null {
+  private readTrackedGrokUsage(sessionId: string, workingDir: string, grokHome?: string): SessionUsage | null {
     try {
-      return readGrokSessionUsage(sessionId, workingDir);
+      return readGrokSessionUsage(sessionId, workingDir, grokHome);
     } catch (err) {
       log.warn('Grok usage read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
       return null;
     }
   }
 
-  private activateGrok(session: TrackedSession): void {
+  private activateGrok(session: TrackedSession, context?: OpenCodeUsageContext): void {
     if (this.stopped || session.remote) return;
-    if (!session.filePath) session.filePath = grokUsagePath(session.sessionId) ?? '';
+    if (context) session.grokHome = context.env?.GROK_HOME || undefined;
+    const filePath = grokUsagePath(session.sessionId, session.grokHome) ?? '';
+    if (filePath !== session.filePath) {
+      this.closeWatcher(session);
+      session.filePath = filePath;
+    }
     this.refreshGrokSession(session);
     if (session.filePath) this.startWatching(session);
   }
 
   private refreshGrokSession(session: TrackedSession): boolean {
     if (session.remote || session.cliTool !== 'grok') return false;
-    const usage = this.readTrackedGrokUsage(session.sessionId, session.workingDir);
+    const usage = this.readTrackedGrokUsage(session.sessionId, session.workingDir, session.grokHome);
     if (!usage) {
       if (session.usage.observedAt) return false;
       const changed = session.usage.collectionStatus !== 'unavailable';
@@ -1145,7 +1152,6 @@ export class UsageService {
       session.usage.usageSource = 'grok';
       return changed;
     }
-    session.filePath = grokUsagePath(session.sessionId) ?? session.filePath;
     session.usage = { ...usage, environmentId: session.usage.environmentId, workingDir: session.workingDir };
     this.persistSession(session);
     this.notifyUpdate();

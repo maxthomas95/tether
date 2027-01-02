@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -6,18 +9,24 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
-vi.mock('../remote-files/remote-shell', () => ({
-  OUTPUT_MARKER: '__TETHER_FILES__',
+vi.mock('../usage/remote-probe-channels', () => ({ BACKOFF_MS: [30_000, 60_000] }));
+vi.mock('../cli-config/remote/ssh-control-connection', () => ({ connectSshControl: vi.fn() }));
+vi.mock('../db/environment-repo', () => ({ getEnvironment: vi.fn() }));
+vi.mock('../ssh/resolve-ssh-config', () => ({ resolveSshConfig: vi.fn() }));
+vi.mock('../remote-files/remote-shell', async importOriginal => ({
+  ...await importOriginal<typeof import('../remote-files/remote-shell')>(),
   remoteShells: { use: mocks.use },
 }));
 vi.mock('../usage/usage-service', () => ({
   usageService: { applyRemoteGrok: mocks.applyRemoteGrok },
 }));
 
+import { findSh, localShell, posixPath } from '../remote-files/posix-sh.test-helper';
+import { clearRemoteAuthFailure, markRemoteAuthFailed, resetRemoteAuthState } from '../usage/remote-auth-state';
 import {
   GROK_USAGE_SCRIPT,
+  GrokRemoteUsageService,
   grokRemoteUsageKey,
-  grokRemoteUsageService,
   splitGrokRemotePayload,
   type GrokRemoteUsageSession,
 } from './remote-usage';
@@ -49,7 +58,11 @@ function options(over: Partial<GrokRemoteUsageSession> = {}): GrokRemoteUsageSes
   };
 }
 
+let grokRemoteUsageService: GrokRemoteUsageService;
+
 beforeEach(() => {
+  resetRemoteAuthState();
+  grokRemoteUsageService = new GrokRemoteUsageService();
   vi.useFakeTimers();
   mocks.use.mockReset();
   mocks.applyRemoteGrok.mockReset();
@@ -93,9 +106,42 @@ describe('grokRemoteUsageKey', () => {
 });
 
 describe('GROK_USAGE_SCRIPT', () => {
-  it('prints the usage file and effort sidecar after the output marker', () => {
-    expect(GROK_USAGE_SCRIPT).toContain('printf "%s\\n" __TETHER_FILES__');
-    expect(GROK_USAGE_SCRIPT).toContain('printf "\\n%s\\n" "__TETHER_GROK_EFFORT__"');
+  const sh = findSh();
+  let home: string;
+  beforeEach(() => {
+    vi.useRealTimers();
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'tether-grok-remote-'));
+  });
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const write = (grokHome: string, files: Record<string, string>) => {
+    const dir = path.join(home, grokHome, 'agent-host', 'sessions', ID);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  };
+  const run = async (grokHome = '') => {
+    const root = posixPath(sh!, home);
+    return splitGrokRemotePayload(await localShell(sh!, root).run(GROK_USAGE_SCRIPT, [ID, grokHome && `${root}/${grokHome}`]));
+  };
+
+  it.skipIf(!sh)('prints usage and effort in a real shell', async () => {
+    write('.grok', { 'usage.json': USAGE, 'grok-session-effort': 'grok-4.7\nxhigh' });
+    expect(await run()).toEqual({ usage: USAGE, effort: 'xhigh' });
+  });
+
+  it.skipIf(!sh)('prints usage alone when there is no effort file', async () => {
+    write('.grok', { 'usage.json': USAGE });
+    expect(await run()).toEqual({ usage: USAGE, effort: null });
+  });
+
+  it.skipIf(!sh)('prints nothing before Grok has written usage', async () => {
+    expect(await run()).toBeNull();
+  });
+
+  it.skipIf(!sh)('reads the GROK_HOME it is given', async () => {
+    write('other', { 'usage.json': USAGE });
+    expect(await run()).toBeNull();
+    expect(await run('other')).toEqual({ usage: USAGE, effort: null });
   });
 });
 
@@ -144,23 +190,101 @@ describe('grokRemoteUsageService', () => {
     );
   });
 
-  it('ignores a result that arrives after the pane stops', async () => {
+  it('reads once more when the pane stops, then lets go', async () => {
+    mocks.use.mockResolvedValue(USAGE);
+    grokRemoteUsageService.start(options());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+    grokRemoteUsageService.stop('pane');
+    grokRemoteUsageService.stop('pane');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.use).toHaveBeenCalledTimes(2);
+    expect(mocks.applyRemoteGrok).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again after a stop that lands during a read', async () => {
+    let finish: (value: string) => void = () => undefined;
+    mocks.use.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; })).mockResolvedValue(USAGE);
+    grokRemoteUsageService.start(options());
+    grokRemoteUsageService.stop('pane');
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+    finish('');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.use).toHaveBeenCalledTimes(2);
+    expect(mocks.applyRemoteGrok.mock.lastCall?.[4]).toMatchObject({ inputTokens: 60 });
+  });
+
+  it('waits longer after each failure and recovers', async () => {
+    mocks.use.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(USAGE);
+    const session = options();
+    grokRemoteUsageService.start(session);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.use).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(mocks.use).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.onStatus).toHaveBeenLastCalledWith('collecting');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.use).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not connect for a last read while the host is failing', async () => {
+    mocks.use.mockRejectedValue(new Error('offline'));
+    grokRemoteUsageService.start(options());
+    await vi.advanceTimersByTimeAsync(0);
+    grokRemoteUsageService.stop('pane');
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+  });
+
+  it('never repeats a refused sign-in until the credentials change', async () => {
+    mocks.use.mockImplementationOnce(async () => {
+      markRemoteAuthFailed('ssh-a');
+      throw new Error('All configured authentication methods failed');
+    }).mockResolvedValue(USAGE);
+    const session = options();
+    grokRemoteUsageService.start(session);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+    expect(session.onStatus).toHaveBeenLastCalledWith('unavailable');
+
+    // A second pane on the same host must not try the refused password either.
+    grokRemoteUsageService.start(options({ sessionId: 'second' }));
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+
+    clearRemoteAuthFailure('ssh-b');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.use).toHaveBeenCalledTimes(1);
+    clearRemoteAuthFailure('ssh-a');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.use).toHaveBeenCalledTimes(3);
+    expect(session.onStatus).toHaveBeenLastCalledWith('collecting');
+  });
+
+  it('ignores a result that arrives after Tether shuts down', async () => {
     let finish: (value: string) => void = () => undefined;
     mocks.use.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
     const session = options();
     grokRemoteUsageService.start(session);
-    grokRemoteUsageService.stop(session.sessionId);
+    grokRemoteUsageService.dispose();
     finish(USAGE);
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.applyRemoteGrok).not.toHaveBeenCalled();
     grokRemoteUsageService.stop('missing');
   });
 
-  it('replaces an earlier poll for the same pane', async () => {
+  it('moves the pane to another conversation after a last look at the first', async () => {
+    const NEXT = '22222222-2222-4333-8444-555555555555';
     mocks.use.mockResolvedValue('');
     grokRemoteUsageService.start(options());
-    grokRemoteUsageService.start(options({ nativeSessionId: '22222222-2222-4333-8444-555555555555' }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(mocks.use).toHaveBeenCalledTimes(2);
+    grokRemoteUsageService.start(options({ nativeSessionId: NEXT }));
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.applyRemoteGrok.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.applyRemoteGrok.mock.calls.map(call => call[0])).toEqual([grokRemoteUsageKey('ssh-a', '', NEXT)]);
   });
 });

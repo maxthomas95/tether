@@ -18,7 +18,7 @@ For API-equivalent estimates, a listed table price is **exact**. Tether labels a
 
 The Crush reader checks `%LOCALAPPDATA%/crush/crush.db` on Windows and `~/.local/share/crush/crush.db` elsewhere. `CRUSH_GLOBAL_DATA` can override the directory. Claude transcript discovery respects `CLAUDE_CONFIG_DIR`.
 
-Backfill runs at startup and filesystem watchers update local Claude Code, Codex, Antigravity, and Grok Build usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, Antigravity reads `~/.gemini/antigravity-cli`, and Grok uses `GROK_HOME` when set, otherwise `~/.grok`. Grok's `inputTokens` includes cache reads; Tether stores the uncached remainder as input. Bare Grok model ids such as `grok-4.7` are priced from LiteLLM's `xai/` listing. Remote Claude, Codex, and Antigravity usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one shared resident reader for usage, subagents, and on-demand health checks, so an elevated host authenticates once per connection rather than per poll or per feature, and Coder keeps a single command per workspace. Remote Grok usage reads `usage.json` over the same login-user command connection as folder browsing.
+Backfill runs at startup and filesystem watchers update local Claude Code, Codex, Antigravity, and Grok Build usage. Codex uses `CODEX_HOME` when set, otherwise `~/.codex`, Antigravity reads `~/.gemini/antigravity-cli`, and Grok uses `GROK_HOME` when set (also when only the session's environment sets it), otherwise `~/.grok`. Grok's `inputTokens` includes cache reads; Tether stores the uncached remainder as input. Bare Grok model ids such as `grok-4.7` are priced from LiteLLM's `xai/` listing. Remote Claude, Codex, and Antigravity usage uses a separate authenticated command connection and returns usage fields rather than full messages. Each SSH host or Coder workspace keeps one shared resident reader for usage, subagents, and on-demand health checks, so an elevated host authenticates once per connection rather than per poll or per feature, and Coder keeps a single command per workspace. Remote Grok usage reads `usage.json` over the same login-user command connection as folder browsing.
 
 Claude Code writes one API message as several transcript lines, and each line repeats the usage of the whole message. Tether counts each message once. Versions released before 2027 counted every line, so their Claude tokens and costs were too high, often two to three times. Tether recounts those sessions when their transcript is available. Claude Code deletes old transcripts, so some sessions cannot be recounted: they keep their old numbers and are marked **too high** in the usage history and `repeated_counts` in the CSV export.
 
@@ -59,7 +59,10 @@ Grok Build remote collection reads the conversation's `usage.json` on the host
 every 10 seconds. It uses the same login-user command connection as folder
 browsing, honors `GROK_HOME` from the session environment, and does not need
 Node on the host. It reads as the login user, so a **sudo** session whose Grok
-home is root's is not collected.
+home is root's is not collected. When a session ends, Tether reads the file once
+more to include the last turn. If the host refuses the sign-in, Tether stops
+reading until you edit the environment or a new session connects; after other
+failures it waits longer between tries, up to 10 minutes.
 
 Requirements and limits:
 

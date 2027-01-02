@@ -15,6 +15,7 @@ const TAIL_BYTES = 256 * 1024;
 const MAX_REPLY = 240;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
 
+type ReplySession = Pick<Session, 'environmentId' | 'workingDir' | 'cliTool' | 'toolSessionId' | 'grokHome'>;
 type HistoryCli = Extract<CliToolId, 'claude' | 'codex' | 'antigravity'>;
 const GROK_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -96,24 +97,20 @@ async function resolveLocalHistoryPath(
   return antigravityTranscriptFilePath(id);
 }
 
-/**
- * The last thing a session's CLI said, for the "While you were away" list.
- * `null` when it has no readable history, which is not an error.
- */
 function plainReply(text: string): string | null {
   const line = oneLine(text.replace(/^#+\s+/gm, '').replace(/\*\*|`/g, ''), MAX_REPLY);
   return line || null;
 }
 
-async function grokLastReply(id: string, environmentId: string | null, workingDir: string): Promise<string | null> {
+async function grokLastReply(id: string, { environmentId, workingDir, grokHome }: ReplySession): Promise<string | null> {
   if (!GROK_SESSION_ID_RE.test(id)) return null;
   const env = environmentId ? getEnvironment(environmentId) : null;
   if (env && env.type !== 'local') {
     const workspace = env.type === 'coder' ? workingDir.split('::')[0] : '';
-    const text = await remoteShells.use(env.id, workspace, shell => shell.run(GROK_REPLY_SCRIPT, [id, '']));
+    const text = await remoteShells.use(env.id, workspace, shell => shell.run(GROK_REPLY_SCRIPT, [id, grokHome ?? '']));
     return plainReply(text);
   }
-  const file = grokLastTurnSummaryPath(id);
+  const file = grokLastTurnSummaryPath(id, grokHome);
   if (!file) return null;
   try {
     return plainReply(await fs.readFile(file, 'utf8'));
@@ -122,10 +119,14 @@ async function grokLastReply(id: string, environmentId: string | null, workingDi
   }
 }
 
-export async function lastReply(session: Pick<Session, 'environmentId' | 'workingDir' | 'cliTool' | 'toolSessionId'>): Promise<string | null> {
+/**
+ * The last thing a session's CLI said, for the "While you were away" list.
+ * `null` when it has no readable history, which is not an error.
+ */
+export async function lastReply(session: ReplySession): Promise<string | null> {
   const { cliTool: cli, toolSessionId: id } = session;
   if (!id) return null;
-  if (cli === 'grok') return grokLastReply(id, session.environmentId, session.workingDir);
+  if (cli === 'grok') return grokLastReply(id, session);
   if ((cli !== 'claude' && cli !== 'codex' && cli !== 'antigravity') || !SESSION_ID_RE.test(id)) return null;
   const env = session.environmentId ? getEnvironment(session.environmentId) : null;
   if (env && env.type !== 'local') {

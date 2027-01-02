@@ -75,6 +75,24 @@ function readBucket(value: unknown, fallbackModel: string): TokenBucket | null {
   };
 }
 
+/**
+ * Grok can report a cost for the whole turn and none per model. Spread the
+ * unassigned part over those models by their estimated cost, so the models add
+ * up to what Grok reported.
+ */
+function spreadReportedCost(buckets: TokenBucket[], totalTicks: number | null): TokenBucket[] {
+  const unpriced = buckets.filter(bucket => bucket.costUsdTicks === null);
+  if (totalTicks === null || unpriced.length === 0) return buckets;
+  const assigned = buckets.reduce((sum, bucket) => sum + (bucket.costUsdTicks ?? 0), 0);
+  const rest = Math.max(0, totalTicks - assigned);
+  const estimated = unpriced.reduce((sum, bucket) => sum + priceBucket(bucket).cost, 0);
+  return buckets.map(bucket => {
+    if (bucket.costUsdTicks !== null) return bucket;
+    const share = estimated > 0 ? priceBucket(bucket).cost / estimated : 1 / unpriced.length;
+    return { ...bucket, costUsdTicks: rest * share };
+  });
+}
+
 /** Prefer the per-model split when Grok records one; otherwise the turn total. */
 function readModelBuckets(value: unknown, fallbackModel: string): TokenBucket[] {
   const record = asRecord(value);
@@ -84,7 +102,7 @@ function readModelBuckets(value: unknown, fallbackModel: string): TokenBucket[] 
       const parsed = readBucket(bucket, model);
       return parsed ? [{ ...parsed, model: model.trim() || parsed.model }] : [];
     });
-    if (buckets.length > 0) return buckets;
+    if (buckets.length > 0) return spreadReportedCost(buckets, finiteCount(record?.costUsdTicks));
   }
   const single = readBucket(value, fallbackModel);
   return single ? [single] : [];
@@ -237,6 +255,7 @@ export function scanGrokUsageSessions(grokHome = getGrokHome()): GrokUsageDiscov
 interface TurnRollup {
   models: Map<string, UsageModelBreakdown>;
   days: Map<string, SessionDailyUsage>;
+  /** Every amount added so far came from Grok, none from the price table. */
   reported: boolean;
   firstMessageAt: string | null;
   lastMessageAt: string | null;
@@ -261,7 +280,7 @@ function rollupTurns(session: TokenBucket, sessionRecord: unknown, turns: unknow
   const rollup: TurnRollup = {
     models: new Map(),
     days: new Map(),
-    reported: session.costUsdTicks !== null,
+    reported: true,
     firstMessageAt: null,
     lastMessageAt: null,
     messageCount: 0,
@@ -298,15 +317,15 @@ export function parseGrokUsageJson(
   const split = splitGrokInput(session);
   const sessionPrice = priceBucket(session);
   const modelList = [...rollup.models.values()];
-  const totalCost = turns.length > 0
-    ? modelList.reduce((sum, model) => sum + model.cost, 0)
-    : sessionPrice.cost;
+  // The total and its label describe the same amounts: the ones listed per model.
+  const totalCost = modelList.length > 0 ? modelList.reduce((sum, model) => sum + model.cost, 0) : sessionPrice.cost;
+  const reported = modelList.length > 0 ? rollup.reported : sessionPrice.reported;
 
   return {
     sessionId,
     cliTool: 'grok',
     usageSource: 'grok',
-    costSource: rollup.reported || sessionPrice.reported ? 'reported' : 'estimated',
+    costSource: reported ? 'reported' : 'estimated',
     collectionStatus: 'available',
     workingDir,
     inputTokens: split.inputTokens,

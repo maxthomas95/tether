@@ -995,6 +995,23 @@ describe('Grok usage tracking', () => {
     }
   });
 
+  it('reads the GROK_HOME a session was launched with', () => {
+    mocks.grokUsagePath.mockImplementation(((sessionId: string, home = '/grok') => `${home}/${sessionId}/usage.json`) as never);
+    mocks.readGrokSessionUsage.mockReturnValue(grokUsage());
+    const service = new UsageService();
+    try {
+      service.trackSession(ID, '/work', 'grok', 'local', { env: { GROK_HOME: '/other' } });
+      expect(mocks.readGrokSessionUsage).toHaveBeenLastCalledWith(ID, '/work', '/other');
+      expect(mocks.db.usageSummaries.find(summary => summary.sessionId === ID)?.filePath).toBe(`/other/${ID}/usage.json`);
+      // Resumed without the override, it goes back to the default home.
+      service.trackSession(ID, '/work', 'grok', 'local', { env: { GROK_HOME: undefined } });
+      expect(mocks.readGrokSessionUsage).toHaveBeenLastCalledWith(ID, '/work', undefined);
+      expect(mocks.db.usageSummaries.find(summary => summary.sessionId === ID)?.filePath).toBe(`/grok/${ID}/usage.json`);
+    } finally {
+      service.stop();
+    }
+  });
+
   it('shows Usage unavailable until the first Grok file exists, then keeps last-known totals', async () => {
     const service = new UsageService();
     try {

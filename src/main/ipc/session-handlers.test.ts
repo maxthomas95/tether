@@ -112,6 +112,12 @@ describe('session-handlers', () => {
       expect(usageServiceMock.trackSession).toHaveBeenCalledWith('oc-id', '/repo', 'opencode', undefined);
     });
 
+    it('tracks Grok usage in the home folder the session was launched with', async () => {
+      sessionManagerMock.createSession.mockResolvedValue({ ...fakeSession({ toolSessionId: 'grok-id', cliTool: 'grok' }), grokHome: '/other' });
+      await harness.invoke(IPC.SESSION_CREATE, { workingDir: '/repo', cliTool: 'grok' });
+      expect(usageServiceMock.trackSession).toHaveBeenCalledWith('grok-id', '/repo', 'grok', undefined, { env: { GROK_HOME: '/other' } });
+    });
+
     it('tracks OpenCode usage for a named local environment', async () => {
       environmentRepoMocks.getEnvironment.mockReturnValue({ type: 'local' });
       sessionManagerMock.createSession.mockResolvedValue(fakeSession({ cliTool: 'opencode', toolSessionId: 'oc-id', environmentId: 'local-env' }));
