@@ -17,6 +17,7 @@ import { registerCodexHandlers } from './codex-handlers';
 import { registerPipHandlers } from './pip-handlers';
 import { registerGifPanelHandlers } from './gif-panel-handlers';
 import { registerClipboardHandlers } from './clipboard-handlers';
+import { registerRemoteFilesHandlers } from './remote-files-handlers';
 import { registerCliMaintenanceHandlers } from './cli-maintenance-handlers';
 import { registerWorkspaceRecipesHandlers } from './workspace-recipes-handlers';
 import { registerSubagentHandlers } from './subagent-handlers';
@@ -54,6 +55,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow, getDocsWindow: ()
   registerPipHandlers(ctx);
   registerGifPanelHandlers(ctx);
   registerClipboardHandlers(ctx);
+  registerRemoteFilesHandlers(ctx);
   registerCliMaintenanceHandlers(ctx);
   registerWorkspaceRecipesHandlers(ctx);
   registerSubagentHandlers(ctx);

@@ -76,6 +76,12 @@ For hook-capable Claude/Codex sessions, active turns suppress the normal silence
 
 Local installation first checks standalone Node.js and records its absolute executable path. If it cannot run, Tether removes stale Tether entries, warns once, and retains cadence detection and user-owned hooks. Optional local Codex lifecycle hooks have another opt-in and require native Codex trust; observer events never approve requests or change tool results.
 
+## Files for Remote Sessions
+
+`src/main/remote-files/` copies pasted and dropped files to the machine of an SSH or Coder session. `remote-shell.ts` keeps one connection per machine, separate from the session's own, and closes it after five idle minutes; for Coder it starts one `coder ssh` process per command. Commands are fixed scripts that run as `sh -c '<script>' tether <args>` as the login user, with every argument quoted and no sudo. `upload.ts` streams the bytes over stdin and checks the size on arrival, so SFTP is not needed. `attachment-service.ts` chooses the folder and a safe file name and returns the text to paste.
+
+The renderer never names a path. It hands over `File` objects, and the preload gets the real path with `webUtils.getPathForFile`, so page content cannot ask for an arbitrary local file. The path is then pasted into that one session, one bracketed paste per file. The same shell lists remote folders (`list-folders.ts`).
+
 ## Child-Agent Discovery
 
 `claude/subagent-tracker.ts` combines hook events and incremental transcript reads into bounded child-row snapshots for local, SSH, and Coder Claude sessions. Remote reads use `usage/remote-probe-channels.ts`, with one resident reader per SSH environment/Coder workspace, separate from usage collection. Without hooks, status estimates activity from the last transcript change; a quiet child can appear finished.

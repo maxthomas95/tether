@@ -3,6 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import type { TerminalManagerAPI } from '../hooks/useTerminalManager';
 import type { LayoutAction } from '../hooks/useLayoutState';
+import { usePaneFiles, type AttachFiles } from '../hooks/usePaneFiles';
 import { DropZoneOverlay } from './DropZoneOverlay';
 import { CliToolBadge } from './CliToolBadge';
 import { PaneStatusStrip } from './PaneStatusStrip';
@@ -40,6 +41,15 @@ interface TerminalPaneProps {
   onCloseSearch: (paneId: string) => void;
   /** Recreate the dead session in this pane with the same params. */
   onRestartInPane?: (paneId: string, sessionId: string) => void;
+  /** Files pasted into or dropped on this pane. */
+  onAttachFiles?: AttachFiles;
+}
+
+function dropLabel(count: number, environment: EnvironmentInfo | undefined): string {
+  const files = count === 1 ? 'file' : `${count} files`;
+  return environment && environment.type !== 'local'
+    ? `Drop to copy ${count === 1 ? 'the file' : files} to ${environment.name}`
+    : `Drop to paste the path of ${count === 1 ? 'the file' : files}`;
 }
 
 export function TerminalPane({
@@ -70,6 +80,7 @@ export function TerminalPane({
   onOpenSearch,
   onCloseSearch,
   onRestartInPane,
+  onAttachFiles,
 }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previousSessionIdRef = useRef<string | null>(sessionId);
@@ -175,6 +186,14 @@ export function TerminalPane({
   const handleFocus = useCallback(() => {
     layoutDispatch({ type: 'SET_FOCUS', paneId });
   }, [paneId, layoutDispatch]);
+
+  const handleFilesDropped = useCallback(() => {
+    handleFocus();
+    termManager.focusPane(paneId);
+  }, [handleFocus, paneId, termManager]);
+  const { draggedCount, dropHandlers } = usePaneFiles(
+    containerRef, isDead ? null : sessionId, onAttachFiles, handleFilesDropped,
+  );
 
   const handleClose = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -318,7 +337,7 @@ export function TerminalPane({
             <span>Or drag a session here from the sidebar</span>
           </button>
         ) : (
-          <div className="terminal-pane-content">
+          <div className="terminal-pane-content" {...dropHandlers}>
             {isSearchOpen && (
               <TerminalSearchBar
                 paneId={paneId}
@@ -332,6 +351,9 @@ export function TerminalPane({
               ref={containerRef}
               className="terminal-pane-xterm"
             />
+            {draggedCount > 0 && (
+              <div className="file-drop-overlay">{dropLabel(draggedCount, environment)}</div>
+            )}
             <PaneStatusStrip
               sessionId={session?.usageSessionId || session?.claudeSessionId || session?.toolSessionId}
               remoteStatus={session?.remoteUsageStatus}

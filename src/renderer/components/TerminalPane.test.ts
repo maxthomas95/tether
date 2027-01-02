@@ -61,7 +61,7 @@ beforeEach(() => {
     getOrCreate: vi.fn(), peek: vi.fn(), writeData: vi.fn(), attachToPane: vi.fn(),
     detachPane: vi.fn(), fitPane: vi.fn(), focusPane: vi.fn(), findInPane: vi.fn(),
     clearFindInPane: vi.fn(), onFindResultsInPane: vi.fn(() => vi.fn()), setSessionFontSize: vi.fn(),
-    setBroadcastTargets: vi.fn(), remove: vi.fn(),
+    setBroadcastTargets: vi.fn(), pasteInto: vi.fn(), remove: vi.fn(),
   };
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -198,5 +198,48 @@ describe('ended sessions', () => {
     const title = host.querySelector('.dead-pane-overlay-title')!;
     expect(title.textContent).toBe('Session exited with an error');
     expect(title.classList.contains('dead-pane-overlay-title--dead')).toBe(true);
+  });
+});
+
+describe('files pasted into or dropped on a pane', () => {
+  const environment = { id: 'e', name: 'devbox', type: 'ssh' as const, config: {}, envVars: {}, sessionCount: 1 };
+  const picture = new File(['x'], 'image.png');
+  function fire(type: string, data: object, target = '.terminal-pane-xterm') {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, type === 'paste' ? { clipboardData: data } : { dataTransfer: data });
+    act(() => { host.querySelector(target)!.dispatchEvent(event); });
+    return event;
+  }
+
+  it('takes a pasted picture, and leaves text and mixed pastes to the terminal', () => {
+    const onAttachFiles = vi.fn();
+    render('a', { onAttachFiles });
+    expect(fire('paste', { files: [picture], types: ['Files'] }).defaultPrevented).toBe(true);
+    expect(onAttachFiles).toHaveBeenCalledWith('a', [expect.objectContaining({ name: 'screenshot.png', size: 1 })]);
+    expect(fire('paste', { files: [picture], types: ['text/plain', 'Files'] }).defaultPrevented).toBe(false);
+    expect(fire('paste', { files: [], types: ['text/plain'] }).defaultPrevented).toBe(false);
+    expect(onAttachFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows where dropped files go, takes them and focuses the pane', () => {
+    const onAttachFiles = vi.fn();
+    const layoutDispatch = vi.fn();
+    render('a', { onAttachFiles, environment, layoutDispatch });
+    const dragged = { types: ['Files'], items: [{ kind: 'file' }, { kind: 'file' }], files: [picture, picture], dropEffect: '' };
+    expect(fire('dragover', dragged).defaultPrevented).toBe(true);
+    expect(host.textContent).toContain('Drop to copy 2 files to devbox');
+    fire('drop', dragged);
+    expect(onAttachFiles).toHaveBeenCalledWith('a', [picture, picture]);
+    expect(layoutDispatch).toHaveBeenCalledWith({ type: 'SET_FOCUS', paneId: 'pane' });
+    expect(manager.focusPane).toHaveBeenCalledWith('pane');
+    expect(host.querySelector('.file-drop-overlay')).toBeNull();
+  });
+
+  it('ignores a dragged session and an ended session', () => {
+    const onAttachFiles = vi.fn();
+    render('a', { onAttachFiles });
+    expect(fire('dragover', { types: ['application/tether-session'], items: [] }).defaultPrevented).toBe(false);
+    render('a', { onAttachFiles, session: { id: 'a', environmentId: null, label: 'x', state: 'stopped', workingDir: 'r', createdAt: '' } });
+    expect(fire('dragover', { types: ['Files'], items: [] }).defaultPrevented).toBe(false);
   });
 });

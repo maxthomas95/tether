@@ -123,7 +123,7 @@ Tether is CLI-agnostic. The CLI registry lives in `src/shared/cli-tools.ts`; per
 
 ### Grok Build
 
-Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview), then restart Tether so it finds the command. The first session opens your browser to sign in.
+Tether supports xAI's Grok Build CLI (`grok`), checked with version 2.0.31. Install it from [docs.x.ai](https://docs.x.ai/build/overview). Tether finds the command the next time you start a session. The first session opens your browser to sign in.
 
 - **Folder trust:** Grok asks once per folder whether you trust it. Your hooks, including Tether's status hooks, run only in folders you trust. With **CLI hooks** on, Grok may ask in folders where it otherwise would not.
 - **Status:** with **CLI hooks** on, local sessions report when a turn starts, finishes, is interrupted, or needs permission. Tether adds `hooks/tether.json` to Grok's home folder while it runs. Install Grok before starting Tether, or restart Tether afterwards. SSH and Coder sessions estimate status from output.
@@ -270,6 +270,26 @@ Broadcast input is available in split layouts. Entering Canvas clears broadcast 
 Toggle broadcast targets from each pane header. With at least two live targets selected, input from a selected pane is sent to every selected session. Each selected pane shows a compact **Broadcast to _n_** badge with the current recipient count. Input from an unselected pane stays in that pane. Selection follows the chosen sessions when panes swap. Replacing a pane never adds its new occupant to broadcast. Sessions that leave the layout, stop or fail are removed from the targets. Use **Session → Clear Broadcast Input Targets** to reset.
 
 When adding a target on a different environment, Tether asks for confirmation and names the environments involved before input can be broadcast across machines. Adding targets on the same environment does not prompt.
+
+## Screenshots and Files
+
+Give a session a picture or a file the way you would in any app:
+
+- **Paste:** take a screenshot (**Win+Shift+S**), click in the terminal and press **Ctrl+V**. Files copied in File Explorer work too.
+- **Drop:** drag files from File Explorer onto a terminal. The pane shows where they will go.
+
+The CLI receives the path of each file, as if you had typed it, and nothing is submitted until you press **Enter**. Claude Code and Codex turn the path of a picture into an attached image. Several files are pasted one after the other, half a second apart, because Codex takes one picture per paste. Files go only to the session you paste into or drop on, even while [Broadcast Input](#broadcast-input) is on. If the clipboard holds text as well as a picture, for example cells copied from Excel, the text is pasted as before.
+
+**In SSH and Coder sessions,** Tether first copies the file to that machine and then pastes the path it has there. A card in the corner shows progress and has a **Cancel** button. Above 50 MB Tether asks first. If a copy fails, the card says why and nothing is typed.
+
+- Copies go to `~/.cache/tether/uploads` in the home folder of the user Tether signs in as, readable only by that user. Copies older than 7 days are deleted the next time you copy something to that machine.
+- SSH copies use one extra connection to the host, which closes after 5 minutes without use. The host needs a POSIX shell, so a Windows SSH server doesn't work.
+- If an environment uses **sudo** to switch to a user other than root, that user can't read the copies.
+- A CLI may ask for permission to read a file outside its working directory. Pictures are normally attached without asking.
+
+**In local sessions,** a file stays where it is and only its path is pasted. A pasted screenshot is saved in `tether-uploads` in your temp folder, also for 7 days.
+
+Folders can't be copied. Zip them first.
 
 ## Finding Text in a Terminal
 

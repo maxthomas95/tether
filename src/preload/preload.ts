@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import { IPC } from '../shared/constants';
 import type { KeybindingOverrides } from '../shared/keybindings';
 import type { CodexResetResult } from '../shared/codex-types';
@@ -136,6 +136,26 @@ const api: TetherAPI = {
 
   clipboard: {
     writeText: (text: string): Promise<void> => ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text),
+  },
+
+  attachments: {
+    // The path comes from Electron, never from the page: a File the page made up has none.
+    deliver: async (transferId: string, sessionId: string, file: File): Promise<string> => {
+      const path = webUtils.getPathForFile(file);
+      const item = path ? { name: file.name, path } : { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+      return ipcRenderer.invoke(IPC.ATTACHMENT_DELIVER, transferId, sessionId, item);
+    },
+    cancel: (transferId: string): void => ipcRenderer.send(IPC.ATTACHMENT_CANCEL, transferId),
+    onProgress(cb: (transferId: string, sent: number, total: number) => void): () => void {
+      const h = (_e: Electron.IpcRendererEvent, transferId: string, sent: number, total: number) => cb(transferId, sent, total);
+      ipcRenderer.on(IPC.ATTACHMENT_PROGRESS, h);
+      return () => { ipcRenderer.removeListener(IPC.ATTACHMENT_PROGRESS, h); };
+    },
+  },
+
+  remoteFolders: {
+    list: (environmentId: string, workspace: string, folder: string): Promise<import('../shared/types').RemoteFolderListing | null> =>
+      ipcRenderer.invoke(IPC.REMOTE_FOLDERS_LIST, environmentId, workspace, folder),
   },
 
   workspace: {

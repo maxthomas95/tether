@@ -3,6 +3,7 @@ import type { CanvasRect } from '../../shared/canvas-types';
 import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import type { TerminalManagerAPI } from '../hooks/useTerminalManager';
 import type { LayoutAction } from '../hooks/useLayoutState';
+import type { AttachFiles } from '../hooks/usePaneFiles';
 import {
   type CanvasAction, type CanvasState, MIN_PANEL_HEIGHT, MIN_PANEL_WIDTH,
   normalizeRect, visibleCanvasPanels,
@@ -19,6 +20,7 @@ interface CanvasLayoutProps {
   defaultFontSize: number;
   onFontSizeDelta: (sessionId: string, delta: number) => void;
   onRestartInPane: (paneId: string, sessionId: string) => void;
+  onAttachFiles?: AttachFiles;
   onChooseSession: () => void;
   onDropComplete: () => void;
   searchPaneId: string | null;
@@ -64,7 +66,7 @@ const EDGE_NAMES: Record<string, string> = { n: 'top', e: 'right', s: 'bottom', 
 const noop = () => {};
 
 export function CanvasLayout({ state, dispatch, termManager, sessions, environments, defaultFontSize,
-  onFontSizeDelta, onRestartInPane, onChooseSession, onDropComplete, searchPaneId,
+  onFontSizeDelta, onRestartInPane, onAttachFiles, onChooseSession, onDropComplete, searchPaneId,
   searchFocusRequest, onOpenTerminalSearch, onCloseTerminalSearch }: CanvasLayoutProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -222,6 +224,7 @@ export function CanvasLayout({ state, dispatch, termManager, sessions, environme
               onOpenSearch={onOpenTerminalSearch}
               onCloseSearch={onCloseTerminalSearch}
               onRestartInPane={onRestartInPane}
+              onAttachFiles={onAttachFiles}
             />
             {!maximized && EDGES.map(edge => <button type="button" key={edge}
               className={`canvas-resize canvas-resize--${edge}`} data-resize-edge={edge}

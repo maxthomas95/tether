@@ -31,6 +31,7 @@ import { usageService } from '../usage/usage-service';
 import { remoteUsageService } from '../usage/remote-usage-service';
 import { remoteProbeChannels } from '../usage/remote-probe-channels';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
+import { remoteShells } from '../remote-files/remote-shell';
 import type { RemoteProbeTarget } from '../usage/remote-protocol';
 import { createLogger } from '../logger';
 import { applyLaunchIntent, captureLaunchIntent, persistLaunchSnapshot, prepareLaunchSnapshot, readLaunchIntent } from './launch-snapshots';
@@ -1426,6 +1427,7 @@ export class SessionManager {
     this.creatingSessions.clear();
     remoteUsageService.dispose();
     remoteProbeChannels.dispose();
+    remoteShells.dispose();
     statusDetector.dispose();
     for (const session of sessions) {
       session.codexDetectCancel?.();

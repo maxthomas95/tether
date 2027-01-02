@@ -5,6 +5,7 @@ import { sessionManager } from '../session/session-manager';
 import * as envRepo from '../db/environment-repo';
 import { createLogger } from '../logger';
 import { clearRemoteAuthFailure } from '../usage/remote-auth-state';
+import { remoteShells } from '../remote-files/remote-shell';
 import { getAlwaysOnService } from './always-on-handlers';
 import { encryptConfigPassword, decryptConfigPassword, type HandlerContext } from './helpers';
 
@@ -56,6 +57,7 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
     });
     // New credentials deserve a fresh attempt by the background readers.
     clearRemoteAuthFailure(id);
+    remoteShells.forget(id);
   });
 
   ipc.handle(IPC.ENV_REORDER, async (_event, orderedIds: unknown) => {
@@ -70,5 +72,6 @@ export function registerEnvHandlers(_ctx: HandlerContext): void {
     getAlwaysOnService()?.removeForEnvironment(id);
     envRepo.deleteEnvironment(id);
     clearRemoteAuthFailure(id);
+    remoteShells.forget(id);
   });
 }

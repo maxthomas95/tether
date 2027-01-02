@@ -184,6 +184,11 @@ src/
       overlay-common.ts               # Shared overlay read/write helpers
       hook-bridge.ts                  # Token-authed local socket for hook events
       hook-service.ts                 # Hook overlay lifecycle manager
+    remote-files/
+      remote-shell.ts                 # Shared command connection per SSH host/Coder workspace
+      upload.ts                       # Copy one file to a remote machine over stdin
+      attachment-service.ts           # Pasted/dropped file -> the path text a session receives
+      list-folders.ts                 # Folders on a remote machine
     notifications/
       notification-service.ts         # Desktop notification dispatch + preferences
     diagnostics/

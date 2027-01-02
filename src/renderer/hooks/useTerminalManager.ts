@@ -154,6 +154,8 @@ export interface TerminalManagerAPI {
   onFindResultsInPane: (paneId: PaneId, listener: (event: ISearchResultChangeEvent) => void) => () => void;
   setSessionFontSize: (sessionId: string, fontSize: number) => void;
   setBroadcastTargets: (sessionIds: readonly string[]) => void;
+  /** Paste text into this one session, even while typing goes to several. */
+  pasteInto: (sessionId: string, text: string) => void;
   remove: (sessionId: string) => void;
 }
 
@@ -408,6 +410,11 @@ export function useTerminalManager(
     return undefined;
   }, []);
 
+  const pasteInto = useCallback((sessionId: string, text: string) => {
+    const bracketed = peek(sessionId)?.modes.bracketedPasteMode;
+    window.electronAPI.session.sendInput(sessionId, bracketed ? `\x1b[200~${text}\x1b[201~` : text);
+  }, [peek]);
+
   // Write data to ALL panes showing this session + background terminal
   const writeData = useCallback((sessionId: string, data: string) => {
     // Write to background terminal if exists
@@ -651,8 +658,9 @@ export function useTerminalManager(
     onFindResultsInPane,
     setSessionFontSize,
     setBroadcastTargets,
+    pasteInto,
     remove,
-  }), [getOrCreate, peek, writeData, attachToPane, detachPane, fitPane, focusPane, findInPane, clearFindInPane, onFindResultsInPane, setSessionFontSize, setBroadcastTargets, remove]);
+  }), [getOrCreate, peek, writeData, attachToPane, detachPane, fitPane, focusPane, findInPane, clearFindInPane, onFindResultsInPane, setSessionFontSize, setBroadcastTargets, pasteInto, remove]);
 }
 
 function clearFindEntry(entry: PaneEntry): void {

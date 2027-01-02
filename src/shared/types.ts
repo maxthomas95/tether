@@ -305,6 +305,20 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   },
 };
 
+/** A file for a session: one that exists on this PC, or the bytes of a pasted picture. */
+export interface AttachmentItem {
+  name: string;
+  path?: string;
+  data?: Uint8Array;
+}
+
+export interface RemoteFolderListing {
+  home: string;
+  /** The listed folder, absolute. */
+  path: string;
+  folders: Array<{ name: string; isRepo: boolean }>;
+}
+
 export interface CreateSessionOptions {
   /** Set by the main process only: the always-on entry this session belongs to. */
   alwaysOnId?: string;
@@ -724,6 +738,16 @@ export interface TetherAPI {
   scanReposDir(dir: string): Promise<string[]>;
   clipboard: {
     writeText(text: string): Promise<void>;
+  };
+  attachments: {
+    /** Put a file where the session's CLI can read it. Resolves with the text to paste for it. */
+    deliver(transferId: string, sessionId: string, file: File): Promise<string>;
+    cancel(transferId: string): void;
+    onProgress(cb: (transferId: string, sent: number, total: number) => void): () => void;
+  };
+  remoteFolders: {
+    /** `null` when the folder does not exist or cannot be opened. `workspace` is for Coder only. */
+    list(environmentId: string, workspace: string, folder: string): Promise<RemoteFolderListing | null>;
   };
   workspace: {
     save(sessions: SavedSession[], activeIndex: number, canvas?: SavedWorkspace['canvas'], split?: SavedWorkspace['split']): Promise<void>;

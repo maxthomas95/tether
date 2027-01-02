@@ -782,6 +782,18 @@ describe('terminal links', () => {
     expect(mocks.shell.openExternal).not.toHaveBeenCalled();
   });
 
+  it('pastes a file path into one session, even while typing goes to several', () => {
+    render();
+    api.getOrCreate('a');
+    api.getOrCreate('b');
+    api.setBroadcastTargets(['a', 'b']);
+    mocks.sendInput.mockClear();
+    (terminal('a').modes as { bracketedPasteMode?: boolean }).bracketedPasteMode = true;
+    api.pasteInto('a', '/tmp/a.png ');
+    api.pasteInto('b', '/tmp/b.png ');
+    expect(mocks.sendInput.mock.calls).toEqual([['a', '\x1b[200~/tmp/a.png \x1b[201~'], ['b', '/tmp/b.png ']]);
+  });
+
   it('gates regex-matched URLs the same way', () => {
     api.getOrCreate('a');
     regexLink('a')(click({ ctrlKey: true }), 'https://example.com/');

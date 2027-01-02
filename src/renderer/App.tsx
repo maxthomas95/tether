@@ -29,6 +29,8 @@ import { AboutDialog } from './components/AboutDialog';
 import { HostKeyVerifyDialog } from './components/HostKeyVerifyDialog';
 import { SetupWizard } from './components/SetupWizard';
 import { Notifications, useNotifications } from './components/Notifications';
+import { TransferCards } from './components/TransferCards';
+import { useAttachments } from './hooks/useAttachments';
 import { ConfirmDialog, useConfirmDialog } from './components/ConfirmDialog';
 import type { UsageBudgetAlert } from './utils/usage-budget';
 import { updateNotice } from './utils/update-notice';
@@ -217,6 +219,7 @@ export function App() {
     terminalScrollback,
     sessions,
   );
+  const attachments = useAttachments({ sessions, environments, pasteInto: termManager.pasteInto });
   const { layoutState, layoutDispatch, splitLayoutState, splitDispatch,
     canvasState, canvasDispatch, canvasEnabled, setCanvasEnabled, openCreatedSession } = useWorkspaceLayout(enablePaneSplitting);
   const gifPanel = useGifPanelSettings(notifyError);
@@ -2091,6 +2094,7 @@ export function App() {
           <CanvasLayout state={canvasState} dispatch={canvasDispatch} termManager={termManager}
             sessions={sessions} environments={environments} defaultFontSize={defaultTerminalFontSize}
             onFontSizeDelta={handleSessionFontSizeChange} onRestartInPane={handleRestartInPane}
+            onAttachFiles={attachments.attach}
             onChooseSession={() => sessions.length ? setSearchOpen(true) : setSessionDialogOpen(true)}
             onDropComplete={() => setIsDragging(false)}
             searchPaneId={terminalSearchPaneId}
@@ -2129,6 +2133,7 @@ export function App() {
             onOpenTerminalSearch={handleOpenTerminalSearch}
             onCloseTerminalSearch={handleCloseTerminalSearch}
             onRestartInPane={handleRestartInPane}
+            onAttachFiles={attachments.attach}
           />
         ) : (
           <div className="terminal-container">
@@ -2285,7 +2290,9 @@ export function App() {
         onLoginSuccess={() => vaultPrompt?.onDone(true)}
         onCancel={() => vaultPrompt?.onDone(false)}
       />
-      <Notifications notifications={notifications} onDismiss={dismiss} />
+      <Notifications notifications={notifications} onDismiss={dismiss}>
+        <TransferCards transfers={attachments.transfers} onConfirm={attachments.confirm} onCancel={attachments.cancel} />
+      </Notifications>
       <ConfirmDialog {...confirmDialogProps} />
     </div>
   );

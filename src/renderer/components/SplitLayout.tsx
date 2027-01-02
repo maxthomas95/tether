@@ -3,6 +3,7 @@ import type { LayoutNode } from '../../shared/layout-types';
 import type { EnvironmentInfo, SessionInfo } from '../../shared/types';
 import type { TerminalManagerAPI } from '../hooks/useTerminalManager';
 import type { LayoutAction } from '../hooks/useLayoutState';
+import type { AttachFiles } from '../hooks/usePaneFiles';
 import { TerminalPane } from './TerminalPane';
 
 interface TerminalSearchForwardingProps {
@@ -38,6 +39,7 @@ interface SplitLayoutProps {
   onOpenTerminalSearch: (paneId: string) => void;
   onCloseTerminalSearch: (paneId: string) => void;
   onRestartInPane?: (paneId: string, sessionId: string) => void;
+  onAttachFiles?: AttachFiles;
 }
 
 export function SplitLayout({
@@ -66,6 +68,7 @@ export function SplitLayout({
   onOpenTerminalSearch,
   onCloseTerminalSearch,
   onRestartInPane,
+  onAttachFiles,
 }: SplitLayoutProps) {
   if (node.type === 'leaf') {
     const session = node.sessionId ? sessions.find(s => s.id === node.sessionId) : undefined;
@@ -97,6 +100,7 @@ export function SplitLayout({
         onOpenSearch={onOpenTerminalSearch}
         onCloseSearch={onCloseTerminalSearch}
         onRestartInPane={onRestartInPane}
+        onAttachFiles={onAttachFiles}
       />
     );
   }
@@ -132,6 +136,7 @@ export function SplitLayout({
       onToggleBroadcastTarget={onToggleBroadcastTarget}
       searchProps={searchProps}
       onRestartInPane={onRestartInPane}
+      onAttachFiles={onAttachFiles}
     />
   );
 }
@@ -159,6 +164,7 @@ interface SplitContainerProps {
   onToggleBroadcastTarget: (paneId: string) => void;
   searchProps: TerminalSearchForwardingProps;
   onRestartInPane?: (paneId: string, sessionId: string) => void;
+  onAttachFiles?: AttachFiles;
 }
 
 function SplitContainer({
@@ -184,6 +190,7 @@ function SplitContainer({
   onToggleBroadcastTarget,
   searchProps,
   onRestartInPane,
+  onAttachFiles,
 }: SplitContainerProps) {
   const [first, second] = node.children;
   const childProps = {
@@ -208,6 +215,7 @@ function SplitContainer({
     onToggleBroadcastTarget,
     ...searchProps,
     onRestartInPane,
+    onAttachFiles,
   };
 
   return (

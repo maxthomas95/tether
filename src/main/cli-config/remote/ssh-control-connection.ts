@@ -1,4 +1,4 @@
-import type { Duplex } from 'node:stream';
+import { Readable, type Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import type { SFTPWrapper } from 'ssh2';
 import { loadSsh2 } from '../../transport/ssh2-loader';
@@ -173,12 +173,18 @@ export async function connectSshControl(sshConfig: SSHConfig, signal?: AbortSign
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          signal?.removeEventListener('abort', abort);
+          if (input instanceof Readable) input.destroy();
           if (error) {
             channel?.destroy();
             reject(error);
           } else resolve(result!);
         };
-        const timer = setTimeout(() => finish(new Error('Remote command timed out')), options?.timeoutMs ?? 30_000);
+        const { input, signal, timeoutMs = 30_000 } = options ?? {};
+        const abort = () => finish(new Error('Remote command cancelled'));
+        const timer = timeoutMs > 0 ? setTimeout(() => finish(new Error('Remote command timed out')), timeoutMs) : undefined;
+        if (signal?.aborted) { abort(); return; }
+        signal?.addEventListener('abort', abort, { once: true });
         client.exec(cmd, (err, stream) => {
           if (settled) { stream?.destroy(); return; }
           if (err) {
@@ -203,7 +209,10 @@ export async function connectSshControl(sshConfig: SSHConfig, signal?: AbortSign
             code, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'),
           }));
           stream.on('error', (streamErr: Error) => finish(streamErr));
-          stream.end(options?.input);
+          if (input instanceof Readable) {
+            input.on('error', (inputErr: Error) => finish(inputErr));
+            input.pipe(stream);
+          } else stream.end(input);
         });
       }),
 

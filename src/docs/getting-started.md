@@ -102,6 +102,8 @@ The main area displays the active session. It's a real terminal emulator (xterm.
 - **Ctrl+=** / **Ctrl+-** — zoom the whole window (UI + terminal together)
 - **Ctrl-click** a printed HTTP or HTTPS URL — opens in your system browser, including local development links. URLs containing a username or password are rejected.
 
+Paste a screenshot with **Ctrl+V**, or drop files from File Explorer onto a terminal, to hand them to the CLI. This works for SSH and Coder sessions too: Tether copies the file there first. See [Screenshots and Files](sessions.md#screenshots-and-files).
+
 ### Split Panes
 
 The title bar's **Layout** control switches between a single pane and a maximum of two or four panes. Lowering the limit keeps sessions running in the sidebar; raising it allows additional sessions to be opened in splits. Layouts use equal splits, so three visible sessions occupy a four-slot layout. Click **Choose a session** in an empty slot to open the switcher.
